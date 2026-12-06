@@ -75,8 +75,10 @@ def _print_event(kind: str, data: dict[str, object]) -> None:
 
 
 def _show_diagnosis(result: RunResult) -> None:
-    print(f"\nStatus: {result.status} ({result.detail}). {result.turns} turns, {result.tool_calls} tool calls, "
-          f"${result.cost_usd:.4f}, {result.wall_s:.0f} s.")  # fmt: skip
+    print(
+        f"\nStatus: {result.status} ({result.detail}). {result.turns} turns, {result.tool_calls} tool calls, "
+        f"{result.model_s:.0f} s of model time, ${result.cost_usd:.4f} at API list price."
+    )
     d = result.diagnosis
     if d is None:
         return

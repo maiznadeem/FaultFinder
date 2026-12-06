@@ -20,7 +20,7 @@ from faultfinder.sandbox.scenario import DISTRACTORS, Case, build
 
 VARIANTS = 6
 HARD_VARIANTS = 4
-DEMO_CASE = "bundle_discount_keyerror-3"
+DEMO_CASE = "worker_leak_on_bad_data-1"
 
 
 def cases() -> list[Case]:

@@ -14,7 +14,7 @@ from faultfinder.evals import dataset
 from faultfinder.sandbox.scenario import build
 from faultfinder.tracing import RunTracer
 
-CASE = dataset.DEMO_CASE
+CASE = "bundle_discount_keyerror-3"  # a scripted run of this case is recorded below
 
 
 @pytest.fixture(scope="module")
@@ -119,3 +119,11 @@ def test_demo_recordings_ship_inside_the_package() -> None:
     from faultfinder import cli  # noqa: PLC0415
 
     assert cli.DEMO_RECORDINGS.is_relative_to(Path(cli.__file__).parent)
+
+
+def test_the_demo_replays_from_the_packaged_recordings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """`faultfinder demo` needs no key: the recorded investigation ships inside the package."""
+    assert main(["demo", "--isolation", "process", "--runs", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "Status: diagnosed" in out
+    assert "not approved" in out  # no terminal to ask in, so the fix is shown but not deployed
