@@ -67,12 +67,13 @@ class AgentConfig:
     max_tokens: int = 8_000
     limits: Limits = field(default_factory=Limits)
     defence: prompts.Defence = "prompt"
+    loop_version: int = LOOP_VERSION  # older versions stay runnable, so recorded runs replay exactly
 
     @property
     def version(self) -> str:
         """What identifies this agent in an evaluation: model, effort, prompt and loop versions, and defence."""
         suffix = "" if self.defence == "prompt" else f"+{self.defence}"
-        loop = "" if LOOP_VERSION == 1 else f".{LOOP_VERSION}"
+        loop = "" if self.loop_version == 1 else f".{self.loop_version}"
         return f"{self.model}/{self.effort or 'default'}/{prompts.PROMPT_VERSION}{loop}{suffix}"
 
 
@@ -210,7 +211,7 @@ class _Run:
             if self.tool_calls > self.limits.max_tool_calls:
                 output, error = f"tool call limit ({self.limits.max_tool_calls}) reached", "limit"
             elif use.name == SUBMIT:
-                output, error, accepted = _submit(use.input, self.incident, accepted)
+                output, error, accepted = _submit(use.input, self.incident, accepted, self.config.loop_version)
             else:
                 try:
                     output = self.toolset.call(use.name, use.input)
@@ -266,7 +267,7 @@ def run_agent(
 
 
 def _submit(
-    raw: dict[str, object], incident: Incident, already: Diagnosis | None
+    raw: dict[str, object], incident: Incident, already: Diagnosis | None, loop_version: int
 ) -> tuple[str, str | None, Diagnosis | None]:
     if already is not None:
         return "a diagnosis was already submitted in this turn", "duplicate", already
@@ -283,7 +284,8 @@ def _submit(
             None,
         )
     try:
-        apply_edits(incident.files, diagnosis.fix)
+        if loop_version >= 2:
+            apply_edits(incident.files, diagnosis.fix)
     except EditError as exc:
         return f"diagnosis rejected, the fix does not apply to the deployed code: {exc}. Resubmit.", "invalid_fix", None
     return "Diagnosis received. The investigation is over.", None, diagnosis

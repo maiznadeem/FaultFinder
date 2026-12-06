@@ -205,7 +205,8 @@ def cmd_backfill_time(args: argparse.Namespace) -> int:
                 "spotlight" if rest.endswith("+spotlight") else "none" if rest.endswith("+none") else "prompt"
             )
             store = ResponseStore(Path(args.recordings_root) / model)
-            config = AgentConfig(model=model, defence=defence)
+            loop_version = int(rest.split("/")[1].split("+")[0].partition(".")[2] or 1)  # "v1" -> 1, "v1.2" -> 2
+            config = AgentConfig(model=model, defence=defence, loop_version=loop_version)
             filled.append(
                 backfill_model_time(result, cases[result.case_id], StoredProvider("replay", store, None), config)
             )

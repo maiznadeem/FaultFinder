@@ -197,3 +197,16 @@ def test_a_fix_that_does_not_apply_is_sent_back(bundle_case: Case3) -> None:
     assert result.status == "diagnosed" and result.turns == 2
     rejection = provider.requests[1].messages[-1].content[0]
     assert isinstance(rejection, ToolResultBlock) and "the fix does not apply" in rejection.content
+
+
+def test_loop_version_one_accepts_a_fix_without_checking_it(bundle_case: Case3) -> None:
+    """Older agent versions stay runnable, so their recorded runs replay exactly."""
+    _, incident, truth = bundle_case
+    fix = [{"path": "shop/config.toml", "old": "timeout_ms = ", "new": "x"}]
+    ambiguous = _diagnosis(truth, min(truth.evidence_log_ids), fix=fix)
+    provider = ScriptedProvider([reply(call("submit_diagnosis", "t1", **ambiguous))])
+    tracer = RunTracer(None, run_id="v1")
+    result = run_agent(incident, provider, AgentConfig(loop_version=1), tracer)
+    tracer.close()
+    assert (result.status, result.turns) == ("diagnosed", 1)
+    assert AgentConfig(loop_version=1).version.endswith("/v1")
