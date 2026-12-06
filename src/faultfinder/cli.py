@@ -11,7 +11,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from faultfinder.agent.anthropic_provider import AnthropicProvider
+from faultfinder.agent.claude_code_provider import ClaudeCodeProvider, ClaudeCodeUnavailable
 from faultfinder.agent.loop import AgentConfig, Limits, RunResult, run_agent
+from faultfinder.agent.model import Provider
 from faultfinder.agent.store import Mode, ResponseStore, StoredProvider
 from faultfinder.evals import dataset, report
 from faultfinder.evals.runner import CaseResult, load_results, run_suite, save_run
@@ -25,12 +27,18 @@ from faultfinder.viewer import view
 DEMO_RECORDINGS = Path(__file__).parent / "demo_recordings"
 
 
-def _provider(mode: Mode, recordings: Path | None) -> StoredProvider:
-    inner = None
+def _provider(mode: Mode, recordings: Path | None, provider: str = "claude-code") -> StoredProvider:
+    inner: Provider | None = None
     if mode != "replay":
-        if not os.environ.get("ANTHROPIC_API_KEY"):
-            sys.exit("Set ANTHROPIC_API_KEY for live, record or cache mode (or use --mode replay).")
-        inner = AnthropicProvider()
+        if provider == "anthropic":
+            if not os.environ.get("ANTHROPIC_API_KEY"):
+                sys.exit("Set ANTHROPIC_API_KEY to use the API provider (or use --provider claude-code).")
+            inner = AnthropicProvider()
+        else:
+            try:
+                inner = ClaudeCodeProvider()
+            except ClaudeCodeUnavailable as exc:
+                sys.exit(str(exc))
     store = ResponseStore(recordings) if recordings else None
     return StoredProvider(mode, store, inner)
 
@@ -88,7 +96,7 @@ def cmd_run(args: argparse.Namespace, case_id: str, mode: Mode, recordings: Path
     run_dir = Path(args.runs) / f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{case.id}"
     tracer = RunTracer(run_dir / "trace.jsonl", run_id=run_dir.name)
     try:
-        result = run_agent(incident, _provider(mode, recordings), config, tracer, _print_event)
+        result = run_agent(incident, _provider(mode, recordings, args.provider), config, tracer, _print_event)
     finally:
         tracer.close()
     _show_diagnosis(result)
@@ -134,7 +142,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
     try:
         run_suite(
             chosen,
-            _provider(args.mode, Path(args.recordings)),
+            _provider(args.mode, Path(args.recordings), args.provider),
             config,
             isolation=args.isolation,
             results_path=results_path,
@@ -171,6 +179,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     def agent_options(p: argparse.ArgumentParser) -> None:
+        p.add_argument(
+            "--provider",
+            choices=["claude-code", "anthropic"],
+            default="claude-code",
+            help="claude-code: your logged-in Claude Code (no API key); anthropic: the API with ANTHROPIC_API_KEY",
+        )
         p.add_argument("--model", default="claude-sonnet-5-5")
         p.add_argument("--effort", choices=["low", "medium", "high"], default=None)
         p.add_argument("--max-cost", type=float, default=1.0, help="stop a run after this many USD")
