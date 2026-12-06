@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from collections.abc import Sequence
 
-from faultfinder.sandbox.platform import Connection
+from faultfinder.sandbox.platform import Connection, Row
 
 
-def recent_orders(conn: Connection, customer_id: int, limit: int) -> list[sqlite3.Row]:
+def recent_orders(conn: Connection, customer_id: int, limit: int) -> list[Row]:
     return conn.execute(
         "SELECT id, status, total_cents, created_ms FROM orders WHERE customer_id = ? ORDER BY id DESC LIMIT ?",
         (customer_id, limit),
@@ -70,7 +69,7 @@ def enqueue(conn: Connection, kind: str, payload: dict[str, object], now_ms: flo
     )
 
 
-def claim_job(conn: Connection, now_ms: float) -> sqlite3.Row | None:
+def claim_job(conn: Connection, now_ms: float) -> Row | None:
     """Take the oldest job that is due. Returns None when the queue is empty."""
     rows = conn.execute(
         "UPDATE jobs SET status = 'running' WHERE id = ("

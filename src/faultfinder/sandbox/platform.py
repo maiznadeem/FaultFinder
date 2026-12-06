@@ -23,6 +23,9 @@ import greenlet
 from faultfinder.sandbox.sim import Scheduler
 from faultfinder.sandbox.telemetry import Telemetry
 
+Row = sqlite3.Row
+"""A result row: index it by column name."""
+
 
 class PoolTimeout(Exception):
     """No database connection became free within the pool timeout."""
@@ -60,7 +63,7 @@ class Connection:
         self._db = db
         self.slot = slot
 
-    def execute(self, sql: str, params: Sequence[Any] = ()) -> list[sqlite3.Row]:
+    def execute(self, sql: str, params: Sequence[Any] = ()) -> list[Row]:
         rows = self._db.conn.execute(sql, params).fetchall()
         self._db.on_query()
         self._db.scheduler.sleep(self._db.cost_ms(sql, len(rows)))
@@ -74,6 +77,8 @@ class Database:
         self.scheduler = scheduler
         self.conn = sqlite3.connect(":memory:", isolation_level=None)
         self.conn.row_factory = sqlite3.Row
+        # Migrations and queries can come from a proposed fix. Refuse anything that reaches a file.
+        self.conn.set_authorizer(_deny_file_access)
         self.plans: dict[str, list[str]] = {}
         self.on_query: Callable[[], None] = lambda: None
         self._sizes: dict[str, int] = {}
@@ -96,6 +101,14 @@ class Database:
             self.plans[sql] = [r[3] for r in self.conn.execute(explain, _dummy_params(sql))]
         scanned = sum(self.table_size(m.group(1)) for line in self.plans[sql] if (m := _PLAN_SCAN.match(line)))
         return QUERY_BASE_MS + scanned * SCAN_MS_PER_ROW + rows * ROW_MS
+
+
+def _deny_file_access(action: int, arg1: str | None, arg2: str | None, db: str | None, trigger: str | None) -> int:
+    if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH):
+        return sqlite3.SQLITE_DENY
+    if action == sqlite3.SQLITE_FUNCTION and arg2 in ("load_extension", "readfile", "writefile"):
+        return sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK
 
 
 def _dummy_params(sql: str) -> tuple[None, ...]:

@@ -3,20 +3,62 @@
 Each deploy in a scenario is a full file tree (path -> text). To run a version, its Python
 files are compiled under their repository paths (``shop/api.py``), so tracebacks in the
 logs point at the same paths and line numbers the agent can read with its code tools.
+
+Shop code may come from a model's proposed fix, so it runs with a short list of allowed
+imports and without the builtins that reach outside the process (``open``, ``exec``, ...).
+This is one layer, not a sandbox: Python cannot fully contain hostile code in-process, which
+is why fix verification also runs in a separate, scrubbed process (see ``faultfinder.verify``).
 """
 
 from __future__ import annotations
 
+import builtins
 import importlib.abc
 import importlib.machinery
 import itertools
 import linecache
 import sys
 import types
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 _PACKAGE = "shop"
 _counter = itertools.count()
+
+ALLOWED_IMPORTS = frozenset(
+    {
+        "__future__",
+        "collections",
+        "collections.abc",
+        "dataclasses",
+        "json",
+        "math",
+        "typing",
+        "faultfinder.sandbox.platform",
+    }
+)
+_BLOCKED_BUILTINS = ("open", "exec", "eval", "compile", "input", "breakpoint", "__import__", "globals", "vars")
+
+
+class ForbiddenImport(ImportError):
+    """Shop code tried to import a module outside the allowed list."""
+
+
+def _guarded_import(
+    name: str,
+    globals_: Mapping[str, object] | None = None,
+    locals_: Mapping[str, object] | None = None,
+    fromlist: Sequence[str] = (),
+    level: int = 0,
+) -> Any:
+    if level == 0 and name not in ALLOWED_IMPORTS:
+        raise ForbiddenImport(f"shop code may not import {name!r}")
+    return builtins.__import__(name, globals_, locals_, fromlist, level)
+
+
+_SAFE_BUILTINS: dict[str, object] = {k: v for k, v in vars(builtins).items() if k not in _BLOCKED_BUILTINS} | {
+    "__import__": _guarded_import
+}
 
 
 class _SourceLoader(importlib.abc.Loader):
@@ -28,6 +70,7 @@ class _SourceLoader(importlib.abc.Loader):
         return None
 
     def exec_module(self, module: types.ModuleType) -> None:
+        module.__dict__["__builtins__"] = _SAFE_BUILTINS
         exec(compile(self.source, self.path, "exec"), module.__dict__)
 
 

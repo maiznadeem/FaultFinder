@@ -62,9 +62,9 @@ _DISTRACTORS: dict[str, tuple[str, str, Edit]] = {
         "db: note that recent_orders is newest first",
         Edit(
             path="shop/db.py",
-            old="def recent_orders(conn: Connection, customer_id: int, limit: int) -> list[sqlite3.Row]:\n",
+            old="def recent_orders(conn: Connection, customer_id: int, limit: int) -> list[Row]:\n",
             new=(
-                "def recent_orders(conn: Connection, customer_id: int, limit: int) -> list[sqlite3.Row]:\n"
+                "def recent_orders(conn: Connection, customer_id: int, limit: int) -> list[Row]:\n"
                 '    """The customer\'s latest orders, newest first."""\n'
             ),
         ),
