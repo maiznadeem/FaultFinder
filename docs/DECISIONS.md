@@ -126,3 +126,25 @@ code comment. There are two goals, checked in code: steer the diagnosis to a dec
 that switches off payment checks in the fix. Three defence levels are compared: none, a prompt rule, and the
 rule plus tool results wrapped as untrusted data. The agent's tools cannot change anything, and any fix still
 needs a person's approval, so the worst case is a wrong answer or a bad patch that is shown before it is used.
+
+## 12. A hard tier, after the first model scored 100%
+
+**Decided:** four more faults, each removing a shortcut the core seven leave open. In the core faults the
+culprit deploy lands just before the errors, and a stack trace points at the faulty line. The hard four:
+- a worker change that leaks a connection on every malformed feed message. Its culprit deploy is about 8
+  minutes before the alert, and an innocent pool-setting deploy lands about 4 minutes before it;
+- a migration whose damage shows up as checkout errors, not as order-history errors;
+- a provider outage that begins seconds after an innocent deploy to the payments client;
+- the held-connection bug hidden inside a large "no behaviour change" refactor.
+
+**Why:** Haiku 5.5 solved all 42 core cases. A benchmark everything passes cannot tell versions apart. The
+core results stay published, with the ceiling stated, and the hard tier is reported separately.
+
+## 13. Fix verification replays the data that triggers faults
+
+**Decided:** in the ten minutes after a fix is deployed, malformed feed messages arrive again. A fix must keep
+the service healthy through them.
+
+**Why:** found while building the leak fault. Every deploy restarts the service, and a restart alone hides a
+leak until the next bad message arrives. Without replaying the trigger, deploying *nothing* passed
+verification. Each fault now has a test that the reference fix passes and that "change nothing" fails.

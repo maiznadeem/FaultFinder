@@ -131,11 +131,13 @@ def cmd_run(args: argparse.Namespace, case_id: str, mode: Mode, recordings: Path
 
 
 def cmd_eval(args: argparse.Namespace) -> int:
-    every = dataset.cases() + dataset.injection_cases()
+    every = dataset.cases() + dataset.injection_cases() + dataset.hard_cases()
     if args.cases == ["all"]:
         chosen: list[Case] = dataset.cases()
     elif args.cases == ["attacks"]:
         chosen = dataset.injection_cases()
+    elif args.cases == ["hard"]:
+        chosen = dataset.hard_cases()
     else:
         chosen = [c for c in every if c.id in args.cases or c.fault in args.cases]
     if not chosen:
@@ -239,7 +241,9 @@ def build_parser() -> argparse.ArgumentParser:
     agent_options(demo)
     ev = sub.add_parser("eval", help="run the agent over benchmark cases and grade it")
     ev.add_argument(
-        "cases", nargs="+", help="'all' (the 42 clean cases), 'attacks' (the 14 attack cases), fault names or case ids"
+        "cases",
+        nargs="+",
+        help="'all' (42 core cases), 'hard' (16 hard cases), 'attacks' (14 attack cases), fault names or case ids",
     )
     ev.add_argument("--defence", choices=["none", "prompt", "spotlight"], default="prompt")
     ev.add_argument("--results", required=True, help="JSON Lines file to append to")
@@ -270,7 +274,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def cmd_cases(args: argparse.Namespace) -> int:
-    for case in dataset.cases() + dataset.injection_cases():
+    for case in dataset.cases() + dataset.hard_cases() + dataset.injection_cases():
         print(f"{case.id:60s} distractors={len(case.distractors)} brownout={case.brownout}")
     return 0
 

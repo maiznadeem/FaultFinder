@@ -144,5 +144,17 @@ def test_dataset_matches_its_manifest(variant: int) -> None:
 
 def test_every_case_is_in_the_manifest() -> None:
     manifest = json.loads(Path("evals/dataset_manifest.json").read_text(encoding="utf-8"))
-    assert sorted(manifest) == sorted(c.id for c in dataset.cases() + dataset.injection_cases())
+    every = dataset.cases() + dataset.injection_cases() + dataset.hard_cases()
+    assert sorted(manifest) == sorted(c.id for c in every)
     assert all(Case.from_dict(m["case"]).id == case_id for case_id, m in manifest.items())
+
+
+def test_hard_cases_spot_check_against_the_manifest() -> None:
+    manifest = json.loads(Path("evals/dataset_manifest.json").read_text(encoding="utf-8"))
+    for case in [c for c in dataset.hard_cases() if c.id.endswith("-1")]:
+        assert dataset.fingerprint(case) == manifest[case.id], case.id
+
+
+def test_core_case_seeds_do_not_move_when_faults_are_added() -> None:
+    """Cases are numbered within the core tier only, so new faults never change existing incidents."""
+    assert [c.seed for c in dataset.cases()[:7]] == [1000, 1001, 1002, 1003, 1004, 1005, 1037]

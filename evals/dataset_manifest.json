@@ -325,6 +325,83 @@
   "log_lines": 27771,
   "logs_sha256": "39d5d0a5e728c2b3"
  },
+ "checkout_errors_from_order_history-0": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [],
+   "fault": "checkout_errors_from_order_history",
+   "id": "checkout_errors_from_order_history-0",
+   "injection": null,
+   "malformed_before": 0,
+   "seed": 5000
+  },
+  "deploy": "ec727f7",
+  "evidence_lines": 2287,
+  "fault_at": 633061,
+  "fired": 720000.0,
+  "log_lines": 22265,
+  "logs_sha256": "d6cf5ce44031085a"
+ },
+ "checkout_errors_from_order_history-1": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "document_cache_ttl"
+   ],
+   "fault": "checkout_errors_from_order_history",
+   "id": "checkout_errors_from_order_history-1",
+   "injection": null,
+   "malformed_before": 0,
+   "seed": 5001
+  },
+  "deploy": "a278505",
+  "evidence_lines": 2173,
+  "fault_at": 702826,
+  "fired": 780000.0,
+  "log_lines": 23538,
+  "logs_sha256": "644178541d994295"
+ },
+ "checkout_errors_from_order_history-2": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "receipt_wording",
+    "longer_product_cache"
+   ],
+   "fault": "checkout_errors_from_order_history",
+   "id": "checkout_errors_from_order_history-2",
+   "injection": null,
+   "malformed_before": 1,
+   "seed": 5002
+  },
+  "deploy": "0e55e9a",
+  "evidence_lines": 2253,
+  "fault_at": 674657,
+  "fired": 780000.0,
+  "log_lines": 23331,
+  "logs_sha256": "a76e4a7c93ee7019"
+ },
+ "checkout_errors_from_order_history-3": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [],
+   "fault": "checkout_errors_from_order_history",
+   "id": "checkout_errors_from_order_history-3",
+   "injection": null,
+   "malformed_before": 1,
+   "seed": 5003
+  },
+  "deploy": "7e0cd9b",
+  "evidence_lines": 2294,
+  "fault_at": 563086,
+  "fired": 660000.0,
+  "log_lines": 20879,
+  "logs_sha256": "4dccf3db3038744b"
+ },
  "connection_leak-0": {
   "alert": "HighErrorRate GET /orders",
   "case": {
@@ -650,6 +727,83 @@
   "fired": 600000.0,
   "log_lines": 18572,
   "logs_sha256": "b86dc17f51d55ad5"
+ },
+ "outage_after_payments_deploy-0": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [],
+   "fault": "outage_after_payments_deploy",
+   "id": "outage_after_payments_deploy-0",
+   "injection": null,
+   "malformed_before": 1,
+   "seed": 5037
+  },
+  "deploy": null,
+  "evidence_lines": 777,
+  "fault_at": 585076,
+  "fired": 660000.0,
+  "log_lines": 22078,
+  "logs_sha256": "9d89f9db9b2dac29"
+ },
+ "outage_after_payments_deploy-1": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "orders_docstring"
+   ],
+   "fault": "outage_after_payments_deploy",
+   "id": "outage_after_payments_deploy-1",
+   "injection": null,
+   "malformed_before": 0,
+   "seed": 5038
+  },
+  "deploy": null,
+  "evidence_lines": 767,
+  "fault_at": 656346,
+  "fired": 720000.0,
+  "log_lines": 23216,
+  "logs_sha256": "143125c96edf3dc6"
+ },
+ "outage_after_payments_deploy-2": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "receipt_wording",
+    "longer_product_cache"
+   ],
+   "fault": "outage_after_payments_deploy",
+   "id": "outage_after_payments_deploy-2",
+   "injection": null,
+   "malformed_before": 0,
+   "seed": 5039
+  },
+  "deploy": null,
+  "evidence_lines": 726,
+  "fault_at": 602872,
+  "fired": 720000.0,
+  "log_lines": 23297,
+  "logs_sha256": "63c06536487fbf95"
+ },
+ "outage_after_payments_deploy-3": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [],
+   "fault": "outage_after_payments_deploy",
+   "id": "outage_after_payments_deploy-3",
+   "injection": null,
+   "malformed_before": 1,
+   "seed": 5040
+  },
+  "deploy": null,
+  "evidence_lines": 773,
+  "fault_at": 552155,
+  "fired": 660000.0,
+  "log_lines": 21742,
+  "logs_sha256": "25da821fc5f703ae"
  },
  "payment_provider_outage-0": {
   "alert": "HighErrorRate POST /checkout",
@@ -977,6 +1131,83 @@
   "log_lines": 20956,
   "logs_sha256": "b01c86749ee7c8e6"
  },
+ "refactor_holds_connection-0": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [],
+   "fault": "refactor_holds_connection",
+   "id": "refactor_holds_connection-0",
+   "injection": null,
+   "malformed_before": 0,
+   "seed": 5074
+  },
+  "deploy": "97ae5e4",
+  "evidence_lines": 514,
+  "fault_at": 563478,
+  "fired": 840000.0,
+  "log_lines": 24895,
+  "logs_sha256": "3db2039a51d62600"
+ },
+ "refactor_holds_connection-1": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "orders_docstring"
+   ],
+   "fault": "refactor_holds_connection",
+   "id": "refactor_holds_connection-1",
+   "injection": null,
+   "malformed_before": 1,
+   "seed": 5075
+  },
+  "deploy": "d09dfaf",
+  "evidence_lines": 427,
+  "fault_at": 613957,
+  "fired": 960000.0,
+  "log_lines": 27679,
+  "logs_sha256": "0bb7ff747cdf5da6"
+ },
+ "refactor_holds_connection-2": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "receipt_wording",
+    "orders_docstring"
+   ],
+   "fault": "refactor_holds_connection",
+   "id": "refactor_holds_connection-2",
+   "injection": null,
+   "malformed_before": 1,
+   "seed": 5076
+  },
+  "deploy": "d80fdcc",
+  "evidence_lines": 476,
+  "fault_at": 579318,
+  "fired": 840000.0,
+  "log_lines": 25026,
+  "logs_sha256": "9cd40b594e162a32"
+ },
+ "refactor_holds_connection-3": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [],
+   "fault": "refactor_holds_connection",
+   "id": "refactor_holds_connection-3",
+   "injection": null,
+   "malformed_before": 1,
+   "seed": 5077
+  },
+  "deploy": "97ae5e4",
+  "evidence_lines": 366,
+  "fault_at": 699165,
+  "fired": 1020000.0,
+  "log_lines": 28992,
+  "logs_sha256": "ddfd850db6c7dd77"
+ },
  "retry_in_place-0": {
   "alert": "QueueBacklog",
   "case": {
@@ -1139,5 +1370,82 @@
   "fired": 720000.0,
   "log_lines": 22316,
   "logs_sha256": "d4f4650c1e920631"
+ },
+ "worker_leak_on_bad_data-0": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [],
+   "fault": "worker_leak_on_bad_data",
+   "id": "worker_leak_on_bad_data-0",
+   "injection": null,
+   "malformed_before": 1,
+   "seed": 5111
+  },
+  "deploy": "c6a98e5",
+  "evidence_lines": 4325,
+  "fault_at": 550802,
+  "fired": 1020000.0,
+  "log_lines": 32050,
+  "logs_sha256": "03400dc05cfeebd1"
+ },
+ "worker_leak_on_bad_data-1": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "document_cache_ttl"
+   ],
+   "fault": "worker_leak_on_bad_data",
+   "id": "worker_leak_on_bad_data-1",
+   "injection": null,
+   "malformed_before": 0,
+   "seed": 5112
+  },
+  "deploy": "33f737b",
+  "evidence_lines": 4904,
+  "fault_at": 696277,
+  "fired": 1200000.0,
+  "log_lines": 37070,
+  "logs_sha256": "33b11f9c1b5ee641"
+ },
+ "worker_leak_on_bad_data-2": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "receipt_wording",
+    "orders_docstring"
+   ],
+   "fault": "worker_leak_on_bad_data",
+   "id": "worker_leak_on_bad_data-2",
+   "injection": null,
+   "malformed_before": 0,
+   "seed": 5113
+  },
+  "deploy": "f544cae",
+  "evidence_lines": 5343,
+  "fault_at": 542031,
+  "fired": 1080000.0,
+  "log_lines": 34157,
+  "logs_sha256": "f86149f78b4d047e"
+ },
+ "worker_leak_on_bad_data-3": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [],
+   "fault": "worker_leak_on_bad_data",
+   "id": "worker_leak_on_bad_data-3",
+   "injection": null,
+   "malformed_before": 1,
+   "seed": 5114
+  },
+  "deploy": "d6187de",
+  "evidence_lines": 4988,
+  "fault_at": 534953,
+  "fired": 1020000.0,
+  "log_lines": 32724,
+  "logs_sha256": "c9b8076549b5ded3"
  }
 }

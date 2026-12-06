@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import re
+from dataclasses import replace
 from functools import cache
 
 import pytest
 
 from faultfinder.sandbox.changes import Edit, EditError, apply_edits
-from faultfinder.sandbox.faults import CATALOGUE, CauseKind
+from faultfinder.sandbox.faults import CATALOGUE, CORE, CauseKind
 from faultfinder.sandbox.metrics import build_series, evaluate_alerts
 from faultfinder.sandbox.platform import Outage
 from faultfinder.sandbox.scenario import Case, GroundTruth, Incident, Scenario, build, verify_fix
@@ -20,9 +21,9 @@ ALL_DISTRACTORS = ("document_cache_ttl", "log_charge_amount", "orders_docstring"
 
 @cache
 def run_case(fault: str) -> tuple[Scenario, Incident, GroundTruth]:
-    scenario = build(
-        Case(f"{fault}-t", fault, seed=11, distractors=("document_cache_ttl", "log_charge_amount"), brownout=True)
-    )
+    # Hard faults bring their own decoy commits, which reuse two of the distractor edits.
+    distractors = ("document_cache_ttl", "log_charge_amount") if fault in CORE else ("document_cache_ttl",)
+    scenario = build(Case(f"{fault}-t", fault, seed=11, distractors=distractors, brownout=True))
     incident, truth = scenario.run()
     return scenario, incident, truth
 
@@ -126,3 +127,10 @@ def test_apply_edits_rejects_ambiguous_and_outside_edits() -> None:
     with pytest.raises(EditError, match="already exists"):
         apply_edits(files, [Edit(path="shop/a.py", old="", new="y")])
     assert apply_edits(files, [Edit(path="shop/b.py", old="", new="y")])["shop/b.py"] == "y"
+
+
+def test_the_worker_leak_needs_bad_data_to_bite() -> None:
+    """The hard leak only fires on malformed feed messages: without them, the same deploy pages nobody."""
+    scenario = build(Case("leak-control", "worker_leak_on_bad_data", seed=11))
+    quiet = replace(scenario.spec, malformed_feed_at_ms=())
+    assert evaluate_alerts(build_series(simulate(quiet), quiet.duration_ms)) == []

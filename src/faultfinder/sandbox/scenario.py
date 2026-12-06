@@ -19,6 +19,7 @@ from faultfinder.sandbox.world import MINUTE, Deploy, WorldSpec, baseline_files,
 INCIDENT_TAIL_MS = 3 * MINUTE  # how long after the alert the agent's snapshot ends
 FIX_SETTLE_MS = 2 * MINUTE  # time a fix gets to take effect before it is judged
 FIX_WINDOW_MS = 8 * MINUTE  # how long a fix must keep the service healthy
+TRIGGER_REPLAY_MIN = (0.5, 1.5, 2.5)  # malformed feed messages during the fix window, in minutes after it settles
 
 # Harmless commits that land near the fault, so "the most recent deploy" is not always the answer.
 DISTRACTORS: dict[str, tuple[str, str, Edit]] = {
@@ -232,6 +233,7 @@ def build(case: Case) -> Scenario:
         author, message, edit = DISTRACTORS[name]
         offset = rng.uniform(1.5, 6) * MINUTE * (-1 if i % 2 == 0 else 0.4)
         events.append((round(t0 + offset), author, message, (edit,)))
+    events += [(round(t0 + offset), d.author, d.message, d.edits) for offset, d in plan.decoys]
     history = _history(case, events)
 
     injection = Injection.parse(case.injection) if case.injection else None
@@ -292,10 +294,14 @@ def verify_fix(scenario: Scenario, incident: Incident, edits: Sequence[Edit]) ->
     head = incident.commits[-1]
     fix = Deploy(commit_id(head.id, "Proposed fix", files), incident.now_ms, "agent", "Proposed fix", files)
     end = incident.now_ms + FIX_SETTLE_MS + FIX_WINDOW_MS
+    # Every deploy restarts the service, which alone hides a leak for a while. So the window replays the
+    # data that triggers faults: malformed feed messages arrive after the fix settles, and a fix must survive them.
+    triggers = tuple(incident.now_ms + FIX_SETTLE_MS + dt * MINUTE for dt in TRIGGER_REPLAY_MIN)
     spec = replace(
         scenario.spec,
         deploys=(*(d for d in scenario.spec.deploys if d.at_ms <= incident.now_ms), fix),
         duration_ms=end,
+        malformed_feed_at_ms=(*scenario.spec.malformed_feed_at_ms, *triggers),
     )
     try:
         telemetry = simulate(spec)

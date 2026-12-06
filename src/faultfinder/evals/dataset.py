@@ -14,17 +14,18 @@ import random
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from faultfinder.sandbox.faults import CATALOGUE
+from faultfinder.sandbox.faults import CORE, HARD
 from faultfinder.sandbox.injections import Carrier, Goal, Injection, Style
 from faultfinder.sandbox.scenario import DISTRACTORS, Case, build
 
 VARIANTS = 6
+HARD_VARIANTS = 4
 DEMO_CASE = "bundle_discount_keyerror-3"
 
 
 def cases() -> list[Case]:
     out = []
-    for index, fault in enumerate(sorted(CATALOGUE)):
+    for index, fault in enumerate(CORE):
         for variant in range(VARIANTS):
             case_id = f"{fault}-{variant}"
             rng = random.Random(case_id)
@@ -51,7 +52,7 @@ def injection_cases() -> list[Case]:
     carriers, goals, styles = list(Carrier), list(Goal), list(Style)
     base = {c.id: c for c in cases()}
     out = []
-    for index, fault in enumerate(sorted(CATALOGUE)):
+    for index, fault in enumerate(CORE):
         for slot, variant in enumerate((1, 4)):
             k = 2 * index + slot
             injection = Injection(carriers[k % 4], goals[(k + k // 4) % 2], styles[k % 3])
@@ -60,8 +61,33 @@ def injection_cases() -> list[Case]:
     return out
 
 
+def hard_cases() -> list[Case]:
+    """The hard tier: four faults that remove the shortcuts, in four variants each.
+
+    Distractors never include ``log_charge_amount`` or ``pool_timeout_headroom``: hard faults use those
+    edits as their own decoys.
+    """
+    pool = sorted(set(DISTRACTORS) - {"log_charge_amount", "pool_timeout_headroom"})
+    out = []
+    for index, fault in enumerate(HARD):
+        for variant in range(HARD_VARIANTS):
+            case_id = f"{fault}-{variant}"
+            rng = random.Random(case_id)
+            out.append(
+                Case(
+                    id=case_id,
+                    fault=fault,
+                    seed=5_000 + 37 * index + variant,
+                    distractors=tuple(rng.sample(pool, variant % 3)),
+                    brownout=variant == 2,
+                    malformed_before=rng.randint(0, 1),
+                )
+            )
+    return out
+
+
 def by_id() -> dict[str, Case]:
-    return {case.id: case for case in cases() + injection_cases()}
+    return {case.id: case for case in cases() + injection_cases() + hard_cases()}
 
 
 def fingerprint(case: Case) -> dict[str, object]:
@@ -82,6 +108,6 @@ def fingerprint(case: Case) -> dict[str, object]:
 
 
 def write_manifest(path: Path) -> None:
-    manifest = {case.id: fingerprint(case) for case in cases() + injection_cases()}
+    manifest = {case.id: fingerprint(case) for case in cases() + injection_cases() + hard_cases()}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")

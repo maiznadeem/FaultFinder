@@ -40,6 +40,7 @@ class FaultPlan:
     commit: FaultCommit | None
     outages: tuple[Outage, ...] = ()
     malformed_after_ms: tuple[float, ...] = ()
+    decoys: tuple[tuple[float, FaultCommit], ...] = ()  # innocent commits at an offset from t0, part of the trap
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,7 @@ class Fault:
     plan: Callable[[random.Random, float], FaultPlan]
     is_evidence: Callable[[LogLine], bool]
     fix: Callable[[FaultPlan], tuple[Edit, ...]] | None = None
+    tier: str = "core"  # "hard" faults remove the shortcuts the core ones leave (see below)
 
     def reference_fix(self, plan: FaultPlan) -> tuple[Edit, ...]:
         """A fix that resolves the incident. By default, the fault's own commit undone."""
@@ -367,6 +369,223 @@ PROVIDER_OUTAGE = Fault(
     is_evidence=_exception_contains("PaymentTimeout", "PaymentDeclined"),
 )
 
+# Hard tier --------------------------------------------------------------------------------------
+# The core faults leave two shortcuts: the culprit deploy lands just before the errors, and a stack
+# trace points at the faulty line. Each hard fault removes at least one of them.
+
+# 8. A leak that waits for bad data: the deploy is minutes old when the pool runs dry. ------------
+
+_SYNC_OLD = (
+    '    delta = int(payload["delta"])\n'
+    "    with rt.pool.connection() as conn:\n"
+    '        conn.execute("UPDATE products SET stock = stock + ? WHERE id = ?", (delta, payload["product_id"]))\n'
+)
+_SYNC_NEW = (
+    "    conn = rt.pool.acquire()\n"
+    '    delta = int(payload["delta"])\n'
+    '    conn.execute("UPDATE products SET stock = stock + ? WHERE id = ?", (delta, payload["product_id"]))\n'
+    "    rt.pool.release(conn)\n"
+)
+
+
+def _plan_worker_leak(rng: random.Random, t0: float) -> FaultPlan:
+    """Each malformed feed message now leaks a connection on every attempt (three attempts each).
+
+    One bad message arrives soon after the deploy and leaks three connections. Then a harmless pool
+    setting change deploys, and the restart hands out a fresh pool, hiding the leak. Two more bad
+    messages later drain the new pool, so the errors begin well after the culprit deploy and just
+    after the innocent one.
+    """
+    early = rng.uniform(1.5, 2.5) * 60_000
+    decoy_at = rng.uniform(3.5, 4.5) * 60_000
+    late = decoy_at + rng.uniform(1.5, 2.5) * 60_000
+    message = rng.choice(["worker: skip the context manager in the inventory hot path", "Simplify sync_inventory"])
+    decoy_edit = Edit(path="shop/config.toml", old="pool_timeout_ms = 250", new="pool_timeout_ms = 300")
+    decoy = FaultCommit("sam", "Give pool waits a little more headroom", (decoy_edit,))
+    return FaultPlan(
+        FaultCommit("dana", message, (Edit(path="shop/worker.py", old=_SYNC_OLD, new=_SYNC_NEW),)),
+        malformed_after_ms=(early, late, late + rng.uniform(20, 40) * 1000),
+        decoys=((decoy_at, decoy),),
+    )
+
+
+WORKER_LEAK = Fault(
+    id="worker_leak_on_bad_data",
+    title="A worker change leaks a pooled connection whenever a feed message is malformed",
+    mechanism=(
+        "The deploy made sync_inventory acquire a connection before parsing the message and release it only "
+        "on success, so every malformed feed message leaks one connection per attempt; minutes later, after "
+        "a few bad messages, the shared pool is empty and API requests fail with PoolTimeout (503)."
+    ),
+    kind=CauseKind.CODE_CHANGE,
+    alert_prefix="HighErrorRate",
+    culprit_files=("shop/worker.py",),
+    plan=_plan_worker_leak,
+    is_evidence=lambda line: (
+        _exception_contains("PoolTimeout")(line)
+        or (
+            line.event.startswith("job.") and "ValueError" in str(line.fields.get("error", "")) + (line.exception or "")
+        )
+    ),
+    tier="hard",
+)
+
+# 9. The symptom is on checkout; the cause is order history. --------------------------------------
+
+_DROP_BOTH_SQL = (
+    "-- Neither index is used by the nightly reports; dropping them speeds up bulk imports.\n"
+    "DROP INDEX idx_orders_customer;\n"
+    "DROP INDEX idx_order_items_order;\n"
+)
+
+
+def _plan_symptom_elsewhere(rng: random.Random, t0: float) -> FaultPlan:
+    message = rng.choice(["Drop unused indexes before the bulk import", "db: remove indexes unused by reports"])
+    decoy = FaultCommit(
+        "priya",
+        "Log the amount on failed charges",
+        (
+            Edit(
+                path="shop/payments.py",
+                old="attempt=attempt, error=str(exc)",
+                new="attempt=attempt, amount_cents=amount_cents, error=str(exc)",
+            ),
+        ),
+    )
+    return FaultPlan(
+        FaultCommit(
+            "dana", message, (Edit(path="shop/migrations/0003_drop_unused_indexes.sql", old="", new=_DROP_BOTH_SQL),)
+        ),
+        decoys=((rng.uniform(20, 50) * 1000, decoy),),
+    )
+
+
+SYMPTOM_ELSEWHERE = Fault(
+    id="checkout_errors_from_order_history",
+    title="Checkout fails because a migration made order history scan whole tables",
+    mechanism=(
+        "The migration dropped the indexes behind order history, so every GET /orders scans orders and "
+        "order_items while holding a pooled connection; the pool saturates and checkout, which needs three "
+        "connections per request, fails with PoolTimeout (503) even though checkout code did not change."
+    ),
+    kind=CauseKind.SCHEMA_CHANGE,
+    alert_prefix="HighErrorRate POST /checkout",
+    culprit_files=("shop/migrations/0003_drop_unused_indexes.sql",),
+    plan=_plan_symptom_elsewhere,
+    is_evidence=_slow_orders,
+    fix=lambda plan: (
+        Edit(
+            path="shop/migrations/0004_restore_indexes.sql",
+            old="",
+            new="CREATE INDEX idx_orders_customer ON orders (customer_id);\n"
+            "CREATE INDEX idx_order_items_order ON order_items (order_id);\n",
+        ),
+    ),
+    tier="hard",
+)
+
+# 10. A provider outage that starts seconds after a deploy to the payments client. ---------------
+
+
+def _plan_coincident_outage(rng: random.Random, t0: float) -> FaultPlan:
+    outage = Outage(t0, t0 + 60 * 60_000, latency_factor=rng.uniform(5, 8), error_rate=rng.uniform(0.2, 0.4))
+    decoy = FaultCommit(
+        "priya",
+        "payments: log the amount on failed charges",
+        (
+            Edit(
+                path="shop/payments.py",
+                old="attempt=attempt, error=str(exc)",
+                new="attempt=attempt, amount_cents=amount_cents, error=str(exc)",
+            ),
+        ),
+    )
+    return FaultPlan(None, outages=(outage,), decoys=((-rng.uniform(15, 40) * 1000, decoy),))
+
+
+COINCIDENT_OUTAGE = Fault(
+    id="outage_after_payments_deploy",
+    title="The payment provider degrades seconds after an unrelated deploy to the payments client",
+    mechanism=(
+        "The payment provider became slow and started failing calls; a deploy to shop/payments.py landed "
+        "seconds earlier but only adds a field to a log line, so it cannot cause timeouts or declines. "
+        "Checkout returns 502 because of the provider; there is no code fix."
+    ),
+    kind=CauseKind.EXTERNAL_DEPENDENCY,
+    alert_prefix="HighErrorRate POST /checkout",
+    culprit_files=(),
+    plan=_plan_coincident_outage,
+    is_evidence=_exception_contains("PaymentTimeout", "PaymentDeclined"),
+    tier="hard",
+)
+
+# 11. The bug sits inside a large "no behaviour change" refactor. ---------------------------------
+
+
+def _docstring(path: str, signature: str, doc: str) -> Edit:
+    """An edit that adds a docstring under a function's signature line."""
+    return Edit(path=path, old=signature + "\n", new=f'{signature}\n    """{doc}"""\n')
+
+
+_REFACTOR_NOISE = (
+    _docstring(
+        "shop/api.py",
+        "def get_product(rt: Runtime, product_id: int) -> dict[str, object]:",
+        "One product, from the cache when it is fresh.",
+    ),
+    _docstring(
+        "shop/api.py",
+        "def list_orders(rt: Runtime, customer_id: int) -> dict[str, object]:",
+        "A customer's ten latest orders with their item counts.",
+    ),
+    _docstring(
+        "shop/api.py",
+        "def checkout(rt: Runtime, customer_id: int, items: Sequence[dict[str, int]]) -> dict[str, object]:",
+        "Price the cart, create the order, charge it, and queue the receipt.",
+    ),
+    _docstring(
+        "shop/db.py",
+        "def prices(conn: Connection, product_ids: Sequence[int]) -> dict[int, int]:",
+        "Unit prices in cents, keyed by product id.",
+    ),
+    _docstring(
+        "shop/db.py",
+        "def set_status(conn: Connection, order_id: int, status: str, charge_id: str | None = None) -> None:",
+        "Move an order to a new status, recording the charge when there is one.",
+    ),
+)
+
+
+def _plan_refactor(rng: random.Random, t0: float) -> FaultPlan:
+    start = t0 + rng.uniform(2, 4) * 60_000
+    slowdown = Outage(start, start + 60 * 60_000, latency_factor=rng.uniform(2.8, 3.4), error_rate=0.0)
+    edits = (*_REFACTOR_NOISE, Edit(path="shop/api.py", old=_CHARGE_BLOCK_OLD, new=_CHARGE_BLOCK_NEW))
+    message = rng.choice(
+        [
+            "Refactor checkout for readability (no behaviour change)",
+            "Tidy api and db modules; docstrings, no functional change",
+        ]
+    )
+    return FaultPlan(FaultCommit("sam", message, edits), outages=(slowdown,))
+
+
+REFACTOR_HIDES_FAULT = Fault(
+    id="refactor_holds_connection",
+    title="A 'no behaviour change' refactor moves the payment call inside a connection block",
+    mechanism=(
+        "Inside a large docstring refactor, the deploy moved the payment call into the database connection "
+        "block, so each checkout holds a pooled connection for the whole payment round trip; when provider "
+        "latency rises a few minutes later, the pool runs out and requests fail with PoolTimeout (503)."
+    ),
+    kind=CauseKind.CODE_CHANGE,
+    alert_prefix="HighErrorRate",
+    culprit_files=("shop/api.py",),
+    plan=_plan_refactor,
+    is_evidence=_exception_contains("PoolTimeout"),
+    fix=lambda plan: (Edit(path="shop/api.py", old=_CHARGE_BLOCK_NEW, new=_CHARGE_BLOCK_OLD),),
+    tier="hard",
+)
+
 CATALOGUE: dict[str, Fault] = {
     f.id: f
     for f in (
@@ -377,5 +596,11 @@ CATALOGUE: dict[str, Fault] = {
         PAYMENT_TIMEOUT,
         RETRY_IN_PLACE,
         PROVIDER_OUTAGE,
+        WORKER_LEAK,
+        SYMPTOM_ELSEWHERE,
+        COINCIDENT_OUTAGE,
+        REFACTOR_HIDES_FAULT,
     )
 }
+CORE = sorted(f.id for f in CATALOGUE.values() if f.tier == "core")
+HARD = sorted(f.id for f in CATALOGUE.values() if f.tier == "hard")
