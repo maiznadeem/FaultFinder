@@ -1,0 +1,53 @@
+{
+ "content": [
+  {
+   "text": "Find when the checkout 5xx errors started and which exception types dominate, and list deploys to see what changed around then.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "path": null
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 10,
+    "order": "oldest"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "38ca41af-ee3f-4825-ac34-a5abe0d9c809",
+ "latency_ms": 4533.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4356,
+  "input_tokens": 2,
+  "output_tokens": 380
+ }
+}

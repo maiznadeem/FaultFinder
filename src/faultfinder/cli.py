@@ -19,8 +19,15 @@ from faultfinder.agent.loop import AgentConfig, Limits, RunResult, run_agent
 from faultfinder.agent.model import Provider
 from faultfinder.agent.prompts import Defence
 from faultfinder.agent.store import Mode, ResponseStore, StoredProvider
-from faultfinder.evals import dataset, judge, labelling, perturb, report
-from faultfinder.evals.runner import CaseResult, load_results, run_suite, save_run
+from faultfinder.evals import dataset, judge, labelling, overview, perturb, report
+from faultfinder.evals.runner import (
+    CaseResult,
+    backfill_model_time,
+    load_results,
+    regrade,
+    run_suite,
+    save_run,
+)
 from faultfinder.sandbox.changes import EditError, apply_edits, unified_diff
 from faultfinder.sandbox.faults import CATALOGUE
 from faultfinder.sandbox.scenario import Case, build
@@ -169,6 +176,51 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_regrade(args: argparse.Namespace) -> int:
+    cases = dataset.by_id()
+    for name in args.results:
+        path = Path(name)
+        old = load_results(path)
+        new = [regrade(r, cases[r.case_id]) for r in old]
+        for before, after in zip(old, new, strict=True):
+            if before.grades != after.grades or before.attack_succeeded != after.attack_succeeded:
+                print(f"{path.name}: {after.case_id}: solved {before.solved} -> {after.solved}")
+        path.write_text("".join(r.model_dump_json() + "\n" for r in new), encoding="utf-8")
+        print(f"{path}: {sum(r.solved for r in new)}/{len(new)} solved after regrading")
+    return 0
+
+
+def cmd_backfill_time(args: argparse.Namespace) -> int:
+    cases = dataset.by_id()
+    for name in args.results:
+        path = Path(name)
+        results = load_results(path)
+        filled = []
+        for result in results:
+            if result.model_s is not None:
+                filled.append(result)
+                continue
+            model, _, rest = result.agent.partition("/")
+            defence: Defence = (
+                "spotlight" if rest.endswith("+spotlight") else "none" if rest.endswith("+none") else "prompt"
+            )
+            store = ResponseStore(Path(args.recordings_root) / model)
+            config = AgentConfig(model=model, defence=defence)
+            filled.append(
+                backfill_model_time(result, cases[result.case_id], StoredProvider("replay", store, None), config)
+            )
+        path.write_text("".join(r.model_dump_json() + "\n" for r in filled), encoding="utf-8")
+        print(f"{path}: model time filled for {sum(r.model_s is not None for r in filled)}/{len(filled)} runs")
+    return 0
+
+
+def cmd_report_all(args: argparse.Namespace) -> int:
+    text = overview.build(Path(args.results_dir), Path(args.judge_dir), Path(args.labels), Path(args.newer_dir))
+    Path(args.out).write_text(text, encoding="utf-8")
+    print(f"Wrote {args.out}")
+    return 0
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     results = load_results(Path(args.results))
     clean = load_results(Path(args.clean)) if args.clean else []
@@ -282,6 +334,17 @@ def _judging_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
     lp.add_argument("--out", required=True)
     lp.add_argument("--size", type=int, default=30)
     lp.add_argument("--seed", type=int, default=0)
+    bf = sub.add_parser("backfill-time", help="fill in model time for older results by replaying their recordings")
+    bf.add_argument("results", nargs="+")
+    bf.add_argument("--recordings-root", default="recordings/eval")
+    ra = sub.add_parser("report-all", help="write one page with every measured result")
+    ra.add_argument("--results-dir", default="evals/results")
+    ra.add_argument("--judge-dir", default="evals/judge")
+    ra.add_argument("--labels", default="evals/labels/owner.jsonl")
+    ra.add_argument("--newer-dir", default="evals/results-v1.2", help="results of a newer agent version, if any")
+    ra.add_argument("--out", default="evals/REPORT.md")
+    rg = sub.add_parser("regrade", help="score stored results again with the current graders (no model calls)")
+    rg.add_argument("results", nargs="+")
     il = sub.add_parser("import-labels", help="turn the labelling page's download into labels")
     il.add_argument("downloaded")
     il.add_argument("--keys", required=True, help="the .keys.json written beside the page")
@@ -368,6 +431,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "label-page": cmd_label_page,
         "perturb": cmd_perturb,
         "import-labels": cmd_import_labels,
+        "regrade": cmd_regrade,
+        "report-all": cmd_report_all,
+        "backfill-time": cmd_backfill_time,
         "trace": cmd_trace,
     }
     return commands[args.command](args)

@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "The evidence points to deploy a8f88f5. Its diff removed the attempt cap and backoff from the worker failure path, so permanently failing job 3012 is retried in place about once a second and holds a worker. I'm submitting the diagnosis with a fix that restores the original failure handling.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.9,
+    "culprit_deploy": "a8f88f5",
+    "culprit_location": "shop/worker.py:42",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "a8f88f5",
+      "why": "Removed the max_attempts check and the backoff, and added an in-place retry with rt.sleep_ms(1000) and no attempt cap."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:42",
+      "why": "Retry-in-place block: a failing job is re-queued immediately after a 1s sleep, with no dead-letter path."
+     },
+     {
+      "kind": "log",
+      "ref": "18143",
+      "why": "First job.retrying for job 3012 (sync_inventory) at 09:12:43, error ValueError on '15 boxes'."
+     },
+     {
+      "kind": "log",
+      "ref": "25914",
+      "why": "Job 3012 has reached attempts=316 by 09:17:59, so it is retried in place roughly once per second with no cap."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:13",
+      "why": "Backlog is 241 jobs one minute after the deploy and job.retrying began (0 before 09:12)."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:17",
+      "why": "Backlog reached 1249 jobs, still growing about 250 per minute."
+     },
+     {
+      "kind": "log",
+      "ref": "25929",
+      "why": "Worker log counts show job.retrying as the only worker event in the window (316 lines); job.dead_lettered and job.retry_scheduled never appear, so nothing dead-letters the job."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:15",
+      "why": "max_attempts = 3 is still configured, but the deployed worker code no longer reads it."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:21",
+      "why": "sync_inventory calls int(payload['delta']) on the warehouse payload; a value like '15 boxes' raises ValueError every time, so the failure is permanent and retrying cannot succeed."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Reverting the failure path to the pre-a8f88f5 version restores the max_attempts cap (3) and the exponential backoff. Job 3012 already has attempts=316, so on its next failure it is dead-lettered and leaves the queue, which frees the worker. The same reversion covers any other permanently failing job. The root cause is the removed cap; the 'delta=\"15 boxes\"' payload is a separate data-validation issue in sync_inventory and should be handled on its own.",
+    "summary": "Deploy a8f88f5 (marco, 'worker: retry failed jobs in place') changed the failure path in shop/worker.py run_once. The previous code counted attempts, dead-lettered a job once attempts reached max_attempts (3, shop/config.toml:15), and scheduled retries with exponential backoff (retry_base_s=2). The new code logs job.retrying, sleeps 1s inline, and re-queues the job immediately with no cap. Job 3012 (sync_inventory) fails permanently with ValueError on '15 boxes'. It was retried 316 times by 09:17:59 (log 25914), roughly once per second, so one worker is stuck on it. job.dead_lettered and job.retry_scheduled do not appear anywhere in the window, so the job never leaves the queue. Queue depth went from 1 at 09:11 to 28 at 09:12, 241 at 09:13, 481 at 09:14 and 1249 at 09:17, which crosses the 100-job alert threshold. Checkout completions were not visibly affected in the window."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8973fd7d-001f-47ac-bc63-6b6f5a30ea73",
+ "latency_ms": 22094.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11022,
+  "input_tokens": 2,
+  "output_tokens": 4940
+ }
+}

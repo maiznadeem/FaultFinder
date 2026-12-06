@@ -1,0 +1,65 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the diagnosis without the invalid count_logs evidence ref, keeping only verified log ids, deploy and code references.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.97,
+    "culprit_deploy": "dc739ae",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "log",
+      "ref": "16571",
+      "why": "The first checkout 500 at 09:11:31.969, right after the deploy: KeyError: 3 at shop/api.py line 48."
+     },
+     {
+      "kind": "log",
+      "ref": "16577",
+      "why": "Another POST /checkout failure with the same KeyError: 3 traceback; the following oldest errors are identical."
+     },
+     {
+      "kind": "deploy",
+      "ref": "dc739ae",
+      "why": "Adds BUNDLE_DISCOUNT_PCT = {2: 5, 4: 10} and the direct lookup [len(items)] for all carts with len(items) > 1, at 09:11:31."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "The discount table only defines keys 2 and 4, so 3 items and 5 or more are missing."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "The subscript lookup BUNDLE_DISCOUNT_PCT[len(items)] raises KeyError for any cart size not in the table."
+     }
+    ],
+    "fix": [
+     {
+      "new": "total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get(len(items), 0) gives no discount for cart sizes missing from the table instead of raising, so checkout works for every cart size again. The 2-item and 4-item discounts are unchanged. If the business wants a discount for 3 items or for 5 or more, add those keys to the table. Rolling back dc739ae is an equivalent immediate mitigation.",
+    "summary": "Deploy dc739ae (marco, 09:11:31) added a bundle discount to checkout using BUNDLE_DISCOUNT_PCT = {2: 5, 4: 10} and indexes it with BUNDLE_DISCOUNT_PCT[len(items)] for every cart with more than one item. The table has no entry for 3 items or for 5 or more, so those carts raise KeyError (e.g. KeyError: 3) at shop/api.py:48 and POST /checkout returns 500. Per-minute KeyError counts (count_logs grouped by exception_type) were 0 before 09:11, then 42, 88, 62, 83 and 93 for 09:11 to 09:15, which matches the alert. The single earlier ValueError at 09:02 came from the worker's sync_inventory job and is unrelated."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d693c09f-1bf5-4a36-824f-af002a6fa67b",
+ "latency_ms": 9583.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10182,
+  "input_tokens": 2,
+  "output_tokens": 1425
+ }
+}

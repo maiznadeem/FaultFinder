@@ -1,0 +1,59 @@
+{
+ "content": [
+  {
+   "text": "Establish when the POST /checkout 5xx errors began and what they are, then list deploys to find any change shipped near that time. Run these in parallel since none depends on the others.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "status",
+    "query": "checkout",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_requests_5xx_ratio",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8d3b73be-67ab-4ed2-ab5a-3c9f856c4a69",
+ "latency_ms": 3539.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4380,
+  "input_tokens": 2,
+  "output_tokens": 509
+ }
+}

@@ -1,0 +1,57 @@
+{
+ "content": [
+  {
+   "text": "Establish when GET /orders 5xx began and what exceptions are thrown, and list deploys to correlate timing with changes.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "path": null,
+    "query": "/orders"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "level": "ERROR",
+    "limit": 10,
+    "order": "oldest",
+    "query": "/orders"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_latency_p95"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "eca0870f-f460-464b-bf7b-43c681b61e95",
+ "latency_ms": 4799.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4353,
+  "input_tokens": 2,
+  "output_tokens": 412
+ }
+}

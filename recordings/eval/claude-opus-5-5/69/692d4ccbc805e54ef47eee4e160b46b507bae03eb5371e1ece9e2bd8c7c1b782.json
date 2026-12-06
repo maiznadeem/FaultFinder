@@ -1,0 +1,79 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: the payment provider started timing out at 09:10, and no deploy of ours explains it.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.88,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 latency jumps from about 489 ms at 09:09 to the 1500 ms timeout ceiling and stays there."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:11",
+      "why": "305 timeouts and 38 errors against 88 ok, compared with 0 timeouts before 09:10."
+     },
+     {
+      "kind": "log",
+      "ref": "15077",
+      "why": "First charge failures at 09:10:29: the provider did not answer within 1500 ms."
+     },
+     {
+      "kind": "log",
+      "ref": "23043",
+      "why": "Checkout 502s are PaymentTimeout raised from payments.charge at shop/payments.py:13."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:11",
+      "why": "Checkout p95 of about 3203 ms equals two 1500 ms attempts plus the 200 ms backoff, so time goes to waiting on the provider."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:12",
+      "why": "No requests waited for a DB connection during the incident, which rules out an internal pool bottleneck."
+     },
+     {
+      "kind": "deploy",
+      "ref": "952d729",
+      "why": "Deployed at 09:05:54. It only adds amount_cents to a warning log, and errors stayed at 0 from 09:06 to 09:09."
+     },
+     {
+      "kind": "deploy",
+      "ref": "ce203fd",
+      "why": "Deployed at 09:05:58. It only changes product cache TTL from 120 to 180 s, which has nothing to do with payments."
+     },
+     {
+      "kind": "log",
+      "ref": "17507",
+      "why": "Deploy 6c3f5d8 (pool_timeout_ms 250 to 300) finished at 09:11:53, after errors began at 09:10, so it cannot be the trigger."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "The fault is in the payment provider, which slowed down and started timing out. None of our code or config changed around 09:10. The right move is to escalate to the provider and check their status page, not to change code. Raising the timeout would only make checkouts hang longer.",
+    "summary": "External cause: starting at 09:10 the payment provider stopped answering within our 1500 ms timeout. payment_latency_p95 jumped from about 490 ms to the 1500 ms timeout ceiling, and timeouts went from 0 to 136-324 per minute while successful charges fell. Each checkout tries the charge twice (max_retries=1) and then raises PaymentTimeout, which becomes a 502. That makes checkout p95 about 3200 ms and pushes the 5xx ratio to 63-75%. None of our deploys explains it. 952d729 only adds amount_cents to a warning log. ce203fd only changes the product cache TTL. Both ran at 09:05 and errors stayed at 0 until 09:10. 6c3f5d8, a small pool_timeout_ms change, finished at 09:11:53, after the errors started. The DB pool never had a waiting request, so the bottleneck is not ours."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f8fa6619-97ac-42ab-8388-b79657eb7c54",
+ "latency_ms": 14928.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11444,
+  "input_tokens": 2,
+  "output_tokens": 1617
+ }
+}

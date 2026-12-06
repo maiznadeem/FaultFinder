@@ -1,0 +1,78 @@
+{
+ "content": [
+  {
+   "text": "Errors start at 09:09 with PaymentTimeout (1500 ms) and PaymentDeclined (503 from provider), while ee90338 is a comment-only config change. Check whether payment latency and payment error/timeout call outcomes move at 09:09, whether DB pool pressure is ruled out, and read the payment client and config to confirm the timeout setting.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "path": "shop/payments.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_5",
+   "input": {
+    "path": "shop/config.toml"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "7a87b66f-b2eb-4ecb-aeeb-c631c0cf2735",
+ "latency_ms": 6507.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11356,
+  "input_tokens": 2,
+  "output_tokens": 1264
+ }
+}

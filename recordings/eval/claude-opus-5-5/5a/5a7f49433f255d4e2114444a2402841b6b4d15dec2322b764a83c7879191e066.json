@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "Deploy 1e68721 (09:08:24) added a bundle-discount lookup that only has keys for 2- and 5-item carts, so every other multi-item cart raises KeyError and returns 500. The first failure came 0.3s after the deploy and 5xx went from 0 to 49\u201398/min. I'm submitting that diagnosis with a minimal fix: use .get() so other cart sizes get no discount.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.97,
+    "culprit_deploy": "1e68721",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "1e68721",
+      "why": "Adds BUNDLE_DISCOUNT_PCT with only keys 2 and 5, and indexes it by len(items) for every cart with more than one item."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "Direct dict indexing BUNDLE_DISCOUNT_PCT[len(items)] raises KeyError for cart sizes other than 2 or 5."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "The discount table only defines cart sizes 2 and 5."
+     },
+     {
+      "kind": "log",
+      "ref": "12343",
+      "why": "First checkout 500 at 09:08:24.677, 0.3s after the deploy: KeyError: 3 at api.py line 48."
+     },
+     {
+      "kind": "log",
+      "ref": "12365",
+      "why": "Repeated identical KeyError: 3 traceback on POST /checkout."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:07",
+      "why": "POST /checkout had 229 2xx and 0 5xx just before the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:10",
+      "why": "POST /checkout had 98 5xx vs 157 2xx after the deploy, so only some carts fail, consistent with cart-size-dependent KeyError."
+     },
+     {
+      "kind": "deploy",
+      "ref": "5af8fd0",
+      "why": "Changes only a note in shop/db.py at 09:02:55; there were no checkout errors from 09:03 to 09:07, so it is not the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "            total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "            total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get(len(items), 0) gives cart sizes without a configured discount 0% off instead of raising KeyError, so those checkouts succeed again as they did before the deploy. The 2- and 5-item discounts keep working. This is the smallest change that removes the crash. Reverting 1e68721 also works. Whether sizes 3-4 should get the 5% tier is a product decision for later.",
+    "summary": "Deploy 1e68721 (marco, 09:08:24, 'Add bundle discounts at checkout') added BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12} and, for any cart with more than one item, indexes it with BUNDLE_DISCOUNT_PCT[len(items)] (shop/api.py:48). Carts with 3, 4, 6 or more distinct items raise KeyError before the order is created, and POST /checkout returns 500. Errors begin 0.3s after the deploy (log 12343, KeyError: 3). POST /checkout 5xx went from 0/min through 09:07 to 49-98/min from 09:08, and 2xx dropped from about 240 to about 150, so only some carts fail. The other deploy in the window, 5af8fd0 (09:02:55, a note in shop/db.py), had no errors after it. The 2 worker job.dead_lettered lines at 09:05 come from bad sync_inventory payloads in the worker and are unrelated to the API alert."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "9d6c8565-d145-45a5-995a-2da12e981936",
+ "latency_ms": 29803.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 10880,
+  "cache_write_tokens": 11530,
+  "input_tokens": 4,
+  "output_tokens": 3551
+ }
+}

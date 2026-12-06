@@ -1,0 +1,58 @@
+{
+ "content": [
+  {
+   "text": "Check deploys, error logs by type over time, and metrics to find when the 5xx started and what changed.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "event": "request.failed",
+    "group_by": "status"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 15,
+    "order": "oldest"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "da9bca6c-ea62-4f76-a4d3-ecfbcca77eee",
+ "latency_ms": 4087.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4362,
+  "input_tokens": 2,
+  "output_tokens": 307
+ }
+}

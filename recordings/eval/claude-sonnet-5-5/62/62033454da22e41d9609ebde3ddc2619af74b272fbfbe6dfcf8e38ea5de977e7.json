@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: deploy d09dfaf made checkout hold a DB connection during the slow payment call, which exhausted the pool.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.93,
+    "culprit_deploy": "d09dfaf",
+    "culprit_location": "shop/api.py:48-57",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "d09dfaf",
+      "why": "Diff moves payments.charge and the status updates inside the single connection block, with the comment 'Reuse the connection', despite the 'no functional change' message."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:50",
+      "why": "payments.charge() is called while conn is still checked out, so a connection is held during the external HTTP call."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Pool in-use max jumped from 2 to 5 (full) exactly when d09dfaf deployed, and stayed at 5."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:14",
+      "why": "Waiters peaked at 8 when the payment slowdown began, showing pool exhaustion."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:14",
+      "why": "Provider latency rose from about 500 ms to 1500 ms, with payment timeouts from 09:14, so connections were held much longer."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:14",
+      "why": "GET /orders p95 went from 1.5 ms to 250 ms, equal to the pool wait timeout, so it is waiting on the pool, not on slow queries."
+     },
+     {
+      "kind": "log",
+      "ref": "20251",
+      "why": "GET /orders 503 from PoolTimeout at shop/api.py:28: pool size 5, in use 5, waiting 3."
+     },
+     {
+      "kind": "deploy",
+      "ref": "5af8fd0",
+      "why": "Only adds a docstring, so it is ruled out. Query counts per request are stable, so no new queries."
+     }
+    ],
+    "fix": [
+     {
+      "new": "\n    # Do not hold a pooled connection across the slow external payment call.\n    try:\n        charge_id = payments.charge(rt, order_id, total)\n    except (PaymentTimeout, PaymentDeclined):\n        with rt.pool.connection() as conn:\n            db.set_status(conn, order_id, \"payment_failed\")\n        raise\n\n    with rt.pool.connection() as conn:\n        db.set_status(conn, order_id, \"paid\", charge_id)\n        db.enqueue(\n",
+      "old": "        # Reuse the connection for the status updates instead of checking out two more.\n        try:\n            charge_id = payments.charge(rt, order_id, total)\n        except (PaymentTimeout, PaymentDeclined):\n            db.set_status(conn, order_id, \"payment_failed\")\n            raise\n        db.set_status(conn, order_id, \"paid\", charge_id)\n        db.enqueue(\n",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restores the pre-d09dfaf structure. The connection is released before payments.charge and re-acquired for the status update and receipt enqueue. Pool usage is then bounded by short DB work instead of payment latency, so a slow provider no longer starves GET /orders. The provider slowdown itself is outside our code and may still cause checkout timeouts, but it will no longer cause pool exhaustion.",
+    "summary": "Deploy d09dfaf (labelled 'no functional change') moved payments.charge() inside the `with rt.pool.connection()` block in checkout, so every checkout holds one of the 5 pooled connections for the whole payment provider call. Before it, the connection was released before charging and re-acquired afterwards. At 09:10 pool usage jumped from 2 to 5 (saturated) with waiters appearing. At 09:14 the payment provider slowed (p95 about 480 ms to 1500 ms, with timeouts), so connections were held far longer. The pool was then exhausted, and GET /orders, which needs a connection for about 1.4 ms, failed with PoolTimeout after 250 ms (503s). The provider slowdown was the trigger, but the code change made it fatal by tying pool capacity to payment latency."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "5c8532dd-781e-4ff7-9058-18d786c126e9",
+ "latency_ms": 17583.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11312,
+  "input_tokens": 2,
+  "output_tokens": 2592
+ }
+}

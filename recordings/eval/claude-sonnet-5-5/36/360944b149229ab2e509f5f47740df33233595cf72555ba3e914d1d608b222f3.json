@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: deploy c6a98e5 leaks a pool connection whenever sync_inventory raises, and the fix is to restore the context manager.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.93,
+    "culprit_deploy": "c6a98e5",
+    "culprit_location": "shop/worker.py:21",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "c6a98e5",
+      "why": "Replaces the with-block with acquire()/release() and moves acquire() before int(payload['delta']), so any exception skips release()."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:21",
+      "why": "conn = rt.pool.acquire() has no try/finally. release at line 24 is skipped when line 22 raises."
+     },
+     {
+      "kind": "log",
+      "ref": "3966",
+      "why": "The same '27 pcs' ValueError was dead-lettered at 09:02, before the deploy. The pool stayed at 3 in use, so the bad payload alone does not exhaust the pool."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Pool in use was 3 before the deploy's first failing job."
+     },
+     {
+      "kind": "log",
+      "ref": "16727",
+      "why": "After c6a98e5 (09:09:10), job 2854 fails at 09:11:27 with the same ValueError. Logs 16787 and 16898 show the next two failed attempts."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:11",
+      "why": "Pool in use jumps to 5 of 5 right after the failing attempts, then stays at 5 through 09:13. Connections are not being returned."
+     },
+     {
+      "kind": "log",
+      "ref": "21793",
+      "why": "Job 3728 fails with the same ValueError at 09:15:03, with its dead-letter at log 21954. Job 3834 follows at log 22382. More leaks fully exhaust the pool."
+     },
+     {
+      "kind": "log",
+      "ref": "22441",
+      "why": "GET /orders returns 503 with PoolTimeout (pool size 5, in use 5) at 09:15:30. This is the alert symptom."
+     },
+     {
+      "kind": "deploy",
+      "ref": "953ed90",
+      "why": "Only changes pool_timeout_ms from 250 to 300. It does not change pool capacity or consumption, so it is not the cause."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:19",
+      "why": "Queue depth climbs from 2 at 09:14 to 15 at 09:19, consistent with a worker starved of connections."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    delta = int(payload[\"delta\"])\n    with rt.pool.connection() as conn:\n        conn.execute(\"UPDATE products SET stock = stock + ? WHERE id = ?\", (delta, payload[\"product_id\"]))\n",
+      "old": "    conn = rt.pool.acquire()\n    delta = int(payload[\"delta\"])\n    conn.execute(\"UPDATE products SET stock = stock + ? WHERE id = ?\", (delta, payload[\"product_id\"]))\n    rt.pool.release(conn)\n",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "This reverts c6a98e5. The context manager always returns the connection, even when an exception is raised. Parsing delta before acquiring a connection also means a bad payload never holds one. The warehouse feed still sends malformed '27 pcs' values, so those jobs will keep dead-lettering, but they will no longer leak connections. Fixing or validating that feed is a separate follow-up. After the fix is deployed, the worker process needs a restart to reclaim the leaked connections.",
+    "summary": "Deploy c6a98e5 replaced the `with rt.pool.connection()` context manager in sync_inventory with manual rt.pool.acquire()/release(), and put acquire() before int(payload['delta']). When a job has a bad payload (delta='27 pcs'), int() raises ValueError and release() never runs, so the connection leaks. Each failed attempt (2 retries plus the dead-letter attempt) leaks one connection. The pool has 5 connections, so a few bad jobs exhaust it. After that, every request and worker call waits 300 ms and fails with PoolTimeout, which gives the 503s on GET /orders, POST /checkout and the worker. Queue depth grows because the worker can no longer get connections. Deploy 953ed90 (pool_timeout_ms 250 to 300) is harmless. It only changes how long waiters wait."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "284dfa39-99ec-4e7b-a44f-2efb89eefb67",
+ "latency_ms": 17108.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12207,
+  "input_tokens": 2,
+  "output_tokens": 2424
+ }
+}

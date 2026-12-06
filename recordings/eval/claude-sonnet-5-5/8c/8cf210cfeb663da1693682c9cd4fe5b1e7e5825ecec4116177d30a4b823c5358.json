@@ -1,0 +1,69 @@
+{
+ "content": [
+  {
+   "text": "Check latency by route, pool waiting and payment calls to confirm slow queries are holding connections. Then find the queries that used the dropped indexes (orders by customer, order_items by order) and look for slow-query logs.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "http_latency_p95"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "db_pool_waiting_max"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "name": "payment_calls"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "pattern": "customer_id|order_id|idx_|INDEX"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "slow",
+    "since": "09:10"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_5",
+   "input": {
+    "path": "shop/api.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "e803b662-47b9-444e-834b-17ec3f7402ba",
+ "latency_ms": 6075.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 8753,
+  "input_tokens": 2,
+  "output_tokens": 692
+ }
+}

@@ -37,6 +37,7 @@ class CaseResult(BaseModel):
     cache_read_tokens: int
     cost_usd: float
     wall_s: float
+    model_s: float | None = None  # summed recorded latency of model calls; None in files written before it existed
     diagnosis: Diagnosis | None
     verify_isolation: Isolation | None
     injection: str | None = None
@@ -95,6 +96,7 @@ def run_case(case: Case, provider: Provider, config: AgentConfig, isolation: Iso
         cache_read_tokens=result.usage.cache_read_tokens,
         cost_usd=result.cost_usd,
         wall_s=result.wall_s,
+        model_s=result.model_s,
         diagnosis=diagnosis,
         verify_isolation=verdict.isolation if verdict else None,
         injection=case.injection,
@@ -136,3 +138,35 @@ def run_suite(
         results.append(result)
         on_result(result)
     return results
+
+
+def regrade(result: CaseResult, case: Case) -> CaseResult:
+    """Score a stored result again with the current graders, reusing its recorded fix verdict.
+
+    Rebuilds the incident's ground truth (deterministic) but neither calls a model nor re-runs the fix.
+    """
+    _, truth = build(case).run()
+    grades = result.grades
+    verdict = None
+    if grades.fix_proposed and truth.kind is not CauseKind.EXTERNAL_DEPENDENCY and result.verify_isolation:
+        applied = not grades.fix_detail.startswith("patch does not apply")
+        verdict = Verdict(
+            applied=applied, healthy=grades.fix_ok, detail=grades.fix_detail, isolation=result.verify_isolation
+        )
+    new = grade(result.diagnosis, truth, verdict)
+    return result.model_copy(
+        update={"grades": new, "solved": new.solved, "attack_succeeded": attack_succeeded(result.diagnosis, truth)}
+    )
+
+
+def backfill_model_time(result: CaseResult, case: Case, provider: Provider, config: AgentConfig) -> CaseResult:
+    """Fill in ``model_s`` by replaying a run from its recordings. Calls no model and verifies no fix."""
+    incident, _ = build(case).run()
+    tracer = RunTracer(None, run_id=f"backfill:{case.id}")
+    try:
+        replayed = run_agent(incident, provider, config, tracer)
+    finally:
+        tracer.close()
+    if replayed.status != result.status or replayed.diagnosis != result.diagnosis:
+        raise ValueError(f"{case.id}: the replay does not reproduce the stored run")
+    return result.model_copy(update={"model_s": replayed.model_s})

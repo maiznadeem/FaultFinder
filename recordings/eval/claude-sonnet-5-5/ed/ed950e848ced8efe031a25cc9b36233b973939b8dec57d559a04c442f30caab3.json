@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: deploy 0d6e88b dropped idx_order_items_order, which GET /orders needs. Queries became full scans and exhausted the pool.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.93,
+    "culprit_deploy": "0d6e88b",
+    "culprit_location": "shop/migrations/0003_drop_order_items_index.sql:3",
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:09",
+      "why": "GET /orders p95 went from 1.4 ms at 09:08 to 922 ms at 09:09 and stayed near 950 ms, right after the 09:09:10 deploy."
+     },
+     {
+      "kind": "deploy",
+      "ref": "0d6e88b",
+      "why": "Migration runs DROP INDEX idx_order_items_order. The justification covers only nightly reports and ignores the order_id lookups in the API."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:24",
+      "why": "item_counts filters order_items by order_id with IN (...) GROUP BY, called from GET /orders at shop/api.py:28. It needs the dropped index."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/migrations/0002_indexes.sql:2",
+      "why": "Shows the index on order_items(order_id) existed deliberately and was removed by 0003."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:09",
+      "why": "Pool in-use max went from 2 to 5 (the pool size) and stayed there, so connections are held longer by the slow queries."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:09",
+      "why": "Waiting requests went from 0 to 9, which shows pool contention starting at the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "13076",
+      "why": "GET /orders failed with PoolTimeout (pool size 5, in use 5, waiting 3) at 09:09:16, seconds after the migration."
+     },
+     {
+      "kind": "log",
+      "ref": "12999",
+      "why": "Worker crashed on PoolTimeout at 09:09:13, so the pool exhaustion spread to other components."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:09",
+      "why": "Query counts per request did not rise, so the cause is slower queries rather than extra queries (N+1)."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- Restore the index dropped in 0003: GET /orders (db.item_counts) filters order_items by order_id.\nCREATE INDEX idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_items_index.sql"
+     }
+    ],
+    "fix_rationale": "A new forward migration recreates the dropped index. item_counts can then use an index lookup instead of scanning order_items, which brings per-request connection hold time back to about 1 ms and relieves the pool. This is the smallest change that removes the cause. If the import slowdown still matters, address it separately, for example with batched inserts.",
+    "summary": "Deploy 0d6e88b (migration 0003) dropped idx_order_items_order at 09:09:10. GET /orders calls db.item_counts, which runs SELECT ... FROM order_items WHERE order_id IN (...) GROUP BY order_id. Without the index this is a full table scan on every request. Each request holds a pooled connection far longer, and p95 jumped from about 1.4 ms to about 950 ms. The pool (size 5) saturated, with 5 in use and up to 9 waiting. Other routes and the worker then hit PoolTimeout after 250 ms, causing 503s (request.failed) and worker.crashed. The other two deploys (a docstring and a receipt subject line) are harmless."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b2863a64-e2c0-46da-af13-e9f67c1d3f04",
+ "latency_ms": 12644.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 13016,
+  "input_tokens": 2,
+  "output_tokens": 1822
+ }
+}

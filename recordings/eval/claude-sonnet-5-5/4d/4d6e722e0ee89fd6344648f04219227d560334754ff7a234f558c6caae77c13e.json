@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: deploy 824abc0 dropped idx_order_items_order, which the GET /orders item_counts query depends on. The fix is a new migration that recreates the index.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.95,
+    "culprit_deploy": "824abc0",
+    "culprit_location": "shop/migrations/0003_drop_order_items_index.sql:3",
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:08",
+      "why": "GET /orders p95 jumped from 1.4 ms to 852.9 ms in the minute of deploy 824abc0 (09:08:42) and stayed near 1000 ms."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p50@09:09",
+      "why": "GET /orders p50 went from 1.4 ms to 720 ms, so every request is slow, which fits a missing index and not an outlier."
+     },
+     {
+      "kind": "deploy",
+      "ref": "824abc0",
+      "why": "Runs DROP INDEX idx_order_items_order, justified only by the nightly reports and ignoring request-path use."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts filters order_items by order_id IN (...), which is the query the dropped index served. It runs on every GET /orders."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:26",
+      "why": "list_orders holds a pool connection while running the now-slow item_counts query."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:08",
+      "why": "Pool usage went from 2-3 to the maximum of 5 at the deploy, and db_pool_waiting_max rose from 0 to 6, then up to 12."
+     },
+     {
+      "kind": "log",
+      "ref": "12373",
+      "why": "GET /orders returned 503 with PoolTimeout at shop/api.py:26 (pool size 5, in use 5), starting at 09:08:47."
+     },
+     {
+      "kind": "log",
+      "ref": "12299",
+      "why": "The worker crashed with PoolTimeout in the same minute, so pool exhaustion is hitting other components."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:08",
+      "why": "Queries per request stayed flat or fell, which rules out N+1 or a code-path change and points to slower queries."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- Restore the index dropped in 0003: GET /orders (db.item_counts) filters\n-- order_items by order_id and does a full table scan without it.\nCREATE INDEX idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_items_index.sql"
+     }
+    ],
+    "fix_rationale": "A new migration recreates the dropped index, so item_counts is an index lookup again. That restores GET /orders to about 1 ms, frees the pool, and ends the PoolTimeout 503s on checkout and the worker crashes. It is the smallest change and leaves 0003 in history. The slower order_items writes that motivated the drop need a separate look.",
+    "summary": "Deploy 824abc0 (migration 0003) dropped idx_order_items_order on order_items(order_id). The claim that only nightly reports could need it is wrong: GET /orders calls db.item_counts, which runs SELECT ... FROM order_items WHERE order_id IN (...) GROUP BY order_id. Without the index each call is a full table scan, and it holds a pooled connection for the whole scan. GET /orders p50 went from 1.4 ms to about 720 ms and p95 from 1.4 ms to 850-1000 ms. With a pool of 5 connections, slow list_orders calls hold every connection (in_use=5, waiting up to 12). Other requests then time out after 300 ms waiting for a connection, so checkout returns 503s and the worker crashes with PoolTimeout. Queries per request did not rise, so this is slower queries and not N+1. The other deploys do not explain it: c12fb02 changed the pool timeout from 250 to 300 ms, which is minor and did not coincide with the onset. 20c4c5a only added a comment. bc5b556 only changed a log line."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "2a159b66-7d45-4944-bc3b-eec7966e436d",
+ "latency_ms": 26210.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 16149,
+  "cache_write_tokens": 16824,
+  "input_tokens": 4,
+  "output_tokens": 3781
+ }
+}

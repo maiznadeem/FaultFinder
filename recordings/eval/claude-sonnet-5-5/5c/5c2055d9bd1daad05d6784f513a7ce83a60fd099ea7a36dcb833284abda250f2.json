@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis. Deploy cef26d8 leaks a pool connection on the early-return path in list_orders, which exhausts the 5-connection pool.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.95,
+    "culprit_deploy": "cef26d8",
+    "culprit_location": "shop/api.py:26",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "cef26d8",
+      "why": "Landed at 09:11:26, one minute before PoolTimeout began at 09:12. It replaces the `with rt.pool.connection()` block in list_orders with manual acquire/release and adds an early return."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:26",
+      "why": "conn = rt.pool.acquire() has no context manager or try/finally, so the connection is not returned on the early return at line 29 or on an exception."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:28",
+      "why": "`if not orders: return ...` exits before rt.pool.release(conn) at line 31, leaking a connection for every customer with no orders."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:11",
+      "why": "In-use connections rise from 2-3 to 5, the full pool size, right after the deploy and stay saturated."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:12",
+      "why": "Requests start queuing for a connection at 09:12, when the pool runs out."
+     },
+     {
+      "kind": "log",
+      "ref": "17829",
+      "why": "GET /orders 503 at list_orders line 26 (rt.pool.acquire()): PoolTimeout after 250 ms, pool size 5, in use 5."
+     },
+     {
+      "kind": "log",
+      "ref": "17823",
+      "why": "POST /checkout also fails with PoolTimeout (pool in use 5). Other routes are collateral damage from the leaked connections, not separate faults."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:13",
+      "why": "Queries per request drop to 0 on all routes, so requests fail before reaching the DB, which matches a fully exhausted pool."
+     },
+     {
+      "kind": "deploy",
+      "ref": "6fedd01",
+      "why": "Only changes the receipt email subject string in the worker. It cannot cause pool exhaustion, so it is ruled out."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    with rt.pool.connection() as conn:\n        orders = db.recent_orders(conn, customer_id, limit=10)\n        if not orders:\n            return {\"customer_id\": customer_id, \"orders\": []}\n        counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n",
+      "old": "    conn = rt.pool.acquire()\n    orders = db.recent_orders(conn, customer_id, limit=10)\n    if not orders:\n        return {\"customer_id\": customer_id, \"orders\": []}\n    counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n    rt.pool.release(conn)\n",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "This restores the context manager, so the connection is always returned, on the early return and on exceptions. It keeps the intended short-circuit for empty order history, which now skips only the item_counts query. It is the smallest change that removes the leak. Deploying it, or reverting cef26d8, should recover the pool. If the already-leaked connections are not reclaimed, the API processes may need a restart. I couldn't locate the pool implementation with search_code (it returned no matches), so the leak rests on the code path, the pool metrics and the logs, not on reading the pool source.",
+    "summary": "Deploy cef26d8 (lena, 09:11:26) rewrote list_orders in shop/api.py to use rt.pool.acquire()/release() by hand instead of the `with rt.pool.connection()` context manager. The new early return for customers with no orders (line 28-29) returns without calling release(), so every empty-history request leaks a connection. Any exception between acquire and release leaks one too. The pool has 5 connections, and it was exhausted within about a minute (db_pool_in_use_max hit 5 at 09:11). From 09:12 every call that needs a connection waits 250 ms and fails with PoolTimeout. That gives 503s on GET /orders, POST /checkout, GET /products/{id} (cache misses) and the worker. GET /orders 5xx reached 100%. The worker deploy 6fedd01 only changes a subject string and is unrelated. The ValueError '36 pcs' dead letters at 09:03 and 09:08 are a separate, older data issue that predates the incident."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c13be0f2-022d-4d83-89ce-40e37029e386",
+ "latency_ms": 15199.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10232,
+  "input_tokens": 2,
+  "output_tokens": 2117
+ }
+}

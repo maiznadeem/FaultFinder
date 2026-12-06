@@ -1,0 +1,67 @@
+{
+ "content": [
+  {
+   "text": "Read the diff of 2aee4b0, the deploy that landed just before job.retrying jumped, and the diff of c12fb02, the earlier config change. Then pull queue_depth and the worker's job-level log lines around 09:08 to see whether jobs are failing and re-queuing or whether the producer is spiking.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "2aee4b0"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "c12fb02"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "limit": 30,
+    "order": "oldest",
+    "service": "worker",
+    "since": "09:07",
+    "until": "09:10"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "group_by": "level",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "dd1e1ba3-5f27-47cb-9f6a-858434e15a53",
+ "latency_ms": 5069.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 5250,
+  "input_tokens": 2,
+  "output_tokens": 937
+ }
+}

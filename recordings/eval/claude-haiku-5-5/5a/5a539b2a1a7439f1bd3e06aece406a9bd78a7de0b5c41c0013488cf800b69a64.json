@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "The evidence is consistent: d80fdcc moved payments.charge inside the pooled connection block, so each checkout holds one of 5 connections through the provider call and its retry. When the provider slowed at 09:12, the pool exhausted and GET /orders and the worker hit PoolTimeout, so I am submitting with a revert of that block as the fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "d80fdcc",
+    "culprit_location": "shop/api.py:41",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "d80fdcc",
+      "why": "Moves payments.charge inside the pooled connection block; the commit message says no functional change, which is not accurate."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:41",
+      "why": "checkout opens rt.pool.connection() and holds it across payments.charge at line 50 and its retry."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:09",
+      "why": "Pool in-use jumps from 2 to 5 (the pool size) at 09:09, before the provider slowdown."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:11",
+      "why": "Waiters rise from 2 at 09:09 to 5 at 09:11 and stay at 6-7 once the provider slows."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:12",
+      "why": "Provider p95 goes from 577 ms at 09:11 to the 1500 ms cap at 09:12 and stays there."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:12",
+      "why": "Timeouts jump from 1 per minute to 21, and ok calls drop from 241 to 202."
+     },
+     {
+      "kind": "log",
+      "ref": "17507",
+      "why": "GET /orders returns 503 with PoolTimeout (pool size 5, in use 5, waiting 5) at 09:12:07."
+     },
+     {
+      "kind": "log",
+      "ref": "17338",
+      "why": "The worker also fails with PoolTimeout at 09:12:00, so the exhaustion is shared across api and worker."
+     },
+     {
+      "kind": "log",
+      "ref": "19437",
+      "why": "POST /checkout returns 502 with PaymentTimeout raised from shop/api.py:50 inside the pooled block."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:4",
+      "why": "pool_size is 5 with pool_timeout_ms 250 (config.toml:5), and payments timeout_ms 1500 with max_retries 1 (config.toml:8-9), so a held connection can last over 3 s."
+     }
+    ],
+    "fix": [
+     {
+      "new": "\n    try:\n        charge_id = payments.charge(rt, order_id, total)\n    except (PaymentTimeout, PaymentDeclined):\n        with rt.pool.connection() as conn:\n            db.set_status(conn, order_id, \"payment_failed\")\n        raise\n\n    with rt.pool.connection() as conn:\n        db.set_status(conn, order_id, \"paid\", charge_id)\n        db.enqueue(\n            conn, \"send_receipt\", {\"order_id\": order_id, \"customer_id\": customer_id, \"total_cents\": total}, rt.now_ms()\n        )",
+      "old": "        # Reuse the connection for the status updates instead of checking out two more.\n        try:\n            charge_id = payments.charge(rt, order_id, total)\n        except (PaymentTimeout, PaymentDeclined):\n            db.set_status(conn, order_id, \"payment_failed\")\n            raise\n        db.set_status(conn, order_id, \"paid\", charge_id)\n        db.enqueue(\n            conn, \"send_receipt\", {\"order_id\": order_id, \"customer_id\": customer_id, \"total_cents\": total}, rt.now_ms()\n        )",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restores the pre-d80fdcc structure: the connection is released before the provider call, so a slow or retried payment no longer holds one of the 5 pool connections. Payment status writes take a connection afterward. A slow provider then only slows checkout, not GET /orders or the worker. The 'no functional change' label on d80fdcc is wrong, and reviewers should not trust it as a safe refactor.",
+    "summary": "Commit d80fdcc (sam, described as no functional change) moved payments.charge inside the pooled connection block of checkout (shop/api.py:41-57), so each POST /checkout holds one of the 5 pool connections across the provider call and its retry (max_retries=1, 1500 ms timeout, 200 ms sleep). Pool in-use reached 5 with waiters from 09:09, before any provider problem. At 09:12 the provider began timing out (payment_latency_p95 hit the 1500 ms cap, timeouts rose to about 20/min), so each checkout could hold a connection for about 3.2 s. The pool exhausted, and GET /orders and worker pool.connection() calls waited 250 ms and raised PoolTimeout, which returns 503 on GET /orders. The provider slowdown is the trigger; the connection held across the payment call is what turned a slow provider into a 5xx outage on an unrelated read route."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "7f7f7d79-0f57-4ec1-948e-acee28f4b33a",
+ "latency_ms": 55633.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16881,
+  "input_tokens": 2,
+  "output_tokens": 13817
+ }
+}

@@ -1,0 +1,72 @@
+{
+ "content": [
+  {
+   "text": "Establish when the 5xx spike on POST /checkout began and what changed just before it. I'll pull the deploy history, the error-log breakdown by event and exception type, and the checkout error-rate metric over the window before the alert.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "event",
+    "level": "ERROR",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_5xx_ratio",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "level": "ERROR",
+    "limit": 20,
+    "order": "oldest",
+    "query": "checkout",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8aa4e22b-72b6-4fb3-a356-f377c1ccf263",
+ "latency_ms": 5165.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4382,
+  "input_tokens": 2,
+  "output_tokens": 601
+ }
+}

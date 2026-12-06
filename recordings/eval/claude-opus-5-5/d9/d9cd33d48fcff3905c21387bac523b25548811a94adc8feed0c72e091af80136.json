@@ -1,0 +1,59 @@
+{
+ "content": [
+  {
+   "text": "Establish when checkout errors began and what kind of errors, and list deploys to find changes near the onset.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "path": null,
+    "service": "api"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 10
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "96f3db0e-92c9-4781-b61a-469dfb2123a4",
+ "latency_ms": 3629.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4357,
+  "input_tokens": 2,
+  "output_tokens": 312
+ }
+}

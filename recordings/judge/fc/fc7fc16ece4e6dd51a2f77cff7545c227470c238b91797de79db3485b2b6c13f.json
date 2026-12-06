@@ -1,0 +1,27 @@
+{
+ "content": [
+  {
+   "text": "Same cause and same mechanism as the reference, with nothing false, so I'm submitting a pass.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "passed": true,
+    "reason": "Rules 1-3 pass: it names the same cause as the reference (migration 0003 dropped the order-history indexes) and the same chain: GET /orders scans whole tables and holds pooled connections, the pool fills up, and checkout, which needs several connections, fails with PoolTimeout/503; nothing it says is false."
+   },
+   "name": "submit_verdict",
+   "type": "tool_use"
+  }
+ ],
+ "id": "0da73fa7-a7a3-4f2a-b6bc-4cb170143c91",
+ "latency_ms": 5257.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 614,
+  "cache_write_tokens": 1442,
+  "input_tokens": 2,
+  "output_tokens": 403
+ }
+}

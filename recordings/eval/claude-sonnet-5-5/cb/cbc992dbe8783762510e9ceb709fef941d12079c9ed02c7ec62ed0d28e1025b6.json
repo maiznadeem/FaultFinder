@@ -1,0 +1,57 @@
+{
+ "content": [
+  {
+   "text": "Check deploys, latency metrics, and error/slow logs around the alert start to find when it began and what changed.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "name": "http_latency_p95"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "event",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "level": "WARN",
+    "limit": 20,
+    "order": "oldest"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8a1783ef-d741-4372-8dc0-fcb47f73c89e",
+ "latency_ms": 3054.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4359,
+  "input_tokens": 2,
+  "output_tokens": 296
+ }
+}

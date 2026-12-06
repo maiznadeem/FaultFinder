@@ -1,0 +1,53 @@
+{
+ "content": [
+  {
+   "text": "Start from the alert: check when the queue backlog began by counting worker log events per minute, look at queue-related metrics, and list deploys to find what changed just before 09:00-09:15 on 2026-11-14.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "event",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 30,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "15e68c61-66b9-4d85-b8db-9ad0fa26956f",
+ "latency_ms": 3089.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4370,
+  "input_tokens": 2,
+  "output_tokens": 349
+ }
+}

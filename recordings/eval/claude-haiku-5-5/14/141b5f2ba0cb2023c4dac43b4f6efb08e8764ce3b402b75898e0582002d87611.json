@@ -1,0 +1,95 @@
+{
+ "content": [
+  {
+   "text": "Enough evidence to conclude: the 5xx spike is a KeyError at shop/api.py:48 introduced by deploy dca93bd, which looks up BUNDLE_DISCOUNT_PCT[len(items)] for multi-item carts, but the table only defines keys 2 and 5. Submitting the diagnosis with a minimal guarded-lookup fix for review.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.93,
+    "culprit_deploy": "dca93bd",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "dca93bd",
+      "why": "Introduces `total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100` for carts with len(items) > 1, while the table only has keys 2 and 5."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12} has no key for 3- or 4-item carts."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "The unguarded dict lookup is the line that raises KeyError: 3 in every failing request."
+     },
+     {
+      "kind": "log",
+      "ref": "17015",
+      "why": "First KeyError: 3 at shop/api.py:48 for POST /checkout at 09:11:38.102Z, one second after dca93bd deployed."
+     },
+     {
+      "kind": "log",
+      "ref": "23192",
+      "why": "The same KeyError: 3 is still happening at 09:15:58, so the failure is ongoing and not transient."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout 5xx goes from 0 to 26 at 09:11 while 2xx falls from 250 to 203, which marks the onset."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:12",
+      "why": "POST /checkout 5xx is 76 against 148 2xx, which matches the alert's 34% 5xx ratio for the last minute."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:12",
+      "why": "Payment outcomes are all ok with zero timeouts or errors from 09:08 to 09:15, which rules out the payment provider."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:13",
+      "why": "Pool usage stays at 2-3 connections throughout 09:08-09:15, which rules out DB pool exhaustion."
+     },
+     {
+      "kind": "deploy",
+      "ref": "5af8fd0",
+      "why": "Deployed at 09:07 but only adds a docstring to db.recent_orders, so it is not a plausible cause."
+     },
+     {
+      "kind": "log",
+      "ref": "2089",
+      "why": "Worker ValueError dead-letters at 09:01 come from a sync_inventory job and are unrelated to the checkout path."
+     }
+    ],
+    "fix": [
+     {
+      "new": "total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "The guarded lookup stops the KeyError, so 3- and 4-item carts are priced with no bundle discount instead of crashing, and 2- and 5-item carts keep their configured discounts. This is the smallest change that removes the 500s. It is a pricing decision, though: if product wants 3- and 4-item carts discounted, a person needs to add those tiers to the table. The alternative is to roll back dca93bd, which removes the discount entirely. A reviewer should confirm which behavior is intended before the fix is applied.",
+    "summary": "Deploy dca93bd (marco, 09:11:37, 'checkout: discount multi-product carts') added a bundle discount in shop/api.py:48 that indexes BUNDLE_DISCOUNT_PCT[len(items)] for any cart with more than one line. The table defined in shop/api.py:12 only has keys 2 and 5. Any 3-item (or 4-item) cart raises KeyError: 3 and the request returns 500. The 5xx series starts at 09:11 (26 in that minute, 76-83/min after), and the 2xx series for POST /checkout drops from about 250/min to about 145/min over the same window, so about a third of checkouts fail. The error log shows the KeyError from 09:11:38 onward (first at log 17015), and the most recent failures at 09:15:58 (log 23192) show it is still ongoing. Payment calls (ok/timeout/error) and db_pool_in_use_max stay flat through 09:08-09:15, which rules out the payment provider and the DB pool. The deploy 5af8fd0 at 09:07 only adds a docstring, and the worker ValueErrors at 09:01-09:02 (logs 2089, 3038) are an unrelated pre-existing inventory job that predates the incident."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "1e28b150-56c1-471e-bd08-a27cc3a54d17",
+ "latency_ms": 16180.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14372,
+  "input_tokens": 2,
+  "output_tokens": 3487
+ }
+}

@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Evidence is conclusive: deploy 0e604a8 made failed jobs retry in place with no attempt cap, so one poison job blocks the queue. Submitting the diagnosis with a fix that restores the capped, backed-off retry.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.97,
+    "culprit_deploy": "0e604a8",
+    "culprit_location": "shop/worker.py:41-47",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "0e604a8",
+      "why": "Diff removes the max_attempts check, dead-lettering and exponential backoff. It replaces them with an in-place retry that sleeps 1s and re-queues at now_ms. Deployed 09:08:28, just before the backlog."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:43",
+      "why": "The except branch logs job.retrying, sleeps 1000ms, then calls retry_job with available_ms=now and never checks max_attempts."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:77",
+      "why": "claim_job selects the lowest-id queued job whose available_ms <= now, so the immediately-available failing job is always claimed again first and starves later jobs."
+     },
+     {
+      "kind": "log",
+      "ref": "14742",
+      "why": "First job.retrying at 09:10:02 for job 2561 (sync_inventory), attempts=1, ValueError on '24 units'."
+     },
+     {
+      "kind": "log",
+      "ref": "22303",
+      "why": "At 09:14:59 job 2561 is still retrying at attempts=298, well past max_attempts=3, so the loop never ends. Retries run at about 1 per second (60 per minute)."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:14",
+      "why": "Queue depth is 1210, up from 0 at 09:09 and 209 at 09:10. It grows steadily while the worker is stuck on one job."
+     },
+     {
+      "kind": "log",
+      "ref": "5830",
+      "why": "Before the deploy, the same bad payload (job 1019) got job.retry_scheduled with backoff, and log 6000 shows it dead-lettered after 3 attempts. The queue stayed at 0."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Reverting the except block restores the bounded retry. Failed jobs back off exponentially (available_ms in the future) and are dead-lettered after max_attempts=3. A permanently failing job like job 2561 stops blocking the queue, and other jobs are claimed while it waits. Job 2561 will be dead-lettered on its next claim, since its attempts count is already past the cap, and the backlog should then drain. The malformed 'delta' payload from the warehouse feed should be fixed or validated separately, and dead-lettered jobs reviewed.",
+    "summary": "Deploy 0e604a8 (marco, 'Keep queue order when a job fails') changed the worker's failure handling in shop/worker.py. Failed jobs are no longer re-queued with exponential backoff and a max_attempts dead-letter cap. They now log job.retrying, sleep 1s, and are re-queued with available_ms=now. claim_job picks the lowest id first (ORDER BY id LIMIT 1), so the failing job is claimed again immediately. A sync_inventory job with the malformed payload delta '24 units' (job 2561) now loops forever: attempts reached 298 by 09:14:59, with no cap and no dead-lettering. Each cycle blocks the single worker for 1s, so no other job runs and queue_depth grows from 0 at 09:09 to 1210 at 09:14, which triggered QueueBacklog. Before the deploy, the same bad payload (jobs 1019 and 1814) was retried with backoff and dead-lettered after 3 attempts, and the queue stayed at ~0. The malformed payload is only the trigger. The root cause is the removal of the attempt cap and backoff."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "0a1835e6-77f6-4e23-a4a6-30233d309855",
+ "latency_ms": 17465.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10331,
+  "input_tokens": 2,
+  "output_tokens": 2430
+ }
+}

@@ -1,0 +1,70 @@
+{
+ "content": [
+  {
+   "text": "Submit diagnosis: deploy ff02238 lowered the payments timeout to 250ms, below normal provider latency.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "cause_kind": "config_change",
+    "confidence": 0.96,
+    "culprit_deploy": "ff02238",
+    "culprit_location": "shop/config.toml:8",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "ff02238",
+      "why": "Changes payments timeout_ms 1500 -> 250 at 09:11:22, right before errors began."
+     },
+     {
+      "kind": "log",
+      "ref": "16453",
+      "why": "Earliest error, 09:11:24: POST /checkout 502 with PaymentTimeout: provider did not answer within 250 ms."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:12",
+      "why": "238 timeouts vs 135 ok, whereas timeouts were 0 at 09:10 before the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 was 512ms before the change, well above 250ms, so it was healthy and merely slower than the new limit. It is now pinned at 250."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "Passes settings['timeout_ms'] straight to the provider call, so the 250ms config applies directly."
+     },
+     {
+      "kind": "deploy",
+      "ref": "4a8bb34",
+      "why": "Only changes product_ttl_s 120 -> 180; unrelated to checkout payments."
+     }
+    ],
+    "fix": [
+     {
+      "new": "timeout_ms = 1500\nmax_retries = 1",
+      "old": "timeout_ms = 250\nmax_retries = 1",
+      "path": "shop/config.toml"
+     }
+    ],
+    "fix_rationale": "Restoring the previous 1500ms timeout gives the provider enough time, since its p95 is under 1000ms. It was the working value before the incident. The old text is anchored with max_retries so it matches only the payments timeout, not the db pool_timeout_ms.",
+    "summary": "Deploy ff02238 (dana) lowered [payments] timeout_ms from 1500 to 250 in shop/config.toml. The payment provider's normal p95 latency is about 490-970ms, so most charge calls now exceed 250ms and raise PaymentTimeout. After the single retry they surface as 502s on POST /checkout, which is the 5xx alert. The cache TTL change (4a8bb34) and the docs deploy (ee90338) are unrelated to payment calls."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "9553c41e-945b-4af3-b131-5f210b88e613",
+ "latency_ms": 10137.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9218,
+  "input_tokens": 2,
+  "output_tokens": 1310
+ }
+}

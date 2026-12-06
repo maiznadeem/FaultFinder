@@ -1,0 +1,79 @@
+{
+ "content": [
+  {
+   "text": "Submit diagnosis: external payment provider degradation; deploy e8a3f05 is unrelated (cache TTL only).",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.85,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "e8a3f05",
+      "why": "The only deploy in the window changes only cache.product_ttl_s from 120 to 180 in shop/config.toml. It does not touch payments."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:21",
+      "why": "product_ttl_s is used only for the product cache set, and a grep found no other use. It has no link to the payment path."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:09",
+      "why": "Payment p95 latency went from about 480 ms to 1500 ms, the timeout ceiling, and stayed there. The step change came 3 minutes after the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Provider calls went from 0 timeouts or errors to 125 timeouts and 42 errors in one minute, and have stayed high since."
+     },
+     {
+      "kind": "log",
+      "ref": "13646",
+      "why": "The first payments.charge_failed warning, at 09:09:21, is a provider timeout (no answer within 1500 ms)."
+     },
+     {
+      "kind": "log",
+      "ref": "13685",
+      "why": "Another charge failure shows the provider returning 503 Service Unavailable, a provider-side fault."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests{GET /products/{id}}@09:09",
+      "why": "Product pages, the route the TTL change affects, show 0 5xx throughout, so the change did not break them."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:09",
+      "why": "No DB pool waiting (0 throughout) and in-use max of 2-3, so the database is not the bottleneck."
+     },
+     {
+      "kind": "log",
+      "ref": "7735",
+      "why": "The only other error, a worker job dead-lettered at 09:05 for bad payload data ('16 boxes'), predates the incident and is unrelated."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "The fault is in the payment provider, so there is no code or config change to make here. Rolling back e8a3f05 would not help. Escalate to the provider and check their status page. Optionally consider a circuit breaker or a clearer user-facing error for payment outages, as a separate change.",
+    "summary": "POST /checkout 5xx are caused by the external payment provider degrading at about 09:09. Charge calls now time out at the 1500 ms limit or return 503. With max_retries=1 each checkout makes at most 2 attempts and then returns 502. Deploy e8a3f05 (09:06) only raised the product cache TTL from 120 to 180. That setting is used only in the product cache (shop/api.py:21), so it can't affect payments. No change of ours explains the failures."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b37e3577-9dc9-48e7-a5bc-34842fc932e2",
+ "latency_ms": 14077.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14946,
+  "input_tokens": 2,
+  "output_tokens": 1679
+ }
+}

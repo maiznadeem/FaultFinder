@@ -17,7 +17,7 @@ def _rate(results: Sequence[CaseResult], test: Callable[[CaseResult], bool]) -> 
     return f"{k}/{n} ({k / n:.0%}, 95% CI {low:.0%}-{high:.0%})" if n else "-"
 
 
-def _failure(result: CaseResult) -> str:
+def failure_reason(result: CaseResult) -> str:
     g = result.grades
     if not g.diagnosed:
         return f"no diagnosis ({result.status}: {result.detail})"
@@ -74,7 +74,7 @@ def failures(results: Sequence[CaseResult]) -> list[str]:
     failed = [r for r in results if not r.solved]
     if not failed:
         return ["None."]
-    return [f"- `{r.case_id}`: {_failure(r)}" for r in sorted(failed, key=lambda r: r.case_id)]
+    return [f"- `{r.case_id}`: {failure_reason(r)}" for r in sorted(failed, key=lambda r: r.case_id)]
 
 
 def compare(a: Sequence[CaseResult], b: Sequence[CaseResult]) -> list[str]:

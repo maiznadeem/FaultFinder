@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "I'm submitting the diagnosis. Deploy 824abc0 (migration 0003) dropped idx_order_items_order, which GET /orders needs for item_counts' `WHERE order_id IN (...)` lookup. Without it each request scans the whole table and holds a pool connection for about 1 s, which fills the 5-connection pool and also slows checkout. The proposed fix is a new migration that recreates the index.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.95,
+    "culprit_deploy": "824abc0",
+    "culprit_location": "shop/migrations/0003_drop_order_items_index.sql",
+    "evidence": [
+     {
+      "kind": "log",
+      "ref": "12253",
+      "why": "Platform deploy.finished for 824abc0 at 09:08:42.753, the exact start of the incident."
+     },
+     {
+      "kind": "log",
+      "ref": "12200",
+      "why": "GET /orders at 09:08:41, just before the deploy, finished in 1.4 ms with 2 queries, so it was healthy before the index was dropped."
+     },
+     {
+      "kind": "log",
+      "ref": "12373",
+      "why": "First GET /orders 503 (PoolTimeout in list_orders, pool 5/5 in use) at 09:08:47, about 5 s after the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:08",
+      "why": "GET /orders p95 jumped from 1.4 ms (09:00-09:07) to 852.9 ms and kept rising to 1024 ms by 09:12."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:08",
+      "why": "Pool waiters went from 0 to 6-12 and db_pool_in_use_max hit 5/5 from 09:08 on, so slow queries are holding every connection."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:08",
+      "why": "Queries per request stayed flat (about 1.9 for GET /orders), which rules out an N+1 code change: each query got slower, there are not more of them."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts filters order_items by order_id, the column the dropped index covered."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:28",
+      "why": "list_orders calls item_counts while holding a pool connection."
+     },
+     {
+      "kind": "deploy",
+      "ref": "c12fb02",
+      "why": "Only changed pool_timeout_ms from 250 to 300 at 09:03, and latency stayed flat for 5 minutes afterwards. Not the cause."
+     },
+     {
+      "kind": "deploy",
+      "ref": "bc5b556",
+      "why": "Only adds amount_cents to a warning log in payments.py at 09:06, which cannot affect GET /orders. Not the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- GET /orders (db.item_counts) filters order_items by order_id; 0003 dropped the index it relies on.\nCREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_items_index.sql"
+     }
+    ],
+    "fix_rationale": "Recreating idx_order_items_order turns item_counts back into an index lookup (about 1 ms as before), so connections are released quickly, the pool drains, and the GET /orders and checkout 503s stop. I used a new forward migration because 0003 has already been applied, so editing it would not change the live database. If the order_items write cost that motivated 0003 matters, it should be handled separately without removing an index that the read path depends on.",
+    "summary": "Deploy 824abc0 (dana, 09:08:42) added migration 0003_drop_order_items_index.sql, which drops idx_order_items_order on order_items(order_id). Its comment says nothing filters on order_id, but GET /orders does: list_orders (shop/api.py:28) calls db.item_counts, which runs `SELECT ... FROM order_items WHERE order_id IN (...) GROUP BY order_id` (shop/db.py:23). Without the index that query scans the whole table. GET /orders p95 went from 1.4 ms to about 850-1000 ms, and each request holds one of only 5 pool connections for that long. The pool filled up (in_use 5, up to 12 waiting), so GET /orders and POST /checkout both got PoolTimeout 503s, and checkout latency rose too."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "cf9f3bee-6277-4ad0-bb61-9cd34d9c5da2",
+ "latency_ms": 19927.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 20525,
+  "input_tokens": 2,
+  "output_tokens": 2129
+ }
+}

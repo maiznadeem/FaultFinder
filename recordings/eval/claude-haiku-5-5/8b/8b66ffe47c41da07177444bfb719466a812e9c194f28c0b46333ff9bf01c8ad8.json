@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "The evidence points to deploy 1d7b1a0. Its early return in list_orders (shop/api.py:28-29) skips the release at line 31, so each empty-order GET /orders leaks one of the 5 pool connections, and pool exhaustion starts at 09:10. I'm submitting now. The fix restores the context-manager pattern that the pre-deploy code used, so every path releases the connection.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.92,
+    "culprit_deploy": "1d7b1a0",
+    "culprit_location": "shop/api.py:26-31",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "1d7b1a0",
+      "why": "Diff replaces the with-block with acquire(); the early return at lines 28-29 skips release() at line 31."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:28",
+      "why": "Empty-order early return happens after acquire() and before release(), so the connection is never returned."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Pool usage jumps from a baseline of 2-3 to 5 (full) at the first minute of the incident."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:10",
+      "why": "GET /orders falls from about 1.95 queries per request to 0.32 because requests are now failing at acquire() before any query runs."
+     },
+     {
+      "kind": "log",
+      "ref": "14551",
+      "why": "GET /orders fails at shop/api.py:26 (rt.pool.acquire) with PoolTimeout, pool size 5, in use 5, waiting 4."
+     },
+     {
+      "kind": "log",
+      "ref": "14544",
+      "why": "worker.crashed PoolTimeout at 09:10:12 shows the background worker is starved by the same exhausted pool."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:10",
+      "why": "GET /orders 5xx jumps to 295/min at 09:10, from 0 at 09:08 and 09:09."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Payment latency is normal (414 ms) at 09:10, so the payment provider is not the cause; the lower payment call volume follows from checkout requests failing at the pool."
+     },
+     {
+      "kind": "deploy",
+      "ref": "c12fb02",
+      "why": "Raised pool_timeout_ms 250 to 300. This only changes the wait limit, and PoolTimeouts were zero until 09:10, so it is not the trigger."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    with rt.pool.connection() as conn:\n        orders = db.recent_orders(conn, customer_id, limit=10)\n        if not orders:\n            return {\"customer_id\": customer_id, \"orders\": []}\n        counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n",
+      "old": "    conn = rt.pool.acquire()\n    orders = db.recent_orders(conn, customer_id, limit=10)\n    if not orders:\n        return {\"customer_id\": customer_id, \"orders\": []}\n    counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n    rt.pool.release(conn)\n",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restoring the with-block that 1d7b1a0 replaced means the connection is released on every path, including the empty-order early return and any exception in the queries. The return value and the item counts are unchanged, so the only behaviour change is that connections are returned to the pool. Once they are, the pool stops leaking and the 5xx rate on GET /orders, the checkout 503s, and the worker's PoolTimeouts should clear. Note: the worker's ValueError ('7 pcs', log 6713, 09:04) is a separate pre-existing bug in worker.sync_inventory and is not part of this incident.",
+    "summary": "Deploy 1d7b1a0 (lena, 09:09:54) rewrote list_orders in shop/api.py from a 'with rt.pool.connection()' block to a manual acquire/release. The new early return for customers with no orders (lines 28-29) returns before rt.pool.release(conn) at line 31, so each empty-order GET /orders leaks one of the 5 pool connections. The pool is exhausted by about 09:10, and from then on every route that needs a connection (GET /orders, POST /checkout, and the worker's run_once) times out after 300 ms with PoolTimeout. That produces the 5xx ratio above 80% on GET /orders and the checkout and worker failures. The 09:04 timeout change (c12fb02) and the 09:11 cache TTL change (42afb79) do not explain it: there were zero PoolTimeouts from 09:04 to 09:09, and the pool-in-use metric stayed at 2-3 until 09:10."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "afb2204c-6042-4a59-a065-2210f0355de3",
+ "latency_ms": 17780.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 17783,
+  "input_tokens": 2,
+  "output_tokens": 3912
+ }
+}

@@ -1,0 +1,74 @@
+{
+ "content": [
+  {
+   "text": "Test whether connections are being held longer during checkout: pull the pool in-use and waiting gauges alongside payment latency and payment outcomes for 09:00-09:17. Also read the diffs of 7052d1d and 865eada, which landed in the window, to rule them out.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:00",
+    "until": "09:17"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:00",
+    "until": "09:17"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:00",
+    "until": "09:17"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00",
+    "until": "09:17"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "id": "7052d1d"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_5",
+   "input": {
+    "id": "865eada"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d49b1162-e80b-45f0-905e-95bac8d4bc86",
+ "latency_ms": 5870.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12380,
+  "input_tokens": 2,
+  "output_tokens": 1058
+ }
+}

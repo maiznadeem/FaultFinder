@@ -1,0 +1,59 @@
+{
+ "content": [
+  {
+   "text": "Start from the alert: check when the 5xx on POST /checkout began, which error events are firing, and list the deploys so I can line up any change with the onset time around 09:00-09:10 UTC on 2026-11-14.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "status",
+    "query": "checkout",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_5xx_ratio",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "cc91ff3c-fa6e-44f7-805c-30be2e3f4030",
+ "latency_ms": 3070.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 1002,
+  "cache_write_tokens": 4124,
+  "input_tokens": 2,
+  "output_tokens": 412
+ }
+}

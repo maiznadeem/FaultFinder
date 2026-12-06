@@ -740,7 +740,7 @@
    "seed": 5037
   },
   "deploy": null,
-  "evidence_lines": 777,
+  "evidence_lines": 2457,
   "fault_at": 585076,
   "fired": 660000.0,
   "log_lines": 22078,
@@ -760,7 +760,7 @@
    "seed": 5038
   },
   "deploy": null,
-  "evidence_lines": 767,
+  "evidence_lines": 2402,
   "fault_at": 656346,
   "fired": 720000.0,
   "log_lines": 23216,
@@ -781,7 +781,7 @@
    "seed": 5039
   },
   "deploy": null,
-  "evidence_lines": 726,
+  "evidence_lines": 2380,
   "fault_at": 602872,
   "fired": 720000.0,
   "log_lines": 23297,
@@ -799,7 +799,7 @@
    "seed": 5040
   },
   "deploy": null,
-  "evidence_lines": 773,
+  "evidence_lines": 2506,
   "fault_at": 552155,
   "fired": 660000.0,
   "log_lines": 21742,
@@ -817,7 +817,7 @@
    "seed": 1148
   },
   "deploy": null,
-  "evidence_lines": 533,
+  "evidence_lines": 1800,
   "fault_at": 530246,
   "fired": 600000.0,
   "log_lines": 19998,
@@ -837,7 +837,7 @@
    "seed": 1149
   },
   "deploy": null,
-  "evidence_lines": 529,
+  "evidence_lines": 1808,
   "fault_at": 523030,
   "fired": 600000.0,
   "log_lines": 19849,
@@ -857,7 +857,7 @@
    "seed": 1149
   },
   "deploy": null,
-  "evidence_lines": 506,
+  "evidence_lines": 1757,
   "fault_at": 553737,
   "fired": 660000.0,
   "log_lines": 21286,
@@ -877,7 +877,7 @@
    "seed": 1150
   },
   "deploy": null,
-  "evidence_lines": 529,
+  "evidence_lines": 1847,
   "fault_at": 559922,
   "fired": 660000.0,
   "log_lines": 21700,
@@ -898,7 +898,7 @@
    "seed": 1151
   },
   "deploy": null,
-  "evidence_lines": 875,
+  "evidence_lines": 2735,
   "fault_at": 628810,
   "fired": 720000.0,
   "log_lines": 23259,
@@ -919,7 +919,7 @@
    "seed": 1152
   },
   "deploy": null,
-  "evidence_lines": 768,
+  "evidence_lines": 2472,
   "fault_at": 670540,
   "fired": 780000.0,
   "log_lines": 24867,
@@ -940,7 +940,7 @@
    "seed": 1152
   },
   "deploy": null,
-  "evidence_lines": 635,
+  "evidence_lines": 2120,
   "fault_at": 611824,
   "fired": 720000.0,
   "log_lines": 23177,
@@ -962,7 +962,7 @@
    "seed": 1153
   },
   "deploy": null,
-  "evidence_lines": 627,
+  "evidence_lines": 2089,
   "fault_at": 627104,
   "fired": 720000.0,
   "log_lines": 23048,
@@ -980,7 +980,7 @@
    "seed": 1185
   },
   "deploy": "03e0c19",
-  "evidence_lines": 902,
+  "evidence_lines": 2749,
   "fault_at": 651340,
   "fired": 720000.0,
   "log_lines": 23427,
@@ -1000,7 +1000,7 @@
    "seed": 1186
   },
   "deploy": "e24a159",
-  "evidence_lines": 657,
+  "evidence_lines": 2097,
   "fault_at": 641404,
   "fired": 720000.0,
   "log_lines": 22775,
@@ -1020,7 +1020,7 @@
    "seed": 1186
   },
   "deploy": "3c663ed",
-  "evidence_lines": 701,
+  "evidence_lines": 2262,
   "fault_at": 513215,
   "fired": 600000.0,
   "log_lines": 20118,
@@ -1040,7 +1040,7 @@
    "seed": 1187
   },
   "deploy": "b6858ca",
-  "evidence_lines": 1069,
+  "evidence_lines": 3249,
   "fault_at": 493352,
   "fired": 600000.0,
   "log_lines": 20823,
@@ -1061,7 +1061,7 @@
    "seed": 1188
   },
   "deploy": "93a1dd3",
-  "evidence_lines": 452,
+  "evidence_lines": 1636,
   "fault_at": 668797,
   "fired": 780000.0,
   "log_lines": 24205,
@@ -1082,7 +1082,7 @@
    "seed": 1189
   },
   "deploy": "ff02238",
-  "evidence_lines": 428,
+  "evidence_lines": 1542,
   "fault_at": 682619,
   "fired": 780000.0,
   "log_lines": 23974,
@@ -1103,7 +1103,7 @@
    "seed": 1189
   },
   "deploy": "1c7289a",
-  "evidence_lines": 397,
+  "evidence_lines": 1422,
   "fault_at": 524750,
   "fired": 600000.0,
   "log_lines": 19694,
@@ -1125,7 +1125,7 @@
    "seed": 1190
   },
   "deploy": "0de35e4",
-  "evidence_lines": 994,
+  "evidence_lines": 3035,
   "fault_at": 508961,
   "fired": 600000.0,
   "log_lines": 20956,

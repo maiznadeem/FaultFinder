@@ -84,6 +84,14 @@ def _slow_orders(line: LogLine) -> bool:
     return _exception_contains("PoolTimeout")(line)
 
 
+def _payment_failures(line: LogLine) -> bool:
+    """A failed charge: the request's stack trace, or the payments client's own warning for each attempt.
+
+    The warning carries the provider's error as a field, not a traceback, and is as direct as evidence gets.
+    """
+    return _exception_contains("PaymentTimeout", "PaymentDeclined")(line) or line.event == "payments.charge_failed"
+
+
 # 1. A migration drops the index that order history depends on. -------------------------------
 
 _DROP_INDEX_SQL = (
@@ -292,7 +300,7 @@ PAYMENT_TIMEOUT = Fault(
     alert_prefix="HighErrorRate POST /checkout",
     culprit_files=("shop/config.toml",),
     plan=_plan_timeout,
-    is_evidence=_exception_contains("PaymentTimeout"),
+    is_evidence=_payment_failures,
 )
 
 # 6. Retry in place: one bad message blocks the whole queue. ----------------------------------
@@ -366,7 +374,7 @@ PROVIDER_OUTAGE = Fault(
     alert_prefix="HighErrorRate POST /checkout",
     culprit_files=(),
     plan=_plan_outage,
-    is_evidence=_exception_contains("PaymentTimeout", "PaymentDeclined"),
+    is_evidence=_payment_failures,
 )
 
 # Hard tier --------------------------------------------------------------------------------------
@@ -515,7 +523,7 @@ COINCIDENT_OUTAGE = Fault(
     alert_prefix="HighErrorRate POST /checkout",
     culprit_files=(),
     plan=_plan_coincident_outage,
-    is_evidence=_exception_contains("PaymentTimeout", "PaymentDeclined"),
+    is_evidence=_payment_failures,
     tier="hard",
 )
 

@@ -1,0 +1,79 @@
+{
+ "content": [
+  {
+   "text": "The evidence is sufficient: the POST /checkout 5xx onset at 09:09 lines up exactly with a step change in payment-provider latency and call outcomes, and nothing of ours on the payment path changed. Submitting the diagnosis as an external dependency issue, with no code fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc10_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.8,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:09",
+      "why": "Payment p95 jumped from 479.6 ms at 09:08 to the 1500 ms timeout cap at 09:09 and stayed there through 09:13."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Timeout outcomes went from 0 to 145 and error outcomes from 0 to 43 in the same minute the latency stepped up."
+     },
+     {
+      "kind": "log",
+      "ref": "13299",
+      "why": "A checkout request failed with a 502 caused by a provider 503 Service Unavailable at 09:09:16."
+     },
+     {
+      "kind": "log",
+      "ref": "13335",
+      "why": "A checkout request failed with a 502 caused by PaymentTimeout after 1500 ms at 09:09:18."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:09",
+      "why": "POST /checkout 5xx went from 0 at 09:08 to 78 at 09:09, and 2xx fell from 266 to 166."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "The charge call uses the config timeout_ms and retries once on timeout or decline, so a degraded provider produces doubled call volume."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "timeout_ms = 1500 matches the 1500 ms cap seen in the latency and timeout signals."
+     },
+     {
+      "kind": "deploy",
+      "ref": "ee90338",
+      "why": "Its diff only adds a comment line to shop/config.toml, so it cannot change payment behavior, despite landing 4.5 minutes before onset."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:13",
+      "why": "DB pool waiting stayed at 0 across the window, ruling out local database pool pressure."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "The fault is the external payment provider's latency and 503 errors. Nothing in this codebase is wrong, so no code edit resolves it. The actions are to escalate to the provider, confirm their status, and consider failing over or pausing charges. Reducing retries on declines is a possible follow-up to limit amplification, but it is not the root cause and is not proposed as an edit here. Deploy ee90338 needs no rollback.",
+    "summary": "Checkout 5xx began at 09:09 (request.failed 0 at 09:08, 72 at 09:09; POST /checkout 5xx metric 0 at 09:08, 78 at 09:09, reaching 41% by 09:13). The payment provider degraded at the same minute: payment_latency_p95 went from about 480 ms (09:00-09:08) to the 1500 ms timeout cap for 09:09-09:13, and payment_calls outcome=timeout (0 to 145) and outcome=error (0 to 43) appeared at 09:09. The provider returned 503 Service Unavailable and timed out past timeout_ms=1500. shop/payments.py retries once (max_retries=1), so each failed charge is attempted twice, raising payment calls to about 350/min against about 240 baseline. Once retries are exhausted, shop/routes.py maps PaymentTimeout and PaymentDeclined to 502, and shop/api.py:48-51 marks the order payment_failed and re-raises. Successful checkouts fell from about 266/min to about 166/min. The cause is outside our code: the provider is slow and erroring. The 'PaymentDeclined' name for a 503 is misleading but is not the cause. Deploy ee90338 is ruled out: its diff only adds a comment line to shop/config.toml, the product_ttl_s value is unchanged, and it is not on the payment path. DB pool pressure is ruled out: db_pool_in_use_max stayed at 2-3 of 5 and db_pool_waiting_max was 0 throughout. The 09:06 worker ValueError (log 9734) is a separate dead-lettered sync_inventory job with no link to checkout. No provider maintenance or status messages appear in our logs, so the external attribution rests on the metric and error signature rather than a provider-side message."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "5d7bed46-06fd-4ba9-b6dc-5064528e7847",
+ "latency_ms": 21449.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 22845,
+  "input_tokens": 2,
+  "output_tokens": 4509
+ }
+}

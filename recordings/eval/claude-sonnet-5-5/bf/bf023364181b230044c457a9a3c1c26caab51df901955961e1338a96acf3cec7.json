@@ -1,0 +1,74 @@
+{
+ "content": [
+  {
+   "text": "Evidence is sufficient: submit the diagnosis as an external payment provider slowdown.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.9,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:11",
+      "why": "Provider p95 latency went from about 486 ms at 09:10 to 1500 ms (the timeout ceiling) at 09:11 and stayed there."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:11",
+      "why": "Timeouts jumped from 0 to 287 per minute and ok calls dropped from 215 to 114, starting at 09:11."
+     },
+     {
+      "kind": "log",
+      "ref": "16208",
+      "why": "The first payments.charge_failed warning is at 09:11:12, a PaymentTimeout after 1500 ms, about two minutes before the 09:13 deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "16247",
+      "why": "The first request.failed for POST /checkout is a 502 from PaymentTimeout in payments.charge at shop/payments.py:13 after the retry also timed out."
+     },
+     {
+      "kind": "deploy",
+      "ref": "91d3ccb",
+      "why": "It landed at 09:13:02, after the onset, and only changed the cache TTL in config.toml, which does not touch payments."
+     },
+     {
+      "kind": "deploy",
+      "ref": "5af8fd0",
+      "why": "It added a docstring to db.recent_orders and has no behavioural change."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "timeout_ms is still 1500 and max_retries is 1, so our payment settings did not change."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:11",
+      "why": "It is 0 throughout, so the database pool is not a factor."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "The fault is on the payment provider's side, so there is no code or config fix to make here. Escalate to the provider and watch payment_calls for recovery. Raising timeout_ms or retries would only tie up more request workers. Rolling back 91d3ccb would not help, since it is unrelated.",
+    "summary": "The payment provider became slow or unresponsive at 09:11. Calls that took about 490 ms at p95 now hit our 1500 ms timeout, and the one retry times out too. /checkout then returns 502 (PaymentTimeout), which is the 69% 5xx ratio. No change of ours explains it. Errors began at 09:11, before the 09:13:02 deploy. Deploy 91d3ccb only changed cache product_ttl_s from 120 to 180, and 5af8fd0 only added a docstring. The payments timeout_ms (1500) and max_retries (1) are unchanged, and the DB pool is healthy."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3621c696-07ae-48e3-88d2-98bb24b42336",
+ "latency_ms": 11139.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10839,
+  "input_tokens": 2,
+  "output_tokens": 1421
+ }
+}

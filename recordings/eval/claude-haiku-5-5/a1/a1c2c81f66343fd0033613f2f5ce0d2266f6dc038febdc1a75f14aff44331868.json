@@ -1,0 +1,84 @@
+{
+ "content": [
+  {
+   "text": "The provider's latency and outcome metrics degrade at 09:09 and the first charge timeouts appear at 09:09:46. Deploy 4c3f03b only adds a field to a log call in the failure branch, so it cannot cause provider timeouts. I'm submitting an external-dependency diagnosis with no code fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc9_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.8,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:09",
+      "why": "Provider p95 latency jumps to 1500 ms at 09:09 from 558 ms at 09:08 and stays at the client timeout through 09:13."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Timeouts rise to 95 at 09:09 and 376 at 09:10 while ok calls drop from about 200-260 to about 62 per minute."
+     },
+     {
+      "kind": "log",
+      "ref": "14222",
+      "why": "The first payments.charge_failed warning is a provider timeout at 09:09:46.625, which is after the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "14279",
+      "why": "A POST /checkout request fails with PaymentTimeout after 1500 ms and returns 502, traced to shop/payments.py:13."
+     },
+     {
+      "kind": "log",
+      "ref": "14583",
+      "why": "The provider returns 503 Service Unavailable at 09:09:58, which the client raises as PaymentDeclined and routes to 502."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:10",
+      "why": "POST /checkout 5xx is 177 per minute at 09:10, and the spike begins at 09:09 with 52."
+     },
+     {
+      "kind": "deploy",
+      "ref": "4c3f03b",
+      "why": "Deployed at 09:09:17 with a diff that only adds amount_cents to a log call in the except branch of shop/payments.py, so it does not affect the provider call; the timing is coincidental."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:15",
+      "why": "The changed log line runs only inside the except handler after a failed charge, so it cannot cause the timeouts."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "Payment timeout is 1500 ms with max_retries 1, and no config change appears in the deploy list, so config does not explain the change."
+     },
+     {
+      "kind": "log",
+      "ref": "13058",
+      "why": "Successful checkouts complete normally between 09:09:00 and 09:09:25, which points to a failure that starts at the provider rather than in our code."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No code change is needed or should be made to fix this. The fault is in the external payment provider, which is timing out and returning 503. Recommended actions are for the provider owner to engage the payment provider and check its status. Options for later, if the outage persists, include failing over to another provider, lowering retries to stop extra load, or showing a degraded message to customers. None of these is a code fix to apply now, and the deploy 4c3f03b should be reverted only if provider recovery does not occur and someone wants to rule it out. Also note that shop/routes.py:21 maps PaymentDeclined to 502, while the provider's 503 is surfaced as PaymentDeclined, which is a naming issue and not the root cause.",
+    "summary": "The 5xx spike on POST /checkout is caused by the external payment provider degrading at about 09:09. payment_latency_p95 goes from 558 ms at 09:08 to 1500 ms (the client timeout) from 09:09 onward, and payment_calls shows timeouts going from 0 to 95 at 09:09 and 376 at 09:10 while ok calls fall from about 200-260 to about 60. Checkout requests now fail on shop/payments.py:13 with PaymentTimeout after two attempts (502), or with PaymentDeclined on 503 Service Unavailable from the provider (also mapped to 502 in shop/routes.py:21). The 5xx ratio reaches about 74%. Deploy 4c3f03b at 09:09:17 is a coincidence: its only change adds amount_cents to the warning log in the except branch of shop/payments.py:15, which runs only after a charge has already failed, so it cannot produce the timeouts. The first charge failure is at 09:09:46, 29 s after the deploy, and the metrics show the provider degrading before that. Config timeouts and retries are unchanged, the DB pool is healthy, and no platform event explains the change. The provider side is the likely cause, but I found no provider notice in our logs, so this is inferred from the metrics and needs confirmation with the provider."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "43a9240b-5358-4e0c-ad46-249b67ace864",
+ "latency_ms": 18096.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 28377,
+  "input_tokens": 2,
+  "output_tokens": 3671
+ }
+}

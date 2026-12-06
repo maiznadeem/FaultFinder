@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: deploy c4931e3's retry-in-place change has the worker stuck on poison job 2961 indefinitely. The fix brings back bounded attempts with backoff and dead-lettering.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.95,
+    "culprit_deploy": "c4931e3",
+    "culprit_location": "shop/worker.py:41-47",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "c4931e3",
+      "why": "The diff removes the max_attempts dead-lettering and the exponential backoff and replaces them with an immediate in-place retry after a 1s sleep."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:46",
+      "why": "retry_job is called with rt.now_ms(), so a failed job is due again immediately and has no attempt cap."
+     },
+     {
+      "kind": "log",
+      "ref": "17533",
+      "why": "First job.retrying at 09:12:07: job 2961 fails with ValueError '5 boxes'."
+     },
+     {
+      "kind": "log",
+      "ref": "17646",
+      "why": "Job 2961 is already at attempts=5 one second per attempt later, past the old max of 3, and keeps being retried."
+     },
+     {
+      "kind": "log",
+      "ref": "6157",
+      "why": "Before the deploy, the same poison payload type was dead-lettered after 3 attempts and the queue kept draining."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:16",
+      "why": "Queue depth climbs from 0 at 09:11 to 1140 at 09:16 because the worker is stuck on one job."
+     },
+     {
+      "kind": "log",
+      "ref": "17580",
+      "why": "job.retrying runs at a steady 60/min from 09:13 (count_logs), which is one worker looping on the 1s sleep."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "This reverts c4931e3's failure path. Failed jobs get exponential backoff, so other due jobs can run in between, and they are dead-lettered after max_attempts. The poison job 2961 will reach the dead-letter queue and the backlog will drain. Job 2961's bad payload ('5 boxes') should be handled separately as a data issue.",
+    "summary": "Deploy c4931e3 (09:10:52) changed run_once's failure path in shop/worker.py. It no longer dead-letters after max_attempts or schedules an exponential backoff. Instead it logs job.retrying, sleeps 1s and calls db.retry_job with run_at=now, so the failed job is due again right away. Job 2961 (sync_inventory, payload delta '5 boxes') can never succeed: int() raises ValueError. Before the deploy, jobs like this were dead-lettered after 3 attempts (jobs 387 and 1009). Now the worker retries 2961 forever, about once a second (60/min), and runs no other jobs. queue_depth rises from 0 at 09:11 to 165, 406, 645, 901 and 1140, which fires QueueBacklog."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "548ae9cb-7279-4372-b0a8-2bcac8372137",
+ "latency_ms": 18027.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 8346,
+  "input_tokens": 2,
+  "output_tokens": 2057
+ }
+}

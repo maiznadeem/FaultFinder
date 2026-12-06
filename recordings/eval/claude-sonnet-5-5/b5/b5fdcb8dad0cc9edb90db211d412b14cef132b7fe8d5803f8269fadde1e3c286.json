@@ -1,0 +1,50 @@
+{
+ "content": [
+  {
+   "text": "Check deploys, metrics list, and error/latency timing to find when the latency began and what changed.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "event",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b0e8c67a-a7dd-4b41-8d5e-c83ae0572bf5",
+ "latency_ms": 2943.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4360,
+  "input_tokens": 2,
+  "output_tokens": 276
+ }
+}

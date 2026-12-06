@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "Evidence is sufficient: the index drop in 535128b explains the GET /orders slowdown and pool exhaustion. I'm submitting the diagnosis with a fix that restores the index.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.93,
+    "culprit_deploy": "535128b",
+    "culprit_location": "shop/migrations/0003_drop_order_items_index.sql:3",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "535128b",
+      "why": "Migration at 09:09:22 runs DROP INDEX idx_order_items_order. Its justification (reports don't filter on order_id) ignores the request path."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:09",
+      "why": "GET /orders p95 jumped from 1.5 ms at 09:08 to 929 ms at 09:09 and stayed near 1000 ms. Only this route changed sharply at the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p50@09:09",
+      "why": "GET /orders p50 went from 1.3 ms to 744 ms, so every request is slow, which fits a full scan on each call."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts filters order_items by order_id IN (...) and groups by order_id, which needs the dropped index."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/migrations/0002_indexes.sql:2",
+      "why": "Shows idx_order_items_order was the only index on order_items(order_id)."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:09",
+      "why": "Pool use went from 2-3 to the 5-connection maximum and stayed there."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:09",
+      "why": "Waiting requests went from 0 to 16, then 8-9 per minute, so the pool is saturated."
+     },
+     {
+      "kind": "log",
+      "ref": "13758",
+      "why": "GET /orders request.failed with PoolTimeout (pool size 5, in use 5), shown in list_orders at api.py:26."
+     },
+     {
+      "kind": "log",
+      "ref": "13741",
+      "why": "POST /checkout fails with a PoolTimeout 503 at 09:09:23, one second after the migration, so checkout is a victim of pool exhaustion."
+     },
+     {
+      "kind": "log",
+      "ref": "13757",
+      "why": "worker.crashed with PoolTimeout shows the worker is also starved of connections."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- Restore the index dropped in 0003: GET /orders (db.item_counts) filters\n-- order_items by order_id and full-scans without it, exhausting the pool.\nCREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_items_index.sql"
+     }
+    ],
+    "fix_rationale": "Recreating the index in a new forward migration restores the indexed lookup in item_counts. Queries return to about 1 ms, pool connections are released quickly, and the PoolTimeouts, 503s and worker crashes stop. A new migration is safer than editing the applied 0003. If import write speed matters, address it separately without removing an index on the read path.",
+    "summary": "Deploy 535128b (migration 0003) dropped idx_order_items_order, the only index on order_items(order_id). GET /orders calls item_counts, which runs SELECT ... FROM order_items WHERE order_id IN (...) GROUP BY order_id. Without the index this is a full table scan, so each request holds a pooled connection for hundreds of ms. The pool has only 5 connections, so it saturates. GET /orders p50/p95 went from 1.4 ms to about 930-1000 ms. Other requests (checkout, worker) time out waiting for a connection (PoolTimeout after 250 ms), causing 503s, worker crashes and the checkout latency rise. The cache TTL deploy e8a3f05 is unrelated."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a4358e18-b455-4df6-a052-c1f7f7ab09f8",
+ "latency_ms": 12993.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12322,
+  "input_tokens": 2,
+  "output_tokens": 1809
+ }
+}

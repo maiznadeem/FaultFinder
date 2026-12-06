@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "The evidence now supports one root cause: d6187de replaced the `with rt.pool.connection()` block in sync_inventory with a bare acquire/release, so a malformed payload leaks a pool connection on every failed attempt. I'm submitting that diagnosis with the restore-the-with-block fix. The config change 9442fb3 is not causal, and I could not read the pool implementation, which I'll note as a limitation.",
+   "type": "text"
+  },
+  {
+   "id": "cc8_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "d6187de",
+    "culprit_location": "shop/worker.py:21",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "d6187de",
+      "why": "Diff replaces the with-block around rt.pool.connection() with bare acquire()/release() in sync_inventory, so an exception between them skips release."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:21",
+      "why": "conn = rt.pool.acquire() is followed by int(payload['delta']) at line 22 and rt.pool.release(conn) at line 24, with no try/finally."
+     },
+     {
+      "kind": "log",
+      "ref": "16265",
+      "why": "Job 2701 dead-lettered at 09:11:19 with ValueError '24 pcs' at worker.py line 22, which is the post-deploy line numbering, so the new code ran."
+     },
+     {
+      "kind": "log",
+      "ref": "11543",
+      "why": "Job 1913 failed with the same ValueError at 09:07:52 to 09:07:58, before d6187de at 09:08:54, at line 21 (old numbering), and pool pressure stayed low (in_use max 3) afterwards."
+     },
+     {
+      "kind": "log",
+      "ref": "21536",
+      "why": "Job 3619 dead-lettered at 09:14:54 on the same ValueError; with jobs 2701 and 3619 the leaked connections reach 5 by about 09:14:50."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:14",
+      "why": "Reads 5 (pool full) after 3 leaked connections at 09:11 and 3 at 09:13, consistent with a leak floor."
+     },
+     {
+      "kind": "log",
+      "ref": "21978",
+      "why": "First worker.crashed PoolTimeout at 09:15:12: pool size 5, in use 5, waiting 1."
+     },
+     {
+      "kind": "log",
+      "ref": "21993",
+      "why": "First GET /orders 503 PoolTimeout at 09:15:13 (api.py line 26), so the 5xx on GET /orders is pool exhaustion."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:15",
+      "why": "GET /orders 5xx is 270 per minute at 09:15 and about 350 per minute after, with 0 before 09:15."
+     },
+     {
+      "kind": "deploy",
+      "ref": "9442fb3",
+      "why": "Changes pool_timeout_ms 250 to 300 at config.toml:5 only; it lengthens the wait budget and does not leak or exhaust connections, so it is not the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    delta = int(payload[\"delta\"])\n    with rt.pool.connection() as conn:\n        conn.execute(\"UPDATE products SET stock = stock + ? WHERE id = ?\", (delta, payload[\"product_id\"]))",
+      "old": "    conn = rt.pool.acquire()\n    delta = int(payload[\"delta\"])\n    conn.execute(\"UPDATE products SET stock = stock + ? WHERE id = ?\", (delta, payload[\"product_id\"]))\n    rt.pool.release(conn)",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Restoring the with-block that d6187de removed makes the connection release on any exception, which is how the code behaved before the deploy. Parsing delta before acquiring the connection also avoids holding it during the failure. The pool in this codebase has no reclaim visible in the deployed code, and I could not read the platform module to confirm acquire/release semantics, so the leak mechanism rests on the diff and the in_use readings. The ValueError from the upstream '24 pcs' payload is a separate data-quality issue that the fix does not address; it now fails cleanly and dead-letters instead of exhausting the pool. Already-leaked connections clear on a process restart, which is an operational step for a person.",
+    "summary": "Deploy d6187de (09:08:54, dana, 'Simplify sync_inventory') replaced the `with rt.pool.connection() as conn:` block in shop/worker.py sync_inventory with a bare `conn = rt.pool.acquire()` ... `rt.pool.release(conn)`. A warehouse payload with delta '24 pcs' makes `int(payload['delta'])` raise ValueError after acquire and before release, so the connection is never returned. Each failed attempt leaks one of the 5 pool connections, and the worker retries 3 times per job, so each bad job leaks 3. The leaks accumulate (db_pool_in_use_max floor 3 at 09:13, 5 at 09:14). By about 09:14:50 all 5 connections are held, and from 09:15:12 every request needing the pool (GET /orders, GET /products/{id}, POST /checkout) waits 300 ms and fails with PoolTimeout, returned as 503. The GET /orders 5xx series starts at 09:15 and reaches 100% by the 09:17 alert. The same ValueError before the deploy (job 1913, 09:07:52 to 09:07:58) ran under the with block and did not exhaust the pool."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "51abc8b0-c646-4f7d-8d76-2d7eb15e984d",
+ "latency_ms": 37098.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 28689,
+  "input_tokens": 2,
+  "output_tokens": 8536
+ }
+}

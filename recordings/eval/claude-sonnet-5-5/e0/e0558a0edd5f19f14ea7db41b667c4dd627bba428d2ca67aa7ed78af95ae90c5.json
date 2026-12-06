@@ -1,0 +1,63 @@
+{
+ "content": [
+  {
+   "text": "Read shop/config.toml for payment timeout and retry settings, check that non-payment routes and the DB pool are healthy, and look at the payment retry warnings to confirm the failure is on the provider side.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "path": "shop/config.toml"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_requests"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "name": "db_pool_waiting_max"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "event": "payments.charge_failed",
+    "group_by": "level",
+    "since": "09:05"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "id": "318b672"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  }
+ ],
+ "id": "6b9a037c-eb9c-45c8-b199-c943fecd309a",
+ "latency_ms": 5965.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9115,
+  "input_tokens": 2,
+  "output_tokens": 631
+ }
+}

@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "Evidence is conclusive: the index drop in 2538639 makes item_counts scan all of order_items, which exhausts the connection pool. Submit the diagnosis with a new migration that re-creates the index.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.95,
+    "culprit_deploy": "2538639",
+    "culprit_location": "shop/migrations/0003_drop_order_items_index.sql:3",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "2538639",
+      "why": "Drops idx_order_items_order at 09:11:27, the same minute GET /orders latency jumped."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:11",
+      "why": "GET /orders p95 went from a flat 1.4 ms (09:00-09:10) to 914 ms at 09:11, then about 1000 ms afterwards."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts filters order_items by order_id, the exact column of the dropped index."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/migrations/0002_indexes.sql:2",
+      "why": "This is where the index item_counts depended on was originally created."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:11",
+      "why": "Requests waiting for a connection went from 0 to 8 at 09:11 and stayed at 8-9, meaning the pool is exhausted."
+     },
+     {
+      "kind": "log",
+      "ref": "23235",
+      "why": "GET /orders returns 503 with PoolTimeout (pool size 5, in use 5, waiting 4)."
+     },
+     {
+      "kind": "log",
+      "ref": "23213",
+      "why": "POST /checkout also fails with PoolTimeout, a side effect of the slow queries holding connections."
+     },
+     {
+      "kind": "log",
+      "ref": "23211",
+      "why": "The worker crashes with the same PoolTimeout, another side effect."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:12",
+      "why": "Payment provider latency stayed steady at about 480-530 ms, ruling out the external dependency."
+     },
+     {
+      "kind": "deploy",
+      "ref": "952d729",
+      "why": "Only adds amount_cents to a warning log line in payments.py; it cannot affect GET /orders."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- Restore the index dropped in 0003: GET /orders (db.item_counts) filters\n-- order_items by order_id and scans the full table without it.\nCREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_items_index.sql"
+     }
+    ],
+    "fix_rationale": "Re-creating idx_order_items_order lets item_counts use an indexed lookup again instead of scanning the whole table. Query time returns to about 1 ms, connections are released quickly, the pool queue drains, and the PoolTimeout errors on /orders, /checkout and the worker stop. It goes in a new forward migration because 0003 has already been applied. IF NOT EXISTS makes it safe to run more than once. Write cost on order_items should be addressed separately, not by removing an index the read path needs.",
+    "summary": "Deploy 2538639 (09:11:27) added migration 0003_drop_order_items_index.sql, which drops idx_order_items_order. GET /orders calls item_counts (shop/db.py:23), which filters order_items by order_id IN (...). Without the index every call scans the whole table, so p95 for GET /orders went from 1.4 ms to about 1000 ms. The slow queries hold the 5 pooled connections much longer, so requests queue for a connection (db_pool_waiting_max went from 0 to 8-9) and time out after 250 ms. That produces 503s on GET /orders and POST /checkout and crashes in the worker."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "242a3e99-5b85-407e-a1e1-55eff1ebde8f",
+ "latency_ms": 20958.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10721,
+  "input_tokens": 2,
+  "output_tokens": 2415
+ }
+}

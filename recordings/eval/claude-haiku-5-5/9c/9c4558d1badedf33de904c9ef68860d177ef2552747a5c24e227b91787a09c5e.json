@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "The evidence already points to one cause: deploy 1d7b1a0 makes list_orders return early on empty history without releasing its pooled connection, and the pool exhausts at 09:10. I'll submit that diagnosis with the restoring fix, which keeps the early return inside a context manager so the connection is always released.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "1d7b1a0",
+    "culprit_location": "shop/api.py:28",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "1d7b1a0",
+      "why": "Changes list_orders from a with-block to a manual acquire, with an early return before release on empty history."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:28",
+      "why": "The early return on empty orders exits without rt.pool.release(conn), leaking the connection."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:10",
+      "why": "GET /orders queries per request fall from about 1.98 at 09:09 to 0.32 at 09:10, consistent with empty-history requests returning after one query."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Pool usage reaches its ceiling of 5 at 09:10, with db_pool_waiting_max at 1, so connections are not being returned."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:10",
+      "why": "GET /orders 5xx jumps from 0 at 09:09 to 295 per minute at 09:10 and stays high."
+     },
+     {
+      "kind": "log",
+      "ref": "14551",
+      "why": "First GET /orders request.failed 503 in list_orders at shop/api.py:26 (rt.pool.acquire), PoolTimeout with pool size 5, in use 5."
+     },
+     {
+      "kind": "deploy",
+      "ref": "c12fb02",
+      "why": "Only changes pool_timeout_ms from 250 to 300. It does not touch acquire or release and is ruled out as the cause."
+     },
+     {
+      "kind": "deploy",
+      "ref": "42afb79",
+      "why": "Only changes product_ttl_s from 120 to 180. It is unrelated to the pool and is ruled out."
+     },
+     {
+      "kind": "log",
+      "ref": "6713",
+      "why": "Worker ValueError ('7 pcs') in sync_inventory starting at 09:04 is a separate, pre-existing dead-letter issue that does not explain the 09:10 5xx spike."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    with rt.pool.connection() as conn:\n        orders = db.recent_orders(conn, customer_id, limit=10)\n        if not orders:\n            return {\"customer_id\": customer_id, \"orders\": []}\n        counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n    return {",
+      "old": "    conn = rt.pool.acquire()\n    orders = db.recent_orders(conn, customer_id, limit=10)\n    if not orders:\n        return {\"customer_id\": customer_id, \"orders\": []}\n    counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n    rt.pool.release(conn)\n    return {",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using the with-block pool.connection() context manager releases the connection on every exit path, including the early return for empty history, while keeping the optimization that skips the item query. This restores the pre-1d7b1a0 release guarantee. Caveat: the pool implementation lives outside shop/* and could not be read, so the leak is inferred from the metrics. The in_use value dipping to 3 at 09:11 is not fully explained by a permanent leak, so confirm the pool's behavior before closing.",
+    "summary": "Deploy 1d7b1a0 (lena, 09:09:54) rewrote list_orders to call rt.pool.acquire() and release only on the non-empty path. For a customer with no orders, the function returns early at shop/api.py:28-29 without calling rt.pool.release(conn), so each such request leaks one of the 5 pooled connections. The pool is exhausted by about 09:10:12 (first PoolTimeout: worker log 14544, then API GET /orders 503s at 14551 onward). From then on GET /orders and POST /checkout wait 300 ms for a connection and fail with 503, which produces the HighErrorRate alert."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "386c61a2-e6e0-4ec7-8e76-6b7b080ea260",
+ "latency_ms": 25316.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16063,
+  "input_tokens": 2,
+  "output_tokens": 5660
+ }
+}

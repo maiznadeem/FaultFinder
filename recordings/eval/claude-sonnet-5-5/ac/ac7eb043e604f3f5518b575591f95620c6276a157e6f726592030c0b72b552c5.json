@@ -1,0 +1,56 @@
+{
+ "content": [
+  {
+   "text": "Check deploys, metrics list, and latency timeline to find when the problem began and what changed.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "name": "http_latency_p95"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "event",
+    "level": "WARN"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "group_by": "event",
+    "level": "ERROR"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "23253897-b862-45f1-b3f8-ce6822df3c08",
+ "latency_ms": 2962.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4361,
+  "input_tokens": 2,
+  "output_tokens": 284
+ }
+}

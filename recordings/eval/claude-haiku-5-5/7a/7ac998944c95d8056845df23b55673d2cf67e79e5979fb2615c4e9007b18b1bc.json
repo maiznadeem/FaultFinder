@@ -1,0 +1,60 @@
+{
+ "content": [
+  {
+   "text": "Confirm the GET /orders 5xx curve against the pool exhaustion onset, find the pool size and payment timeout settings in code, and check whether the worker's PoolTimeouts track the same window. This tests whether the connection-held-during-payment change is the mechanism, and whether the 1500 ms provider slowdown at 09:12 is the trigger.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "labels": {
+     "route": "GET /orders",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:17"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "pool|timeout_ms|max_size|pool_size"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_2",
+   "input": {
+    "path": "shop/payments.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_3",
+   "input": {
+    "group_by": "service",
+    "query": "PoolTimeout",
+    "since": "09:00:00",
+    "until": "09:17:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "2f596e70-07c0-4333-ab01-5966c8e02a15",
+ "latency_ms": 8053.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12949,
+  "input_tokens": 2,
+  "output_tokens": 1443
+ }
+}

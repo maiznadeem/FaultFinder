@@ -1,0 +1,47 @@
+{
+ "content": [
+  {
+   "text": "Establish when GET /orders errors started and their exception types, and list deploys to find changes near that time.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "path": null,
+    "query": "/orders",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "level": "ERROR",
+    "limit": 5,
+    "order": "oldest",
+    "query": "/orders"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "e0943c18-e72b-4ce1-9658-2019eb2190fa",
+ "latency_ms": 3453.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4355,
+  "input_tokens": 2,
+  "output_tokens": 284
+ }
+}

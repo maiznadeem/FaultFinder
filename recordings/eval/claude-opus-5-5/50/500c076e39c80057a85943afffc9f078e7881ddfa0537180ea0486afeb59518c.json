@@ -1,0 +1,62 @@
+{
+ "content": [
+  {
+   "text": "Look at GET /orders request durations from 09:08:35 to 09:09:00 to confirm the slowdown starts right after 824abc0 at 09:08:42. Also check how often GET /orders returns 5xx, and look for platform logs about the migration.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "event": "http.request",
+    "limit": 40,
+    "order": "oldest",
+    "query": "/orders?customer_id",
+    "since": "09:08:35",
+    "until": "09:09:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "service": "platform",
+    "since": "09:08",
+    "until": "09:09"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_2",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_requests"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_3",
+   "input": {
+    "name": "db_pool_in_use_max"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "85299ae9-2abb-4735-a904-cc95ded5ba48",
+ "latency_ms": 8373.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14980,
+  "input_tokens": 2,
+  "output_tokens": 839
+ }
+}

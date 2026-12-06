@@ -1,0 +1,61 @@
+{
+ "content": [
+  {
+   "text": "Confirm that all 316 job.retrying lines belong to the single job 3012, so one permanently failing job is what is blocking the worker. Also confirm that claim_job picks the oldest due job first, so the retried job keeps the head of the queue, and that sleep_ms is a synchronous sleep in the worker loop.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "event": "job.retrying",
+    "group_by": "event",
+    "query": "\"job_id\": 3012",
+    "service": "worker",
+    "since": "09:12",
+    "until": "09:18"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {
+    "event": "job.retrying",
+    "limit": 3,
+    "order": "newest",
+    "since": "09:17",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_2",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "def claim_job|ORDER BY|def retry_job|sleep_ms"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_3",
+   "input": {
+    "path_glob": "faultfinder/*",
+    "pattern": "def sleep_ms|sleep_ms"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "95722240-7f20-4b22-8a0b-68b380d57cd6",
+ "latency_ms": 10349.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10860,
+  "input_tokens": 2,
+  "output_tokens": 2063
+ }
+}

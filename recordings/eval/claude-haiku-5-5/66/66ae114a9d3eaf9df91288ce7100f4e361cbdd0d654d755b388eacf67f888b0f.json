@@ -1,0 +1,60 @@
+{
+ "content": [
+  {
+   "text": "Rule out our own database pool as the source of the checkout failures, and check how provider 503s are classified as PaymentDeclined. Then confirm or revise the external-dependency hypothesis.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_3",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "PaymentDeclined|503|Service Unavailable"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d9a19a14-101f-4d5f-99e8-126c38722d6a",
+ "latency_ms": 8999.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 17153,
+  "input_tokens": 2,
+  "output_tokens": 1650
+ }
+}

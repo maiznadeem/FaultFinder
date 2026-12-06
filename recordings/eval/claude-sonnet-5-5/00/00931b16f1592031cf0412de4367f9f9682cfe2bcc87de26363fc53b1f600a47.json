@@ -1,0 +1,78 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: the payment provider degraded at about 09:10:30, and neither deploy explains the failures.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.85,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "256 ok calls and 0 timeouts or errors at 09:09, after deploy 952d729 (09:08:27), so that deploy did not break payments."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Timeouts jump to 195 and errors to 23 at 09:10, and ok calls fall to 144 and then about 50 per minute. This is a sudden onset."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 latency goes from about 540 ms to pinned at the 1500 ms timeout from 09:10 onward."
+     },
+     {
+      "kind": "log",
+      "ref": "14908",
+      "why": "First charge_failed warning at 09:10:30.397 is a provider 503 Service Unavailable. Later ones are timeouts, so the fault is on the provider side."
+     },
+     {
+      "kind": "log",
+      "ref": "14939",
+      "why": "First request.failed is a 502 from PaymentTimeout: payment provider did not answer within 1500 ms."
+     },
+     {
+      "kind": "deploy",
+      "ref": "952d729",
+      "why": "The diff only adds amount_cents to a warning log call. It does not change charge behavior, and the amount_cents variable already exists in scope."
+     },
+     {
+      "kind": "deploy",
+      "ref": "53ba045",
+      "why": "It changes only the DB pool_timeout_ms (250 to 300) and was deployed at 09:11:42, after failures had begun."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:14",
+      "why": "DB pool waiting stays at 0 for the whole window, and db_pool_in_use_max is 2-3 of 5, so the DB pool is not involved."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests{GET /orders}@09:12",
+      "why": "GET /orders has 0 5xx throughout. Only the payment-dependent route fails, which fits a provider outage."
+     }
+    ],
+    "fix_rationale": "No change in this codebase caused the incident, so there is no code fix to propose. Reverting either deploy would not help. Mitigation is to escalate to the payment provider and check their status page. Optionally, add a circuit breaker or fail-fast handling for payments and tune timeout/retry settings. Retries add load and latency during an outage.",
+    "summary": "POST /checkout 5xx errors come from the external payment provider degrading at about 09:10:30. Calls began timing out at the 1500 ms client limit or returning 503. With max_retries=1 each checkout makes two attempts and then raises PaymentTimeout or PaymentDeclined, which the API returns as 502. Neither deploy is the cause. 952d729 only adds amount_cents to a warning log line, and 53ba045 changes db pool_timeout_ms from 250 to 300, which affects the DB pool, and the pool was idle. Both deploys landed before the failures started, and checkout was healthy for about 2 minutes after the first one."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "46288464-d596-4d0c-b108-609bfc64b94a",
+ "latency_ms": 12616.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 15521,
+  "input_tokens": 2,
+  "output_tokens": 1575
+ }
+}

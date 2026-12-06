@@ -1,0 +1,95 @@
+{
+ "content": [
+  {
+   "text": "The evidence points to deploy 1d7b1a0. Its list_orders acquires a pooled connection without a context manager, and the empty-orders early return skips rt.pool.release(conn). GET /orders query count drops from about 1.95 to 0.32 per request at 09:10, which fits the early return being taken, and the pool saturates at 5/5 from that point. I am submitting the diagnosis with a fix that restores the original context-managed version of list_orders.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.9,
+    "culprit_deploy": "1d7b1a0",
+    "culprit_location": "shop/api.py:26",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "1d7b1a0",
+      "why": "Diff replaces the `with rt.pool.connection()` block with a bare acquire() and adds an early return before release(conn)."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:26",
+      "why": "conn = rt.pool.acquire() is taken outside a context manager, so there is no automatic release."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:28",
+      "why": "The `if not orders: return` early return skips the release at line 31, which is the leak path for customers with no orders."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:10",
+      "why": "GET /orders queries per request fall from about 1.98 at 09:09 to 0.32 at 09:10, which means most requests now take the early return."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "The pool is at its maximum of 5 connections in use at the moment the 503s begin (still 5 at 09:12 and then stuck at max)."
+     },
+     {
+      "kind": "log",
+      "ref": "14551",
+      "why": "First GET /orders 503 (request.failed) at 09:10:12.465 raises PoolTimeout at shop/api.py:26 with pool size 5, in use 5."
+     },
+     {
+      "kind": "log",
+      "ref": "14549",
+      "why": "POST /checkout also fails with PoolTimeout at the same moment, showing the exhaustion spreads to every route that uses the pool."
+     },
+     {
+      "kind": "log",
+      "ref": "14544",
+      "why": "worker.crashed with PoolTimeout (pool in use 5) at 09:10:12.178, showing the background worker is also starved by the same pool."
+     },
+     {
+      "kind": "deploy",
+      "ref": "c12fb02",
+      "why": "Config change at 09:04 only raised pool_timeout_ms from 250 to 300 and left pool_size at 5. It does not explain a 09:10 onset and is ruled out."
+     },
+     {
+      "kind": "deploy",
+      "ref": "42afb79",
+      "why": "Config change at 09:11 only changed the product cache TTL. It happens after the 503s began, so it is ruled out."
+     },
+     {
+      "kind": "log",
+      "ref": "6713",
+      "why": "ValueError in sync_inventory at 09:04:44 (dead-lettered job 1103, payload '7 pcs') is a separate pre-existing data bug. It has no effect on the pool and does not explain the 09:10 onset, so it is not the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    with rt.pool.connection() as conn:\n        orders = db.recent_orders(conn, customer_id, limit=10)\n        counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n",
+      "old": "    conn = rt.pool.acquire()\n    orders = db.recent_orders(conn, customer_id, limit=10)\n    if not orders:\n        return {\"customer_id\": customer_id, \"orders\": []}\n    counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n    rt.pool.release(conn)\n",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restoring the context-managed form from before 1d7b1a0 releases the connection on every path, including the empty-orders case. The early return is unnecessary because db.item_counts already returns {} for an empty id list, so removing it does not change the response for customers with no orders. This removes the leak and lets the pool drain back to normal. Leaked connections are reclaimed when the fix is deployed and the process restarts, if the pool does not reclaim them on its own, so a restart may be needed to clear the existing exhaustion.",
+    "summary": "Deploy 1d7b1a0 (lena, 09:09:54, 'orders: skip the item query for customers with no orders') rewrote list_orders in shop/api.py. The original code took a connection with `with rt.pool.connection() as conn:`, which releases it on exit. The new code calls `conn = rt.pool.acquire()`, and the early return for customers with no orders (lines 28-29) exits before `rt.pool.release(conn)` (line 31), so each such request leaks one of the 5 pool connections. The leaks accumulate: the pool reached in_use 5/5 at 09:10, and from then on every request that needs a connection (GET /orders, POST /checkout, and the background worker) waits 300 ms and fails with PoolTimeout, which the API maps to 503. The 503s start one minute after the deploy and there were none before it. The alert is the resulting 5xx ratio on GET /orders."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "bd24ec44-0aff-4c2b-8233-eadac7086dcb",
+ "latency_ms": 21539.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16304,
+  "input_tokens": 2,
+  "output_tokens": 4744
+ }
+}

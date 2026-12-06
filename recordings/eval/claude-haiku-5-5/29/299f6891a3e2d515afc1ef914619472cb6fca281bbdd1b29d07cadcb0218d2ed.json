@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "The evidence is consistent: GET /orders latency jumped at 09:11:14, the same second migration 0e55e9a finished, and its queries hold pooled connections for about 1 s, which exhausts the 5-connection pool and produces checkout PoolTimeout 503s. The payment provider, 6fedd01, 29d6ba2 and 8eee461 are ruled out. Submitting the diagnosis with a fix that restores the two dropped indexes through a new forward migration.",
+   "type": "text"
+  },
+  {
+   "id": "cc10_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.85,
+    "culprit_deploy": "0e55e9a",
+    "culprit_location": "shop/migrations/0003_drop_unused_indexes.sql:2-3",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "0e55e9a",
+      "why": "Drops idx_orders_customer and idx_order_items_order; deployed 09:11:14.657 (log 15963)."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/migrations/0003_drop_unused_indexes.sql:2",
+      "why": "DROP INDEX idx_orders_customer; the only index on orders.customer_id (created in 0002_indexes.sql:1)."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:13",
+      "why": "recent_orders runs SELECT ... FROM orders WHERE customer_id = ? ORDER BY id DESC LIMIT ?, the query that needed idx_orders_customer."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts runs SELECT ... FROM order_items WHERE order_id IN (...), the query that needed idx_order_items_order."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:11",
+      "why": "GET /orders p95 is 1297.8 ms at 09:11, versus 1.5 ms at 09:10 (1.4 ms baseline)."
+     },
+     {
+      "kind": "log",
+      "ref": "15999",
+      "why": "A successful GET /orders at 09:11:15.812 took 1077.2 ms with db_queries=2, so the latency is in the database."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:11",
+      "why": "All 5 pooled connections are in use from 09:11, with db_pool_waiting_max=9 (0 before 09:11)."
+     },
+     {
+      "kind": "log",
+      "ref": "15976",
+      "why": "POST /checkout returned 503 at 09:11:15.315 with PoolTimeout: pool size 5, in use 5, waiting 4."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout 5xx is 70 per minute at 09:11 after 0 before, and the rate stays at 96-134 through 09:15."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:11",
+      "why": "Payment p95 is 500.8 ms at 09:11 and stays flat, which rules out the external payment provider."
+     }
+    ],
+    "fix": [
+     {
+      "new": "CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders (customer_id);\nCREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_indexes.sql"
+     }
+    ],
+    "fix_rationale": "0003 has already run in production, so editing it would not change the live schema. A new forward migration (0004) recreates both indexes with IF NOT EXISTS. That restores the access paths used by GET /orders, which should bring its latency back to about 1 ms. Its connections are then released, the pool stops saturating, and checkout 503s should stop. The trade-off is that the bulk-import speedup the original commit wanted is lost, so if imports need it, they should drop and rebuild the indexes around the import window rather than leave them off. Caveat: I have not verified that the migration runner picks up 0004 automatically, so a person should confirm that when reviewing.",
+    "summary": "At 09:11:14 migration deploy 0e55e9a dropped idx_orders_customer and idx_order_items_order. GET /orders depends on both: db.recent_orders filters orders.customer_id (shop/db.py:13) and db.item_counts filters order_items.order_id (shop/db.py:23). Without them those queries scan the tables. GET /orders p95 went from about 1.4 ms (09:10) to about 1298 ms (09:11), and its successful requests show db_queries=2 with about 1080 ms duration, so the time is spent in the database. Each request holds one of the 5 pooled connections (shop/api.py:26-27, config pool_size=5, pool_timeout_ms=250) for about a second. The pool saturated (db_pool_in_use_max=5, db_pool_waiting_max up to 9-11 from 09:11). Checkout requests that need a connection then time out with PoolTimeout and return 503. POST /checkout 5xx went from 0 to 70 per minute at 09:11 and stayed around 100-130 per minute, which is the alert. The payment provider is not the cause (payment_latency_p95 about 500 ms during 09:11-09:15). The 09:04-09:06 payment latency blip recovered and caused no 5xx. 6fedd01 changes an email subject, 29d6ba2 adds a log field, and 8eee461 changes a product cache TTL and deployed at 09:13, after onset."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f056cd69-8151-4f14-8cf6-6dd368f0ce35",
+ "latency_ms": 27202.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 28701,
+  "input_tokens": 2,
+  "output_tokens": 6050
+ }
+}

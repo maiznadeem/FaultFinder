@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "The evidence is complete: dca93bd added BUNDLE_DISCOUNT_PCT[len(items)] at shop/api.py:48 with keys only {2, 5}, the KeyError count matches the 5xx curve from 09:11, and 5af8fd0 is a docstring-only change. Submitting the diagnosis now with a minimal guard fix for review.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.93,
+    "culprit_deploy": "dca93bd",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "dca93bd",
+      "why": "Adds `total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100` for len(items) > 1 while the table only has keys 2 and 5."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "The unguarded dict lookup that raises KeyError for 3- and 4-item carts."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12} has no entry for 3 or 4."
+     },
+     {
+      "kind": "log",
+      "ref": "17015",
+      "why": "First request.failed at 09:11:38 on POST /checkout: 500, KeyError: 3 at shop/api.py:48."
+     },
+     {
+      "kind": "log",
+      "ref": "17616",
+      "why": "Latest in-window failure at 09:12:03, same KeyError: 3 at shop/api.py:48, showing the error is ongoing."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout status=5xx jumps from 0 to 26 in the first minute after the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:13",
+      "why": "5xx is 83 against 141 2xx, about 37%, matching the alert's 34% last-minute ratio and staying elevated through 09:15 (72)."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:12",
+      "why": "2xx checkouts drop from about 250/min before the deploy to 148, showing the failing carts are a large share of traffic."
+     },
+     {
+      "kind": "deploy",
+      "ref": "5af8fd0",
+      "why": "Ruled out: it only adds a docstring to recent_orders in shop/db.py and cannot raise a KeyError in checkout."
+     },
+     {
+      "kind": "log",
+      "ref": "2089",
+      "why": "sync_inventory dead letter at 09:01 with ValueError on '11 boxes' is a separate worker issue that predates the alert and does not touch checkout."
+     }
+    ],
+    "fix": [
+     {
+      "new": "total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "The lookup must not raise for cart sizes that have no configured bundle discount. Using .get(len(items), 0) removes the 500s, so 3- and 4-item carts check out at full price and other sizes are unchanged. This is a pricing decision: if 3- and 4-item carts should get a discount, the table needs explicit entries for 3 and 4 with percentages from marketing. Reverting dca93bd is the other option if the discount feature is not ready. Either way a person should review before deploy, and the alert should clear once the fix ships.",
+    "summary": "Deploy dca93bd (marco, 09:11:37, 'checkout: discount multi-product carts') added a bundle discount at shop/api.py:48: `total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100`, applied to every cart with more than one distinct item. BUNDLE_DISCOUNT_PCT is defined as {2: 5, 5: 12} (line 12), so any 3- or 4-item cart raises KeyError: 3 (or 4) before the order is created. Every ERROR in the window from api is this KeyError at shop/api.py:48 and every failed request is POST /checkout returning 500. The first failure is at 09:11:38 (log 17015), the same minute the deploy landed, and the 5xx count goes 0 -> 26 -> 76 -> 83 -> 70 -> 72 from 09:11 to 09:15. Checkout successes fall from about 250/min to about 141/min over the same period, which is consistent with multi-item carts of size 3 and 4 failing while 1-, 2- and 5-item carts still succeed. The 5xx ratio at 09:13 is 83/(141+83), about 37%, matching the alert. Two other items were ruled out: deploy 5af8fd0 (09:07, lena) only adds a docstring to recent_orders, and the sync_inventory dead letters at 09:01 and 09:02 (logs 2089, 3038; ValueError on payload delta '11 boxes') are a worker issue that predates the alert and has no api 5xx."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "0ef773a3-fd88-44ba-84eb-c4f0d91d3111",
+ "latency_ms": 21388.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14820,
+  "input_tokens": 2,
+  "output_tokens": 4470
+ }
+}

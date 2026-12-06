@@ -1,0 +1,73 @@
+{
+ "content": [
+  {
+   "text": "Pool exhaustion began at 09:15, after deploys at 09:08 (worker sync_inventory) and 09:12 (pool config). I'll read both diffs and check pool metrics to see which one explains it.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "d6187de"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "9442fb3"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "db_queries_per_request",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "30851ae3-ca47-4199-a76b-62a1c271655d",
+ "latency_ms": 4404.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 7378,
+  "input_tokens": 2,
+  "output_tokens": 446
+ }
+}

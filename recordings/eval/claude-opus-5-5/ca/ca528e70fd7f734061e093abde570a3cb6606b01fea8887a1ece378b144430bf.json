@@ -1,0 +1,60 @@
+{
+ "content": [
+  {
+   "text": "Find out when the GET /orders 5xx errors started and which exceptions they throw, list recent deploys to line them up with that start time, and pull some sample error lines.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "service": "api",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "status",
+    "query": "/orders",
+    "service": "api",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 10,
+    "order": "oldest",
+    "query": "/orders",
+    "since": "09:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "5d1b617b-4261-4093-a924-817d48edc894",
+ "latency_ms": 5183.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4355,
+  "input_tokens": 2,
+  "output_tokens": 473
+ }
+}

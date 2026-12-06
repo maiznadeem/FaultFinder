@@ -1,0 +1,72 @@
+{
+ "content": [
+  {
+   "text": "GET /orders latency jumped at 09:09, right after deploy 535128b (drops index on order_items) at 09:09:22. I'll read that diff, check the request.failed logs, and look at the DB query metrics and the orders code.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "535128b"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "e8a3f05"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "event": "request.failed",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:09"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "event": "worker.crashed",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:09"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "name": "db_queries_per_request"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "pattern": "order_items"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "cca3f9fb-be13-403e-8fd3-ae2384e8b194",
+ "latency_ms": 4130.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 5840,
+  "input_tokens": 2,
+  "output_tokens": 434
+ }
+}

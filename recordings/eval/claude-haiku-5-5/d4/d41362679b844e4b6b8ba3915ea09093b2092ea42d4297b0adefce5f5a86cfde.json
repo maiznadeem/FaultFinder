@@ -1,0 +1,38 @@
+{
+ "content": [
+  {
+   "text": "Confirm the malformed \"15 boxes\" delta enters through the enqueue path, and check that ValueError is the only worker exception type in the window. Then resubmit the diagnosis without the nonexistent job.dead_lettered citation, and note that the sleep_ms definition is not in the deployed tree.",
+   "type": "text"
+  },
+  {
+   "id": "cc10_0",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "delta|enqueue|def enqueue|insert into jobs|INSERT INTO jobs"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc10_1",
+   "input": {
+    "group_by": "exception_type",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "87619559-6a2c-49ad-8e1e-c44c021a67d8",
+ "latency_ms": 12605.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 19036,
+  "input_tokens": 2,
+  "output_tokens": 2496
+ }
+}

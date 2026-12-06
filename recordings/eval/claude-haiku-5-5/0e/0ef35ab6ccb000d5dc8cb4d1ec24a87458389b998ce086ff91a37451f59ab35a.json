@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "The evidence is sufficient. Deploy 97ae5e4 moved payments.charge inside the held pool connection in checkout(). Pool saturation starts at 09:09, before the provider slows, and the 09:12 provider timeouts are the trigger. I'm submitting the diagnosis with a fix that restores the provider call outside the connection block.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "97ae5e4",
+    "culprit_location": "shop/api.py:41",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "97ae5e4",
+      "why": "Commit says no functional change, but its diff moves payments.charge and the status/enqueue writes into the single pool.connection() block opened in checkout()."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:50",
+      "why": "payments.charge runs while the connection opened at shop/api.py:41 is held; the retry sleep in shop/payments.py:18 also holds it."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:09",
+      "why": "Pool reaches its ceiling of 5 in the first minute after the deploy, versus 2-3 at 09:00-09:08."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "Requests already queue for connections (3 waiting) while payment latency is still normal, so saturation predates the provider slowdown."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider healthy before the incident (483ms p95); it moves to 1500ms timeouts from 09:12, which is the trigger."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:12",
+      "why": "19 provider timeouts appear at 09:12 with none before, matching the onset of the 5xx."
+     },
+     {
+      "kind": "log",
+      "ref": "17580",
+      "why": "worker.crashed with PoolTimeout at 09:12:06 (pool size 5, all in use): background jobs are starved too."
+     },
+     {
+      "kind": "log",
+      "ref": "17765",
+      "why": "POST /checkout 502 PaymentTimeout after 1500ms at 09:12:14: the provider-side trigger seen from the request path."
+     },
+     {
+      "kind": "log",
+      "ref": "17641",
+      "why": "GET /orders 503 PoolTimeout at 09:12:09: the alerted symptom, waiting 250ms for a connection held by checkouts."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:12",
+      "why": "GET /orders p95 goes from 1.5ms to 250ms, exactly the pool_timeout_ms wait (shop/config.toml:5)."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        order_id = db.create_order(conn, customer_id, items, unit_prices, total, rt.now_ms())\n\n    try:\n        charge_id = payments.charge(rt, order_id, total)\n    except (PaymentTimeout, PaymentDeclined):\n        with rt.pool.connection() as conn:\n            db.set_status(conn, order_id, \"payment_failed\")\n        raise\n\n    with rt.pool.connection() as conn:\n        db.set_status(conn, order_id, \"paid\", charge_id)\n        db.enqueue(\n            conn, \"send_receipt\", {\"order_id\": order_id, \"customer_id\": customer_id, \"total_cents\": total}, rt.now_ms()\n        )",
+      "old": "        order_id = db.create_order(conn, customer_id, items, unit_prices, total, rt.now_ms())\n        # Reuse the connection for the status updates instead of checking out two more.\n        try:\n            charge_id = payments.charge(rt, order_id, total)\n        except (PaymentTimeout, PaymentDeclined):\n            db.set_status(conn, order_id, \"payment_failed\")\n            raise\n        db.set_status(conn, order_id, \"paid\", charge_id)\n        db.enqueue(\n            conn, \"send_receipt\", {\"order_id\": order_id, \"customer_id\": customer_id, \"total_cents\": total}, rt.now_ms()\n        )",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restores the pre-deploy layout: the connection is held only for the DB writes, and the provider call runs outside the pool. The misleading 'reuse connection' comment goes with it. The payment timeout still exists, but with the connection released a slow provider only slows checkouts instead of starving GET /orders and the worker.",
+    "summary": "Deploy 97ae5e4 (09:09:23, sam) says 'no functional change' but moves payments.charge() and the status/enqueue writes inside the single pool.connection() block in checkout(). Before, a checkout held a pooled connection only for a few ms of DB work; now it holds one for the whole provider call, plus the 200ms retry sleep in payments.charge(). Pool in-use hit the ceiling of 5 at 09:09 while the provider was healthy (p95 about 483ms), and waiters queued from 09:09. At 09:12 the provider went to 1500ms timeouts, so each checkout pins a connection for 1.5s or more, the 5-slot pool stays saturated, and GET /orders, GET /products and worker jobs fail with PoolTimeout after 250ms. That is the 5xx spike. The provider slowdown is the trigger; the deploy is why it starves the whole API."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "4059e86a-45ec-4f85-96d1-79ebdde76b28",
+ "latency_ms": 51124.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16725,
+  "input_tokens": 2,
+  "output_tokens": 12952
+ }
+}

@@ -1,0 +1,72 @@
+{
+ "content": [
+  {
+   "text": "Errors are payment timeouts/503s starting around 09:10. I'll check payment metrics, the error start time, and the diff of the payments deploy and config deploy.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "name": "payment_calls"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "payment_latency_p95"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "id": "63193ab"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "id": "a58192b"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "limit": 10,
+    "order": "newest",
+    "query": "payment",
+    "since": "09:00",
+    "until": "09:10"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c39795f6-5058-42ed-9967-8789f7c127a5",
+ "latency_ms": 4313.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 7724,
+  "input_tokens": 2,
+  "output_tokens": 414
+ }
+}

@@ -1,0 +1,47 @@
+{
+ "content": [
+  {
+   "text": "Establish when GET /orders latency rose and what deploys happened around then; also check DB pool metrics.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "name": "http_latency_p95"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "event",
+    "level": "WARN"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8989ef92-3d99-4a9f-b4cb-88ad7d264fa4",
+ "latency_ms": 3174.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4355,
+  "input_tokens": 2,
+  "output_tokens": 243
+ }
+}

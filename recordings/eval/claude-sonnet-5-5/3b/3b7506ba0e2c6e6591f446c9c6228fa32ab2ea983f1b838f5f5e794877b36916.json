@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "The evidence is conclusive: deploy 03e0c19 cut the payment timeout from 1500 ms to 150 ms, while normal provider p95 latency is about 480-500 ms. I'm submitting the diagnosis and restoring the timeout.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "cause_kind": "config_change",
+    "confidence": 0.97,
+    "culprit_deploy": "03e0c19",
+    "culprit_location": "shop/config.toml:8",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "03e0c19",
+      "why": "Landed at 09:10:51, just as errors began. Its only change is [payments] timeout_ms 1500 -> 150 in shop/config.toml."
+     },
+     {
+      "kind": "log",
+      "ref": "15667",
+      "why": "The first POST /checkout 502, at 09:10:51.856, right after the deploy. It is a PaymentTimeout: 'payment provider did not answer within 150 ms'."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "The charge call passes settings['timeout_ms'] as the provider timeout, so the config value is the live timeout."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "timeout_ms = 150 is the current value, far below the provider's normal latency."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:09",
+      "why": "Before the deploy, provider p95 was about 475-500 ms (09:05-09:10), so a 150 ms limit cannot work. This is the normal baseline, not a provider slowdown."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:12",
+      "why": "After the deploy p95 is pinned at exactly 150, the new timeout ceiling."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:12",
+      "why": "Timeouts are 475 against 13 ok, versus 0 timeouts and about 245 ok per minute before 09:10. That is the roughly 92% failure rate in the alert."
+     },
+     {
+      "kind": "log",
+      "ref": "2491",
+      "why": "The worker dead-letter ('11 boxes' ValueError) at 09:01 predates the incident and is unrelated, so it is not the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "timeout_ms = 1500",
+      "old": "timeout_ms = 150",
+      "path": "shop/config.toml"
+     }
+    ],
+    "fix_rationale": "Restoring the previous 1500 ms timeout puts the limit well above the provider's normal p95 of about 500 ms, so charges succeed again. This is the smallest change and reverts exactly what 03e0c19 changed. If fail-fast behaviour is still wanted, pick a value based on the provider's p99 latency, not one below its median, and review it before rollout.",
+    "summary": "Deploy 03e0c19 (dana, 09:10:51, 'Fail fast on slow payment calls') lowered [payments] timeout_ms in shop/config.toml from 1500 to 150. The payment provider's normal p95 latency is about 480-500 ms, so almost every charge now exceeds 150 ms. payments.charge passes settings['timeout_ms'] to the provider call (shop/payments.py:13) and raises PaymentTimeout, which POST /checkout returns as 502. The provider did not slow down. Latency was steady at about 480-500 ms until the deploy. After it, p95 is pinned at the 150 ms ceiling and timeouts jump from about 0 to about 430-475 per minute. The earlier worker job.dead_lettered errors ('11 boxes' ValueError in sync_inventory) at 09:01 and 09:02 predate the incident and are unrelated."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "fb9eeaab-88f0-403b-88a6-a880bc6b6926",
+ "latency_ms": 12993.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 8605,
+  "input_tokens": 2,
+  "output_tokens": 1793
+ }
+}

@@ -1,0 +1,35 @@
+{
+ "content": [
+  {
+   "text": "The leak hypothesis is well supported by the timeline, but the pool implementation (acquire/release/connection) isn't in shop/. I'll search the whole deployed tree for it and read the config to confirm pool size and timeout. Then I'll submit.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "path_glob": "*",
+    "pattern": "acquire|release|def connection"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "path": "shop/config.toml"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f351194e-041a-4e47-a2ad-483208525ab8",
+ "latency_ms": 14434.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18055,
+  "input_tokens": 2,
+  "output_tokens": 2878
+ }
+}

@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "The evidence is sufficient: the first request.failed at 09:09:44.037Z follows deploy a91b619 (09:09:43), and every failure is KeyError: 3 at shop/api.py:48, where BUNDLE_DISCOUNT_PCT only has keys 2 and 4. Submitting the diagnosis with a minimal guard fix for review.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.93,
+    "culprit_deploy": "a91b619",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "a91b619",
+      "why": "Adds 'total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100' for carts with more than one item, while the table defines only keys 2 and 4 (shop/api.py:12)."
+     },
+     {
+      "kind": "log",
+      "ref": "14157",
+      "why": "First request.failed at 09:09:44.037Z, about a second after the deploy, with traceback at shop/api.py line 48 and KeyError: 3."
+     },
+     {
+      "kind": "log",
+      "ref": "14198",
+      "why": "Later request.failed with the same KeyError: 3 at shop/api.py line 48, showing the failure repeats for 3-product carts."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests{route=POST /checkout,status=5xx}@09:10",
+      "why": "5xx count goes from 0 at 09:08 and 28 at 09:09 to 81 at 09:10, matching the alert's sustained elevated 5xx ratio."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Payment outcomes stay ok-only with zero timeouts and errors through 09:13, so the external provider is not the cause."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Pool usage stays at 2-3 connections with no spike, so the database is not saturated."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:10",
+      "why": "Checkout queries per request drop from about 6.0 to 3.97 as requests fail before create_order, which fits the crash happening before the order is written."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "The current code indexes the dict directly with len(items), so any cart size not in {2, 4} with more than one item raises KeyError."
+     }
+    ],
+    "fix": [
+     {
+      "new": "total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get with a default of 0 removes the crash, so 3-product carts are charged the full price instead of returning 500. This is a stopgap: the code never specifies a rate for 3-product carts, so the owner (marco) should confirm whether 3 should get a rate (add it to BUNDLE_DISCOUNT_PCT) or whether the deploy should be reverted. Until that decision is made, 3-product carts will be charged without a bundle discount.",
+    "summary": "Deploy a91b619 (marco, 09:09:43, 'checkout: discount multi-product carts') added a bundle discount in shop/api.py:48 that indexes BUNDLE_DISCOUNT_PCT[len(items)] for any cart with more than one line item. The table only defines keys 2 and 4, so every checkout with a 3-product cart raises KeyError: 3 before db.create_order runs, and the API returns 500. The first failure is log 14157 at 09:09:44.037Z, one second after the deploy. request.failed and POST /checkout 5xx rise from 0 at 09:08 to 28 at 09:09, 81 at 09:10, and 82 at 09:11, which is the 5xx ratio that fired the alert. Payment calls stay at normal volume with no timeouts or errors, DB pool usage is flat at 2-3 connections, and db_queries_per_request for checkout drops from about 6 to about 4 because the failing requests exit before the order is written. The later docs-only deploy a3b3656 (09:11:45) is not involved."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d22a1c6f-4a98-4b66-910c-d9661ffdb9cf",
+ "latency_ms": 15934.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10340,
+  "input_tokens": 2,
+  "output_tokens": 3359
+ }
+}

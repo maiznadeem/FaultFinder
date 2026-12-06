@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: deploy 36f7aa6 made failed jobs retry in place with no attempt cap or backoff. A poison sync_inventory job (job 3231) now blocks the single worker.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.96,
+    "culprit_deploy": "36f7aa6",
+    "culprit_location": "shop/worker.py:41-47",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "36f7aa6",
+      "why": "Diff removes the attempts >= max_attempts dead-letter branch and the exponential backoff. It replaces them with sleep 1s plus retry_job(..., now_ms()), so failing jobs retry immediately and forever."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:42-46",
+      "why": "The current code sleeps 1000ms and reschedules the job at rt.now_ms() with no attempt cap, so a permanently failing job is reclaimed in a loop."
+     },
+     {
+      "kind": "log",
+      "ref": "19173",
+      "why": "First job.retrying for job 3231 at 09:13:20: ValueError int('18 pcs') in sync_inventory."
+     },
+     {
+      "kind": "log",
+      "ref": "19619",
+      "why": "The same job 3231 is at attempts=20 only 19s later, and the count keeps rising. The retries are unbounded and about 1/s, against config max_attempts=3."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:13",
+      "why": "Queue depth jumps from 0 at 09:12 to 102 at 09:13, then 324, 560, 796 and 1046 by 09:17, when the poison job starts hogging the worker."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:15",
+      "why": "max_attempts=3 and retry_base_s=2 are configured but no longer used by the worker after 36f7aa6."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:15",
+      "why": "DB pool use stays at 2-3 connections, so the DB pool is not a bottleneck."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Reverting the retry block restores the bounded retry. Failures are rescheduled with exponential backoff, and after max_attempts=3 the job is dead-lettered. A poison job like 3231 then stops blocking the worker after 3 tries, and the backlog drains. After deploying, also fix or purge the bad '18 pcs' warehouse payload. Job 3231 is in the queue table now and must be dead-lettered or removed by hand. Consider validating the feed upstream.",
+    "summary": "Deploy 36f7aa6 (marco, 'retry failed jobs in place') removed the max_attempts check, the dead-lettering and the exponential backoff from shop/worker.py run_once. A failing job is now logged, the worker sleeps 1s, and the job is rescheduled for 'now' with no attempt limit. Poison job 3231 (sync_inventory, payload delta '18 pcs', so int() raises ValueError) is reclaimed every second and never dead-lettered. It has been retried 20+ times, and the worker emits job.retrying at about 60/min. The worker handles one job per ~1s cycle and is monopolised by this job, so every other job waits. Queue depth went from 0 at 09:12 to 102, 324, 560, 796 and 1046 by 09:17, which fired QueueBacklog. The earlier deploy 6fedd01 (receipt subject text) is harmless. The bad warehouse payload is only the trigger. The regression is the unbounded, un-backed-off retry."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "6bff6f19-95ff-44eb-9f28-92518b183a1e",
+ "latency_ms": 16856.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10310,
+  "input_tokens": 2,
+  "output_tokens": 2276
+ }
+}

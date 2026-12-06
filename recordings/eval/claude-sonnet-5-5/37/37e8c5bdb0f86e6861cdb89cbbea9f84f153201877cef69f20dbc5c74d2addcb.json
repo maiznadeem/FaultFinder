@@ -1,0 +1,62 @@
+{
+ "content": [
+  {
+   "text": "Read the suspect deploy 36f7aa6 (retry in place) diff, and check queue_depth and worker logs around the retrying events.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "36f7aa6"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "6fedd01"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "queue_depth"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "service": "worker",
+    "since": "09:08"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "group_by": "level",
+    "service": "worker"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b712b69d-7770-460b-aaad-39fa19867416",
+ "latency_ms": 3814.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 5242,
+  "input_tokens": 2,
+  "output_tokens": 344
+ }
+}

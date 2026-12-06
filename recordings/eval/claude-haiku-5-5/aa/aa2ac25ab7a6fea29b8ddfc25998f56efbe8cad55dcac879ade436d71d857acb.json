@@ -1,0 +1,84 @@
+{
+ "content": [
+  {
+   "text": "The evidence points to a payment-provider degradation starting at 09:09, not to any change of ours. I am submitting the diagnosis now, since the deploy, config, worker, DB pool and queue checks have all been ruled out.",
+   "type": "text"
+  },
+  {
+   "id": "cc11_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.85,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:09",
+      "why": "Provider p95 latency jumps from about 480 ms to the 1500 ms cap at 09:09 and stays there through 09:13."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Timeouts go from 0 at 09:08 to 145 at 09:09, and error (503) calls go from 0 to 43 in the same minute."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:09",
+      "why": "POST /checkout 5xx goes from 0 to 78 at 09:09 and reaches 121-122 at 09:11-09:12, while 2xx drops from 266 to 166."
+     },
+     {
+      "kind": "log",
+      "ref": "13251",
+      "why": "First payments.charge_failed at 09:09:15.388 (PaymentTimeout, did not answer within 1500 ms). No charge failures appear before 09:09."
+     },
+     {
+      "kind": "log",
+      "ref": "13299",
+      "why": "First POST /checkout request.failed with status 502 at 09:09:16.951, caused by PaymentDeclined 503 from the provider, after the retry."
+     },
+     {
+      "kind": "log",
+      "ref": "13335",
+      "why": "Request failed with 502 after PaymentTimeout on the retry, showing the timeout path and the provider cause."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/routes.py:20",
+      "why": "PaymentTimeout and PaymentDeclined are mapped to HTTP 502, which explains why provider failures surface as 5xx."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:10",
+      "why": "max_retries=1 gives two attempts per charge; this amplifies provider load during the incident but is not the trigger."
+     },
+     {
+      "kind": "deploy",
+      "ref": "ee90338",
+      "why": "Deployed at 09:04:28 and changes only a comment and product_ttl_s documentation in shop/config.toml; it does not touch payments and is 5 minutes before onset with no errors in between."
+     },
+     {
+      "kind": "log",
+      "ref": "9734",
+      "why": "The only worker ERROR is a single sync_inventory ValueError at 09:06 (job 1594), unrelated to checkout and with no queue build-up."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No code or config change of ours caused this, so no edit is proposed. The remedy is on the payment provider side (restore latency and 503 behaviour, or fail over). Optionally, on our side, reduce retry amplification during provider brownouts (max_retries and backoff in config.toml, or a circuit breaker) after review, since the retries roughly double provider load while it is degraded.",
+    "summary": "POST /checkout 5xx began at 09:09 because the external payment provider degraded. payment_latency_p95 jumped from about 480 ms (09:00-09:08) to the 1500 ms timeout cap from 09:09 onward. In the same minute payment_calls timeouts went 0 to 145 and error (503) calls went 0 to 43. Each failed charge is a PaymentTimeout or a provider 503 (PaymentDeclined class). shop/routes.py maps both to HTTP 502, so the 5xx ratio rose to about 40-50%. Our retry (max_retries=1, shop/payments.py:10) roughly doubles failing attempts, which raises total provider calls from 266/min to about 353-417/min, but the trigger is the provider. Deploy ee90338 changed only a comment and a doc line in shop/config.toml, and payments.timeout_ms stays 1500. DB pool wait is 0, API p95 excluding payment failures is flat, queue depth is flat, and the only worker ERROR is one unrelated sync_inventory ValueError at 09:06."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "310c34ac-131a-4b75-97ca-655330484b2b",
+ "latency_ms": 20059.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 24955,
+  "input_tokens": 2,
+  "output_tokens": 3980
+ }
+}

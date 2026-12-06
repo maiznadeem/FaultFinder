@@ -1,0 +1,57 @@
+{
+ "content": [
+  {
+   "text": "Check whether the empty-history early return in cef26d8 is being taken at volume: GET /orders db_queries_per_request should drop after 09:10 if many requests now make only one query and return before release. Also confirm every GET /orders failure is a PoolTimeout, with no other exception type mixed in.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "db_queries_per_request",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "event": "request.failed",
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "query": "GET /orders",
+    "since": "09:10",
+    "until": "09:15"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "query": "GET /orders",
+    "service": "api",
+    "since": "09:09",
+    "until": "09:11"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "fdc5736b-9884-47b0-8dac-3133ba797962",
+ "latency_ms": 14957.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 17001,
+  "input_tokens": 2,
+  "output_tokens": 2891
+ }
+}

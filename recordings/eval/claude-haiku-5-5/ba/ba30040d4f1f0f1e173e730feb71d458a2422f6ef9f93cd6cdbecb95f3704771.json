@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the diagnosis with the required top-level fields. The evidence chain is deploy ec727f7 dropping the two indexes, GET /orders slowing to about 1068 ms, pool saturation, and PoolTimeout 503s on checkout, with payments and deploy 4625336 ruled out.",
+   "type": "text"
+  },
+  {
+   "id": "cc14_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.9,
+    "culprit_deploy": "ec727f7",
+    "culprit_location": "shop/migrations/0003_drop_unused_indexes.sql:2-3",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "ec727f7",
+      "why": "Drops idx_orders_customer and idx_order_items_order, which are the indexes used by GET /orders queries."
+     },
+     {
+      "kind": "log",
+      "ref": "15323",
+      "why": "Platform log shows deploy ec727f7 finished at 09:10:33.061, just before the 503s began."
+     },
+     {
+      "kind": "log",
+      "ref": "15349",
+      "why": "GET /orders at 09:10:34.143 takes 1068.2 ms with db_queries 2, where it took about 1.4 ms before the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "15338",
+      "why": "POST /checkout at 09:10:33.825 fails with PoolTimeout (pool size 5, in use 5, waiting 3) and returns 503."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Connections in use go from 2 at 09:09 to 5 (the pool maximum) at 09:10 and stay there."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "Requests waiting for a connection reach 11 at 09:10, showing pool queueing."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:10",
+      "why": "GET /orders p95 jumps from 1.5 ms at 09:09 to 1250 ms at 09:10."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Payment p95 stays at about 488 ms and payment_calls show zero timeouts or errors, which rules out the provider."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:13",
+      "why": "recent_orders filters on orders.customer_id, which idx_orders_customer covered."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:4",
+      "why": "pool_size is 5 with a 250 ms pool_timeout_ms, so a few slow queries exhaust the pool and fail every route quickly."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- Restore the indexes dropped by 0003: GET /orders filters on these columns.\nCREATE INDEX IF NOT EXISTS idx_orders_customer ON orders (customer_id);\nCREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_indexes.sql"
+     }
+    ],
+    "fix_rationale": "Migration 0003 is already applied in production, so editing it will not change the live database. A new migration that recreates both indexes with IF NOT EXISTS should bring GET /orders back to about 1.4 ms, which frees the 5 pooled connections and stops the PoolTimeout 503s on checkout. If the bulk import really needs faster writes, do the drop and rebuild around that import in a separate maintenance step, after confirming that no read path depends on the indexes.",
+    "summary": "Commit ec727f7 (dana, 'Drop unused indexes before the bulk import') adds migration shop/migrations/0003_drop_unused_indexes.sql, which drops idx_orders_customer and idx_order_items_order. The deploy finished at 09:10:33.061 (log 15323). Right after it, GET /orders went from about 1.4 ms to about 1068 ms per request while still issuing 2 queries each (logs 15349, 15350, 15353). recent_orders filters orders.customer_id and item_counts filters order_items.order_id, so both queries now run without their indexes. The slow requests hold the pool's 5 connections (db_pool_in_use_max went from 2 to 5 at 09:10, db_pool_waiting_max reached 11). POST /checkout, GET /products/{id} and the worker then wait 250 ms for a connection and fail with PoolTimeout (log 15338, 503). That produces the checkout 5xx ratio of roughly 40-70% per minute that fired the alert. Payment latency is flat at about 490 ms with no payment timeouts or errors, so the provider is not the cause. Deploy 4625336 only adds a field to a log line and started at 09:11, after the incident began. The stated reason for the drop (faster bulk import) has no supporting evidence: no import activity appears in the logs."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "ed1d08c8-cbfa-4bc1-811c-299ffa009003",
+ "latency_ms": 18843.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 31967,
+  "input_tokens": 2,
+  "output_tokens": 4486
+ }
+}

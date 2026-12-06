@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: deploy 583c5c7 made failed jobs retry in place with no attempt cap. Poison job 3328 is re-claimed forever and the worker sleeps 1s per attempt, so the queue backs up.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.97,
+    "culprit_deploy": "583c5c7",
+    "culprit_location": "shop/worker.py:42",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "583c5c7",
+      "why": "Diff removes the max_attempts check, dead-lettering and backoff, and adds rt.sleep_ms(1000) plus retry_job with available_ms=now."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:42",
+      "why": "The retry-in-place block re-queues the job as immediately due with no attempt cap and sleeps 1s, blocking the worker."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:77",
+      "why": "claim_job picks the lowest-id due queued job, so re-queued job 3328 is claimed again before any newer job."
+     },
+     {
+      "kind": "log",
+      "ref": "19746",
+      "why": "First job.retrying at 09:13:32 for job 3328, attempts=1, ValueError on '21 pcs'."
+     },
+     {
+      "kind": "log",
+      "ref": "28046",
+      "why": "At 09:18:59 job 3328 is at attempts=328, so it is looping with no cap. Logs show about 60 job.retrying per minute, all from this one job."
+     },
+     {
+      "kind": "log",
+      "ref": "11549",
+      "why": "Before the deploy, job 1908 with the same bad payload was dead-lettered after 3 attempts (09:07:57) with no backlog."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:13",
+      "why": "Depth jumps from 0 at 09:12 to 85 at 09:13, then grows to 1329 by 09:18, matching the start of the retry loop."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:15",
+      "why": "max_attempts=3 and retry_base_s=2 are still configured but the new code ignores them."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True\n",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True\n",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "This reverts the worker's failure handling to the pre-583c5c7 logic. Attempts are capped by max_attempts, retries are delayed with exponential backoff so a failing job does not hold the head of the queue, and the job is dead-lettered after 3 attempts. Poison job 3328 then goes to 'dead' and the worker drains the backlog. It is the smallest change that removes the cause. Afterwards, job 3328 should be dead-lettered or fixed by hand, and the warehouse feed should be asked to stop sending '21 pcs' deltas.",
+    "summary": "Deploy 583c5c7 (marco, 'worker: retry failed jobs in place') replaced the worker's bounded retry (max_attempts, exponential backoff, dead-lettering) with an unbounded in-place retry. On failure the worker now logs job.retrying, sleeps 1000ms, and re-queues the job as immediately due (available_ms=now) with attempts+1. It never checks max_attempts. claim_job takes the lowest-id due queued job (ORDER BY id), so the same failing job is claimed again at once. Poison job 3328 (sync_inventory, delta '21 pcs', so int() raises ValueError) has looped since 09:13:32 and reached 328 attempts by 09:18:59. It has the lowest id, so it monopolises the worker, which sleeps 1s per attempt (about 60 retries/min). Every later job waits behind it, so queue_depth grew from 0 at 09:12 to 1329 at 09:18 and QueueBacklog fired. Before the deploy, job 1908 had the same bad payload and was dead-lettered after 3 attempts (09:07:57) with no backlog. The API is unaffected: http.request and checkout.completed counts are flat. The other deploys (db.py comment, cache TTL config) are unrelated."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "613b8546-c478-4566-95bc-616bae01f596",
+ "latency_ms": 29234.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 12471,
+  "cache_write_tokens": 13494,
+  "input_tokens": 4,
+  "output_tokens": 4609
+ }
+}

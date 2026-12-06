@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: d80fdcc holds a DB connection across the payment call, which exhausts the pool when payments slow down.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.9,
+    "culprit_deploy": "d80fdcc",
+    "culprit_location": "shop/api.py:47-54",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "d80fdcc",
+      "why": "Diff moves payments.charge and the status updates inside the single pool.connection() block, despite the 'no functional change' message."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:50",
+      "why": "payments.charge() is called while the connection from line 41 is still checked out."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:09",
+      "why": "Pool in-use max rose from 2-3 to 5 (full) at 09:09, right after the deploy and before any payment slowness."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:12",
+      "why": "Provider latency jumped from about 500ms to 1500ms (timeout), so connections were held much longer."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:12",
+      "why": "POST /checkout p95 went from about 500ms to 2446ms as the pool saturated."
+     },
+     {
+      "kind": "log",
+      "ref": "24845",
+      "why": "GET /orders failed with 503 PoolTimeout after 250ms (pool size 5, in use 5, waiting 1) at shop/api.py:28."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:5",
+      "why": "pool_timeout_ms = 250 means waiters fail fast when the pool is held by slow checkouts."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        order_id = db.create_order(conn, customer_id, items, unit_prices, total, rt.now_ms())\n\n    try:\n        charge_id = payments.charge(rt, order_id, total)\n    except (PaymentTimeout, PaymentDeclined):\n        with rt.pool.connection() as conn:\n            db.set_status(conn, order_id, \"payment_failed\")\n        raise\n\n    with rt.pool.connection() as conn:\n        db.set_status(conn, order_id, \"paid\", charge_id)\n",
+      "old": "        order_id = db.create_order(conn, customer_id, items, unit_prices, total, rt.now_ms())\n        # Reuse the connection for the status updates instead of checking out two more.\n        try:\n            charge_id = payments.charge(rt, order_id, total)\n        except (PaymentTimeout, PaymentDeclined):\n            db.set_status(conn, order_id, \"payment_failed\")\n            raise\n        db.set_status(conn, order_id, \"paid\", charge_id)\n",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restores the pre-d80fdcc structure. The connection is released before the slow external payment call and re-acquired afterwards only for the short status and enqueue writes. Pool usage then no longer scales with payment latency. The provider slowness will still cause checkout timeouts (502), but it will not starve GET /orders or the worker. The provider latency itself is outside our code and should be raised with the provider.",
+    "summary": "Deploy d80fdcc, described as a no-functional-change tidy, restructured checkout() in shop/api.py so payments.charge() runs inside the `with rt.pool.connection()` block. Each checkout now holds one of the 5 pooled connections for the whole payment call, including provider retries and sleeps. Before the deploy the connection was released before charging. Pool usage hit 5/5 at 09:09, right after the deploy at 09:09:39, and p95 checkout latency was still about 500ms. When the payment provider slowed at 09:11-09:12 (p95 1500ms, timeouts), connections were held for 1.5s or more each. Other requests (GET /orders, POST /checkout, worker) then waited more than the 250ms pool_timeout_ms and failed with PoolTimeout, giving 503s on GET /orders and the alert. The provider slowdown was the trigger. The code change turned it from a slow-checkout problem into a pool-wide outage."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "203946c4-43d7-413d-8fcc-36cf3095c8d3",
+ "latency_ms": 17211.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14841,
+  "input_tokens": 2,
+  "output_tokens": 2407
+ }
+}

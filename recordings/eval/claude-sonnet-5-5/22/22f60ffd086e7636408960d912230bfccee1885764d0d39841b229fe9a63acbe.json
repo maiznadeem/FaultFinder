@@ -1,0 +1,82 @@
+{
+ "content": [
+  {
+   "text": "Compare pool waiting, payment call outcomes, checkout traffic and the GET /orders 5xx rate over 09:05-09:18. This should show whether pool saturation began at the deploy, before the payment slowdown, and whether the slowdown is the trigger.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:05",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:05",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "name": "http_requests",
+    "since": "09:05",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:05",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "payment",
+    "since": "09:05",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_5",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "pool|timeout|sleep|latency"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "0f1829db-6139-4fd5-af12-572010289eea",
+ "latency_ms": 9248.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9968,
+  "input_tokens": 2,
+  "output_tokens": 1083
+ }
+}

@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: deploy ec727f7 dropped the indexes that back the GET /orders queries. Those queries became full table scans that hold pool connections for about 1.3 s, which uses up the 5-connection pool and makes checkout fail with PoolTimeout 503s. The fix is a new migration that recreates both indexes.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.93,
+    "culprit_deploy": "ec727f7",
+    "culprit_location": "shop/migrations/0003_drop_unused_indexes.sql",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "ec727f7",
+      "why": "Drops idx_orders_customer and idx_order_items_order at 09:10:33, the same second the first PoolTimeout errors appear."
+     },
+     {
+      "kind": "log",
+      "ref": "15338",
+      "why": "The first checkout 503, at 09:10:33.825, is a PoolTimeout (pool size 5, in use 5, waiting 3). It comes before deploy 4625336 at 09:11:01."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:10",
+      "why": "GET /orders p95 jumped from 1.5 ms (09:09) to 1250 ms (09:10), which points to full table scans on the order queries."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Pool use went from 2-3 to the full 5 connections at 09:10 and stayed there."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "Requests waiting for a connection went from 0 to 11 at 09:10."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:12",
+      "why": "Payment provider p95 stayed around 450-540 ms, so the payment provider is ruled out."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:13",
+      "why": "recent_orders runs SELECT ... FROM orders WHERE customer_id = ?, which needs idx_orders_customer."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts runs SELECT ... FROM order_items WHERE order_id IN (...), which needs idx_order_items_order."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:26",
+      "why": "list_orders holds a pool connection for both slow queries, so other routes like checkout (api.py:38) can't get one."
+     },
+     {
+      "kind": "deploy",
+      "ref": "4625336",
+      "why": "Only adds amount_cents to a warning log line, and it deployed after errors began, so it is a bystander."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- Restore indexes dropped in 0003: GET /orders (db.recent_orders, db.item_counts) depends on them.\nCREATE INDEX IF NOT EXISTS idx_orders_customer ON orders (customer_id);\nCREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_indexes.sql"
+     }
+    ],
+    "fix_rationale": "Migration 0003 has already run, so editing it would change nothing. A new forward migration recreates both indexes. GET /orders goes back to index lookups (about 1 ms), connections are released quickly, the pool stops filling up, and checkout gets connections again. If bulk imports need faster inserts, drop and recreate the indexes inside the import job rather than in production.",
+    "summary": "Deploy ec727f7 (09:10:33) ran migration 0003_drop_unused_indexes.sql. It dropped idx_orders_customer and idx_order_items_order. The commit message calls them unused, but the GET /orders handler depends on both: db.recent_orders filters orders by customer_id, and db.item_counts filters order_items by order_id. Without the indexes, both queries scan the whole table. GET /orders p95 went from about 1.4 ms to about 1250 ms. Each of those requests holds a pool connection for over a second, so the 5-connection pool stays fully used, with up to 11 requests waiting. Other requests, including POST /checkout, time out after 250 ms waiting for a connection and return 503 (PoolTimeout). That pushed the checkout 5xx ratio to about 50-70%. The 09:11:01 deploy 4625336 only adds amount_cents to a warning log line, and it shipped after the errors began. Payment provider latency stayed flat."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c6bb77d6-c389-4291-98cf-27d3d8afb5f7",
+ "latency_ms": 19095.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11404,
+  "input_tokens": 2,
+  "output_tokens": 2127
+ }
+}

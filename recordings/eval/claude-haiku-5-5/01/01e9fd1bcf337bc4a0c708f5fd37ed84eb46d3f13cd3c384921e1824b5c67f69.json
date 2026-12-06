@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the same diagnosis with evidence trimmed to the 10-item limit. The leak is inferred from the call structure in worker.py because the pool implementation is not in the deployed tree, so confidence is lowered to 0.8.",
+   "type": "text"
+  },
+  {
+   "id": "cc8_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.8,
+    "culprit_deploy": "c6a98e5",
+    "culprit_location": "shop/worker.py:21",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "c6a98e5",
+      "why": "Replaced the with rt.pool.connection() block in sync_inventory with a manual acquire()/release() pair that has no exception-safe release, deployed at 09:09:10."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:21",
+      "why": "conn = rt.pool.acquire() runs before delta = int(payload['delta']) on line 22, so a ValueError there skips release()."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:24",
+      "why": "rt.pool.release(conn) runs only on the success path, so any exception in sync_inventory leaks the connection."
+     },
+     {
+      "kind": "log",
+      "ref": "16727",
+      "why": "sync_inventory job 2854 fails with ValueError: invalid literal for int() with base 10: '27 pcs' at 09:11:27, the first failure after the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "16898",
+      "why": "Job 2854 is dead-lettered at 09:11:33 after 3 attempts, with the traceback at worker.py line 22 in sync_inventory."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:11",
+      "why": "Pool use jumps from 3 at 09:10 to 5 of 5 at 09:11, matching the leak from job 2854."
+     },
+     {
+      "kind": "log",
+      "ref": "22436",
+      "why": "worker.crashed with PoolTimeout (pool size 5, in use 5, waiting 4) at 09:15:30, so the worker cannot claim jobs."
+     },
+     {
+      "kind": "log",
+      "ref": "22441",
+      "why": "GET /orders returns 503 with PoolTimeout at 09:15:30, the first customer-facing 5xx on the route."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:16",
+      "why": "GET /orders 5xx is 349 of 349 requests in 09:16 with 0 successful responses, matching the 100% error ratio in the alert."
+     },
+     {
+      "kind": "deploy",
+      "ref": "953ed90",
+      "why": "Changed only pool_timeout_ms from 250 to 300 in shop/config.toml at 09:13:18. It changes wait time, not connection release, so it is ruled out as the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    delta = int(payload[\"delta\"])\n    with rt.pool.connection() as conn:\n        conn.execute(\"UPDATE products SET stock = stock + ? WHERE id = ?\", (delta, payload[\"product_id\"]))",
+      "old": "    conn = rt.pool.acquire()\n    delta = int(payload[\"delta\"])\n    conn.execute(\"UPDATE products SET stock = stock + ? WHERE id = ?\", (delta, payload[\"product_id\"]))\n    rt.pool.release(conn)",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Restoring the with rt.pool.connection() block from before c6a98e5 makes the connection release on every exit path, and moving int() ahead of the acquire means a bad delta can no longer hold a connection. The poison job is then dead-lettered as before and no longer blocks GET /orders or POST /checkout. Separately, the warehouse feed is sending non-integer deltas such as '27 pcs', which should be fixed or quarantined upstream, and connections already leaked since 09:11 may need a worker/API restart to be reclaimed.",
+    "summary": "Root cause: deploy c6a98e5 (dana, 09:09:10) rewrote sync_inventory in shop/worker.py to call rt.pool.acquire() before the failure-prone int(payload['delta']) and to call rt.pool.release(conn) only after a successful execute. When a warehouse payload has a non-integer delta (e.g. '27 pcs'), int() raises before release runs, so the connection is never returned. Each failed attempt leaks one of the 5 pooled connections. Job 2854 (3 attempts, 09:11:27-09:11:33) leaked connections and pool use reached 5/5 at 09:11; job 3728 and job 3834 then exhausted the pool. From 09:15 onward, every route that needs a connection (GET /orders, POST /checkout) fails with PoolTimeout and returns 503, and the worker's own claim step also fails with PoolTimeout, so queue depth climbs from 2 to 15. The 09:13 config change 953ed90 (pool_timeout_ms 250->300) only lengthened connection waits and is not the cause. The poison payload predates the deploy: job 650 failed with the same ValueError at 09:02 under the old code, where int() ran before the context-managed connection was acquired, so nothing leaked. The deploy turned a harmless poison job into a pool leak. Limitation: acquire/release are not defined in the deployed tree, so the leak mechanism is inferred from worker.py call order, not confirmed in pool code. Connections already leaked since 09:11 may need a worker/API restart to be reclaimed after the revert."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d31ee3c1-b635-4dd6-8051-c6b7e9e9c798",
+ "latency_ms": 17340.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 20671,
+  "input_tokens": 2,
+  "output_tokens": 4225
+ }
+}

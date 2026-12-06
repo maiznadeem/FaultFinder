@@ -1,0 +1,69 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: the payment provider started timing out and returning 503s at 09:09. Deploy e8a3f05 only changed the product-page cache time (product_ttl_s), which isn't on the checkout or payment path.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.88,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:09",
+      "why": "Provider p95 latency was steady at about 440-540 ms from 09:00 to 09:08, then hit the 1500 ms timeout at 09:09 and stayed there."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Provider timeouts and errors were 0 through 09:08, then 125 timeouts and 42 errors at 09:09, and they stayed high afterward."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:10",
+      "why": "Checkout 5xx went from 0 to 66-129 per minute starting at 09:09, roughly matching the payment timeouts plus errors."
+     },
+     {
+      "kind": "log",
+      "ref": "13725",
+      "why": "The provider itself returned 503 Service Unavailable from payments.charge, which points to a problem on the provider's side."
+     },
+     {
+      "kind": "log",
+      "ref": "13703",
+      "why": "This is the earliest checkout error (09:09:24), a PaymentTimeout after 1500 ms inside shop/payments.py:13."
+     },
+     {
+      "kind": "deploy",
+      "ref": "e8a3f05",
+      "why": "The diff only changes [cache] product_ttl_s from 120 to 180, so it doesn't touch payment timeout or retry settings or the checkout code."
+     },
+     {
+      "kind": "log",
+      "ref": "8855",
+      "why": "e8a3f05 finished at 09:06:06, and checkout kept working normally until 09:09:24, so the timing doesn't match."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "The provider is timing out and returning 503s on its own, and none of our changes touched the payment path, so no change to our code would fix this. Escalate to the payment provider and check their status page. Optionally put up a degraded-checkout banner. Don't roll back e8a3f05, since it isn't related.",
+    "summary": "The external payment provider started failing at 09:09. Its p95 latency went from about 480 ms to our 1500 ms timeout, and many charge calls either timed out (PaymentTimeout) or came back with HTTP 503 Service Unavailable (PaymentDeclined). POST /checkout calls payments.charge for every order, so each of these failures became a 502 and the checkout 5xx ratio rose to about 47%. The only deploy in the window, e8a3f05 at 09:06:06, changed just [cache] product_ttl_s from 120 to 180. That setting affects product pages, not checkout or payments, and errors only started about 3 minutes after the deploy. None of our changes explains the incident."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "1c87003b-e00f-4373-b83a-6143b5ee1646",
+ "latency_ms": 15032.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9094,
+  "input_tokens": 2,
+  "output_tokens": 1598
+ }
+}

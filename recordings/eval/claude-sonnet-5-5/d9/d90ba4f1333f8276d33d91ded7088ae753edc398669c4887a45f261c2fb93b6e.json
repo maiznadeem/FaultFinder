@@ -1,0 +1,66 @@
+{
+ "content": [
+  {
+   "text": "Errors start at 09:10:19, the same second deploy 1390753 landed, with KeyError: 3 in the bundle discount code. I'll read that diff and the code, and check whether other errors or the pool config change (c12fb02) contribute.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "1390753"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "c12fb02"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "end_line": 80,
+    "path": "shop/api.py",
+    "start_line": 1
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_requests",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "e62a47ce-d193-40b9-a9bf-8421c67036b9",
+ "latency_ms": 4534.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 6996,
+  "input_tokens": 2,
+  "output_tokens": 417
+ }
+}

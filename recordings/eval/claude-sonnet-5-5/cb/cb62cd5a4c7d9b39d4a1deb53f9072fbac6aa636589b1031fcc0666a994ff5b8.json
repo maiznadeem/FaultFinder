@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the diagnosis using single-line code refs and real log line ids, since the previous submission was rejected for a nonexistent code range and a non-id log reference.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.96,
+    "culprit_deploy": "8f3765d",
+    "culprit_location": "shop/worker.py:44",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "8f3765d",
+      "why": "The diff removes the attempts>=max_attempts dead-letter branch and the exponential backoff, replacing them with a 1s sleep and an immediate re-queue."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:44",
+      "why": "The failure path sleeps 1000ms and then re-queues the job with available_ms=now and no attempt cap."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:76",
+      "why": "claim_job picks the lowest-id queued job with available_ms <= now, so the failing job is re-claimed straight away and blocks later jobs."
+     },
+     {
+      "kind": "log",
+      "ref": "15849",
+      "why": "First job.retrying, at 09:10:58: job 2686 sync_inventory fails with ValueError on '39 boxes', a permanent bad-payload error."
+     },
+     {
+      "kind": "log",
+      "ref": "23225",
+      "why": "At 09:15:59 the same job 2686 is on attempt 302, versus max_attempts=3 in the config, so it loops forever."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:11",
+      "why": "Queue depth jumps from 0 to 200 right after the retry loop starts."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:15",
+      "why": "Queue depth reaches 1125 and is still growing, so the worker is stalled."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Reverting to the previous handling restores the attempt cap and backoff. Job 2686 is dead-lettered after 3 attempts and the worker drains the backlog. Backoff stops a failing job from monopolising the single worker. Job 2686's payload ('39 boxes') should also be fixed or dropped, and the warehouse feed should validate delta before enqueueing, as a separate follow-up.",
+    "summary": "Deploy 8f3765d (marco, 09:08:46) changed the worker's failure handling to retry in place. It removed the max_attempts check, the dead-lettering and the exponential backoff. It now logs job.retrying, sleeps 1s, and re-queues the job with available_ms=now. Job 2686 (sync_inventory) has a permanently bad payload, delta '39 boxes', so int() raises ValueError every time. claim_job takes the oldest due job by id, so job 2686 is re-claimed immediately and retried about once per second. By 09:15:59 it was on attempt 302, far over max_attempts=3. Each attempt sleeps 1s, so the single worker spends all its time on this one job and other jobs are never reached. queue_depth grows from 0 to 1125 (checkouts keep enqueueing about 220-240 jobs/min), which trips the QueueBacklog alert. The API is unaffected. The pool timeout (c12fb02) and cache TTL comment (4d1a2f7) deploys are harmless."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a64769e6-0fb6-4687-97b9-88a8f1f1f1c2",
+ "latency_ms": 13107.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12247,
+  "input_tokens": 2,
+  "output_tokens": 2203
+ }
+}

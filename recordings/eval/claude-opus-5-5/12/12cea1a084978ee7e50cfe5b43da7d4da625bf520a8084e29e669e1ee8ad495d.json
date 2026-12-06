@@ -1,0 +1,43 @@
+{
+ "content": [
+  {
+   "text": "Read the deployed shop/worker.py to get the exact text for a revert, check how jobs are claimed (does the job retried with run_at=now stay at the front of the queue?), and confirm the retry settings in the config.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "path": "shop/worker.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "pattern": "def (claim|retry_job|finish_job|next_job)|ORDER BY|run_at"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "max_attempts|retry_base_s"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8ada1010-588a-4249-bb58-c3416950e062",
+ "latency_ms": 6207.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11964,
+  "input_tokens": 2,
+  "output_tokens": 579
+ }
+}

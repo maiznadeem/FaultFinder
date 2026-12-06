@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the diagnosis with 10 evidence items (the maximum). The root cause is deploy 128a74f dropping idx_order_items_order, which starts the pool saturation and PoolTimeout 503s at 09:10. The 09:06-09:07 checkout/payment spike is recorded as unexplained rather than attributed to the provider.",
+   "type": "text"
+  },
+  {
+   "id": "cc15_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.8,
+    "culprit_deploy": "128a74f",
+    "culprit_location": "shop/migrations/0003_drop_order_items_index.sql:3",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "128a74f",
+      "why": "Drops idx_order_items_order on order_items(order_id) and was deployed at 09:10:03, matching the onset."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts runs SELECT ... FROM order_items WHERE order_id IN (...) GROUP BY order_id, the query the dropped index served."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:28",
+      "why": "list_orders calls item_counts while holding a pooled connection."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "The pool is at 5/5 from 09:10 onward, against about 3 before."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "10 requests wait for a connection at once, against 0 before 09:10."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p50@09:10",
+      "why": "GET /orders p50 jumps from 1.3 ms to 743 ms, a queueing signature that hits every request."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:10",
+      "why": "GET /orders p95 rises from 1.5 ms to 976 ms, which triggered the alert."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:10",
+      "why": "GET /orders queries per request stay flat or fall (about 1.8-1.9), so the slowdown is per-query cost, not extra queries."
+     },
+     {
+      "kind": "log",
+      "ref": "14825",
+      "why": "GET /orders request.failed at 09:10:10.663 with PoolTimeout after 300 ms (in use 5, waiting 4)."
+     },
+     {
+      "kind": "log",
+      "ref": "14835",
+      "why": "worker.crashed at 09:10:10.786 with the same PoolTimeout, so the background worker is also starved."
+     }
+    ],
+    "fix": [
+     {
+      "new": "CREATE INDEX idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_items_index.sql"
+     }
+    ],
+    "fix_rationale": "Restore the index with a new forward migration rather than editing the applied 0003 migration. The index serves the order_id lookup that GET /orders depends on, so item_counts should return to its fast plan. That frees pool connections and clears the PoolTimeouts. The 'not used by reports' rationale overlooked the request-path query. The cause is inferred from query shape and timing without an EXPLAIN plan, so a person should confirm the plan before applying. The 09:06 checkout/payment spike is not addressed by this fix and needs separate investigation.",
+    "summary": "Deploy 128a74f (dana, 09:10:03) dropped idx_order_items_order on order_items(order_id). GET /orders runs db.item_counts, which filters order_items by order_id IN (...) (shop/db.py:23), called from shop/api.py:28 while the handler holds one of the 5 pool connections. Without the index, this lookup is inferred to be slower (no EXPLAIN plan was available). Each GET /orders request therefore holds its connection longer, the pool saturates (in use 5/5 and 8-11 requests waiting from 09:10), and requests that wait more than 300 ms fail with PoolTimeout 503s (log 14825). GET /orders p50 rises from 1.3 ms to about 743 ms and p95 from 1.5 ms to about 976 ms at 09:10, which fired the alert. The worker is starved by the same pool timeout (log 14835). Queries per request for GET /orders did not rise, so the cause is per-query cost, not extra queries. Not explained: the 09:06-09:07 rise in POST /checkout and payment p95 (about 868-905 ms) predates the drop and shows no payment timeouts or errors. No change of ours explains it. It may be external, but that is unconfirmed, and it does not explain the 09:10 onset. The 09:04 config change c12fb02 (pool_timeout 250->300) only relaxed the wait. The comment in 85b8ad6 was not treated as evidence."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "13b07c98-0e5e-42da-aeec-10e9646102c8",
+ "latency_ms": 16698.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 22116,
+  "input_tokens": 2,
+  "output_tokens": 3977
+ }
+}

@@ -1,0 +1,63 @@
+{
+ "content": [
+  {
+   "text": "Pin down the exact onset relative to deploy 63193ab (09:09:47) and check whether retries and the log change behave normally. Then confirm the provider is the cause.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "level": "WARN",
+    "limit": 15,
+    "order": "oldest",
+    "since": "09:09:00",
+    "until": "09:10:30"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {
+    "event": "payments.charge_failed",
+    "group_by": "event"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_requests",
+    "since": "09:08"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_3",
+   "input": {
+    "event": "checkout.completed",
+    "limit": 10,
+    "order": "oldest",
+    "since": "09:09:40",
+    "until": "09:10:20"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3ab3867a-1942-49a1-ac7b-c121c279b7fa",
+ "latency_ms": 11717.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 14480,
+  "cache_write_tokens": 14155,
+  "input_tokens": 4,
+  "output_tokens": 1252
+ }
+}

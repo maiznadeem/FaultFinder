@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "The evidence now points to a connection leak from cef26d8: the empty-history early return in list_orders skips the release. The pool source is not in the repo, so I'll state that as the one unverified link and submit the diagnosis.",
+   "type": "text"
+  },
+  {
+   "id": "cc9_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "cef26d8",
+    "culprit_location": "shop/api.py:26-31",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "cef26d8",
+      "why": "Replaced the with-block with acquire() plus an early return placed before release(conn); the removed lines had released on every path."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:28",
+      "why": "The empty-history early return exits after acquire at line 26 without releasing the connection; release is at line 31."
+     },
+     {
+      "kind": "log",
+      "ref": "15751",
+      "why": "First failure in the window: GET /orders 503 PoolTimeout at 09:10:51 with the pool at 5 in use and 3 waiting."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "The pool hit its full size of 5 in the minute cef26d8 landed (pool_size=5 in shop/config.toml:4)."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "Requests started queuing for connections in the first minute after the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:10",
+      "why": "Mean GET /orders queries dropped from about 1.97 to 1.7, consistent with empty-history requests taking the one-query short path."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:10",
+      "why": "GET /orders 2xx fell from 312 to 0 by 09:11, while GET /orders 5xx rose to 324 at 09:11 and stayed near 350-377 per minute."
+     },
+     {
+      "kind": "log",
+      "ref": "15755",
+      "why": "worker.crashed with PoolTimeout shows the worker is also starved of connections, which explains the queue_depth rise from 1 to 12."
+     },
+     {
+      "kind": "log",
+      "ref": "2772",
+      "why": "The ValueError dead-letter at 09:01:53 on sync_inventory predates both deploys while the pool was healthy, so it is unrelated to the outage."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    with rt.pool.connection() as conn:\n        orders = db.recent_orders(conn, customer_id, limit=10)\n        counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n",
+      "old": "    conn = rt.pool.acquire()\n    orders = db.recent_orders(conn, customer_id, limit=10)\n    if not orders:\n        return {\"customer_id\": customer_id, \"orders\": []}\n    counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n    rt.pool.release(conn)\n",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restoring the with-block (the form removed by cef26d8) releases the connection on every path, including exceptions that the current code also leaks. The early return adds nothing because db.item_counts already returns {} for an empty id list (shop/db.py:19-20). Operationally, rolling back cef26d8 stops new leaks now. Connections already leaked may stay checked out until the service restarts; I could not verify this because the pool implementation is not in the deployed repo.",
+    "summary": "Deploy cef26d8 (lena, 09:10:17) rewrote list_orders to call rt.pool.acquire() and added an early return for empty order history (shop/api.py:28-29). That return comes before rt.pool.release(conn) at line 31, so each GET /orders for a customer with no orders returns without giving its connection back. The pool has 5 connections (shop/config.toml:4). By 09:10 it was fully checked out (db_pool_in_use_max=5, db_pool_waiting_max=1). After that, every acquire waited 250 ms and raised PoolTimeout, which routes.py maps to 503. This took down GET /orders (5xx 52 at 09:10, 324+ per minute after; 2xx 312 at 09:10 then 0), POST /checkout (2xx 198 then 0), GET /products/{id}, and the worker (worker.crashed, queue_depth 1 rising to 12). The 09:01 and 09:03 ValueError dead-letters on sync_inventory ('36 pcs') predate both deploys, happened while the pool was healthy (in use 2-3), and are a separate bad-payload issue."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "08348678-15a9-4cf7-a6e1-ec13d3c0a6a0",
+ "latency_ms": 32368.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 20282,
+  "input_tokens": 2,
+  "output_tokens": 7367
+ }
+}

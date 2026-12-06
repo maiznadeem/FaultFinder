@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "The evidence is consistent and complete enough to submit. Deploy a8f88f5 replaced capped, backed-off retries with an immediate, uncapped re-queue, and poison job 3012 starves the single worker. I'm submitting the diagnosis with the revert of the retry block as the fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc12_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "a8f88f5",
+    "culprit_location": "shop/worker.py:42",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "a8f88f5",
+      "why": "Diff removes the max_attempts check, the retry_base_s backoff, and the dead_lettered branch, and replaces them with a 1s sleep and an immediate retry_job at now."
+     },
+     {
+      "kind": "log",
+      "ref": "15677",
+      "why": "platform deploy.finished for a8f88f5 at 09:11:02, just before the retry loop began."
+     },
+     {
+      "kind": "log",
+      "ref": "18143",
+      "why": "First job.retrying for job 3012 at 09:12:43 with ValueError invalid literal for int() on '15 boxes'."
+     },
+     {
+      "kind": "log",
+      "ref": "25914",
+      "why": "Job 3012 is still retrying at 09:17:59 with attempts=316, so there is no attempt cap."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:17",
+      "why": "Queue depth reads 1249, up from 1 at 09:11, with 28 at 09:12 and 241 at 09:13, which matches the backlog starting when the loop began."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:46",
+      "why": "retry_job re-queues the job with available_ms set to now and no attempt limit."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:76",
+      "why": "claim_job selects the oldest due queued job by id, so the re-queued job 3012 is always claimed first and starves the others."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:44",
+      "why": "rt.sleep_ms(1000) sets the pace at about one job.retrying event per second, roughly 60 per minute from 09:13 to 09:17."
+     },
+     {
+      "kind": "deploy",
+      "ref": "e8a3f05",
+      "why": "The cache deploy only changes product_ttl_s, and the queue stayed flat until 09:11, so it is ruled out."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Reverting the retry block restores the capped retries (max_attempts=3) with exponential backoff, so a failing job is pushed into the future rather than re-claimed immediately. Job 3012 has already exceeded max_attempts, so its next failure dead-letters it and the queue drains. This is the smallest change that removes the starvation. It does not fix the bad '15 boxes' input or find who wrote it. That needs follow-up on the warehouse feed or whatever writes sync_inventory rows, and the sync_inventory handler should validate its payload. Review the revert before it is applied.",
+    "summary": "Deploy a8f88f5 (marco, 09:11:02) changed worker.run_once failure handling. Previously a failed job got a backoff retry capped at max_attempts=3, then was dead-lettered. Now the worker logs job.retrying, sleeps 1s, and re-queues the same job with available_ms=now, with no cap and no dead-letter path. Job 3012 (sync_inventory, payload delta '15 boxes', ValueError from int()) fails every time. claim_job takes the oldest due job by id, so job 3012 is re-claimed first on every pass and the single worker spends all its time on it at about 1 attempt/s (316 attempts by 09:17:59). Other queued jobs stop being processed, so queue_depth climbs from 1 at 09:11 to 28 at 09:12, 241 at 09:13, and 1249 at 09:17, crossing 100 around 09:13-09:14 and firing QueueBacklog at 09:15. The cache deploy e8a3f05 is not the cause: the queue was flat until 09:11, payment calls and latency were steady, and checkout latency and 5xx were flat. The origin of the '15 boxes' payload is not visible in the code or logs; api.py only enqueues send_receipt, so the bad sync_inventory row came from outside this path and needs follow-up."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "514c0483-83ce-4b25-840c-4af9d876cb39",
+ "latency_ms": 30826.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 21265,
+  "input_tokens": 2,
+  "output_tokens": 7022
+ }
+}

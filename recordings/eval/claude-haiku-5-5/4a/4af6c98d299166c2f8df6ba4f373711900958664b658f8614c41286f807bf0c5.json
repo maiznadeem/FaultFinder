@@ -1,0 +1,93 @@
+{
+ "content": [
+  {
+   "text": "Pool exhaustion starts at 09:09 and also hits GET /products/{id} and GET /orders, which don't touch the dropped indexes in the way I'd expect. I'll check whether the slowdown is global (query count and latency on other routes), then look at platform logs and deploy.finished events around 09:09 for a lock or slow migration that holds connections.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "limit": 30,
+    "order": "oldest",
+    "service": "platform",
+    "since": "09:08",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "db_queries_per_request",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "labels": {
+     "route": "GET /products/{id}"
+    },
+    "name": "db_queries_per_request",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_3",
+   "input": {
+    "labels": {
+     "route": "GET /products/{id}"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_4",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "query": "lock",
+    "since": "09:08",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_5",
+   "input": {
+    "event": "deploy.finished",
+    "limit": 10,
+    "order": "oldest",
+    "since": "09:08",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "7ff18ca9-4213-4e1b-8818-573358df27b3",
+ "latency_ms": 11480.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 19657,
+  "input_tokens": 2,
+  "output_tokens": 2209
+ }
+}

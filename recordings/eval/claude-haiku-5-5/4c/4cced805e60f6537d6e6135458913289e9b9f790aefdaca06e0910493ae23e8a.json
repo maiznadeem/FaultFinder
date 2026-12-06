@@ -1,0 +1,84 @@
+{
+ "content": [
+  {
+   "text": "Both deploys in the window are harmless (docstring and a log field), config is unchanged, and the DB pool is not saturated. The provider's measured p95 rose from 09:09 and hit the 1500 ms client timeout at 09:10, with timeouts and 503s following. Nothing of ours changed the payment path, so I'm submitting an external_dependency diagnosis with no code fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc9_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.8,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 latency reached the 1500 ms timeout cap at 09:10, up from 576 ms at 09:09 and about 480 ms baseline."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Timeouts first appear at 09:10 (23 timeouts, 222 ok), then reach 378 timeouts and 22 errors at 09:11."
+     },
+     {
+      "kind": "log",
+      "ref": "15703",
+      "why": "First payments.charge_failed at 09:10:58.744Z with PaymentTimeout: no answer within 1500 ms."
+     },
+     {
+      "kind": "log",
+      "ref": "15772",
+      "why": "PaymentDeclined: provider returned 503 Service Unavailable at 09:11:01, showing the provider itself is failing."
+     },
+     {
+      "kind": "log",
+      "ref": "15752",
+      "why": "request.failed on POST /checkout with status 502 after the retry also timed out."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout has 186 5xx and 51 2xx, about 78% failure, matching the alert."
+     },
+     {
+      "kind": "deploy",
+      "ref": "dfaff55",
+      "why": "Only adds amount_cents to a warning log line in shop/payments.py; the timeout and call path are unchanged and it deployed after the latency had already risen."
+     },
+     {
+      "kind": "deploy",
+      "ref": "5af8fd0",
+      "why": "Docstring-only change in shop/db.py; it cannot affect payment latency."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "timeout_ms = 1500 and max_retries = 1 are unchanged and config is not in any deploy, so the timeout did not move."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:11",
+      "why": "No requests waited for a DB connection during the incident (0 throughout), so the DB is ruled out."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No code change of ours caused this, so no code fix is proposed. The remedy is on the payment provider side (their incident, failover to a secondary provider if one exists). Any mitigation on our side, such as a circuit breaker or fail-fast, would be a design change for review, not a fix for a defect in this diff.",
+    "summary": "The payment provider slowed down starting around 09:09. Its p95 latency went from about 480 ms to 576 ms at 09:09 and hit the 1500 ms client timeout cap at 09:10. From 09:10:58 every charge that exceeded the 1500 ms timeout was logged as a PaymentTimeout, and the provider also returned 503s. With max_retries=1, the retry also fails, so api returns 502 for POST /checkout. About 78% of checkout requests fail at 09:11 (186 5xx vs 51 2xx). Neither deploy in the window changes timeouts, retries, or the payment call path. The provider emits no logs of its own, so the degradation is visible only in our measured latency. The worker does not call the payment provider, and GET /orders is unaffected."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "fa221657-f873-4d2f-a033-dab3d8249f84",
+ "latency_ms": 23183.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 22450,
+  "input_tokens": 2,
+  "output_tokens": 4876
+ }
+}

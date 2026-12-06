@@ -1,0 +1,74 @@
+{
+ "content": [
+  {
+   "text": "Confirm that 2aee4b0 is the cause: read the retry error text, check whether job completions stopped after 09:08, and read the current worker retry code to see whether failing jobs now block the queue head and skip backoff/dead-lettering.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "job.retrying",
+    "service": "worker",
+    "since": "09:08",
+    "until": "09:14"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "group_by": "event",
+    "query": "job.done",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "end_line": 70,
+    "path": "shop/worker.py",
+    "start_line": 25
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "max_attempts|retry_base_s|def retry_job|def claim|ORDER BY"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "19d88322-eb56-4797-895d-fd9915ca2c1a",
+ "latency_ms": 6235.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 7081,
+  "input_tokens": 2,
+  "output_tokens": 1144
+ }
+}

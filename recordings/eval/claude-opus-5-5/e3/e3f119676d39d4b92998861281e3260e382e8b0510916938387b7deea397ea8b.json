@@ -1,0 +1,49 @@
+{
+ "content": [
+  {
+   "text": "Get the overall picture: the deploy list, the available metrics, worker log events per minute, and recent worker errors, to see when the backlog started and what changed around then.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "event",
+    "service": "worker"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 20,
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "053bf433-5742-47f4-91c0-9cac0d771ffd",
+ "latency_ms": 3959.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4343,
+  "input_tokens": 2,
+  "output_tokens": 324
+ }
+}

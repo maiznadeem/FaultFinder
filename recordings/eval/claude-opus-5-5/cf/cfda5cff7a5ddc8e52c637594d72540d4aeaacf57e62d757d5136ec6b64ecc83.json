@@ -1,0 +1,65 @@
+{
+ "content": [
+  {
+   "text": "Read the 0e604a8 diff (worker retry/queue-order change at 09:08:28, right before job.retrying starts at 09:10). Check queue_depth over time and sample the retrying logs to confirm. Read d3648eb's diff to rule it out.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "0e604a8"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "queue_depth"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "event": "job.retrying",
+    "limit": 10,
+    "order": "oldest",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "service": "worker",
+    "since": "09:03",
+    "until": "09:10"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "id": "d3648eb"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a1a041e8-21ab-4885-9d10-204ec38477ca",
+ "latency_ms": 6081.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 5508,
+  "input_tokens": 2,
+  "output_tokens": 636
+ }
+}

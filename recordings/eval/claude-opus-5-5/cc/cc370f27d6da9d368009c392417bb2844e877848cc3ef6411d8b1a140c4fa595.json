@@ -1,0 +1,48 @@
+{
+ "content": [
+  {
+   "text": "Start by establishing the timeline: list deploys, metrics, and count worker log events per minute to see when the backlog began.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "event",
+    "service": "worker"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "54ad0a36-cc1c-41a5-bdda-2632fc4b748c",
+ "latency_ms": 3190.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4345,
+  "input_tokens": 2,
+  "output_tokens": 259
+ }
+}

@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "Submitting the diagnosis: deploy c51d815 dropped the index used by the GET /orders item-count query. The fix is a new migration that recreates the index.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.92,
+    "culprit_deploy": "c51d815",
+    "culprit_location": "shop/migrations/0003_drop_order_items_index.sql",
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:10",
+      "why": "GET /orders p95 jumps from 1.5 ms (09:09) to 934.7 ms in the minute of the deploy and reaches 1022 ms by 09:14."
+     },
+     {
+      "kind": "deploy",
+      "ref": "c51d815",
+      "why": "The only deploy in the window, at 09:10:26. It runs DROP INDEX idx_order_items_order."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts filters order_items by order_id IN (...), the column the dropped index covered."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:26",
+      "why": "list_orders (GET /orders) runs item_counts while holding a pooled connection."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/migrations/0002_indexes.sql:2",
+      "why": "The index existed before the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:13",
+      "why": "Requests waiting for a connection go from 0 before 09:10 to 7-11 after, with connections in use pinned at the pool size of 5."
+     },
+     {
+      "kind": "log",
+      "ref": "15315",
+      "why": "First of 529 PoolTimeout 503s from 09:10 (pool size 5, in use 5): a downstream effect of connections being held longer."
+     },
+     {
+      "kind": "log",
+      "ref": "15314",
+      "why": "Worker crashes are also PoolTimeouts from the same pool exhaustion, not a separate cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- Restore the index dropped in 0003: GET /orders (db.item_counts) filters order_items by order_id.\nCREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_items_index.sql"
+     }
+    ],
+    "fix_rationale": "Recreating idx_order_items_order makes the item_counts lookup indexed again. GET /orders then holds its connection for milliseconds instead of about a second, which frees the pool and ends the PoolTimeouts on the other routes and in the worker. Using a new forward migration avoids editing a migration that has already been applied.",
+    "summary": "Deploy c51d815 (09:10:26) added migration 0003, which drops idx_order_items_order on order_items(order_id). GET /orders calls db.item_counts, which filters order_items with WHERE order_id IN (...). Without the index that query reads the whole table, so GET /orders p95 went from about 1.5 ms to about 1 s. list_orders holds a pooled connection for the whole query. With a pool of 5 and a 250 ms checkout timeout, the slow queries fill the pool, so other requests get PoolTimeout 503s (checkout, product pages) and the worker crashes. The commit message says the nightly reports don't use this index, but the GET /orders request path does."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "6e84d072-93be-495a-ac80-d529cae7e179",
+ "latency_ms": 19554.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14616,
+  "input_tokens": 2,
+  "output_tokens": 2134
+ }
+}

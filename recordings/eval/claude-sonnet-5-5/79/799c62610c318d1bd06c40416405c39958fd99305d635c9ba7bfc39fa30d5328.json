@@ -1,0 +1,70 @@
+{
+ "content": [
+  {
+   "text": "The evidence is conclusive: deploy 1e68721 added a discount lookup that raises KeyError for carts with 3 or 4 distinct products. I'm submitting the diagnosis with a minimal fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.97,
+    "culprit_deploy": "1e68721",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "1e68721",
+      "why": "Deployed at 09:08:24, adding BUNDLE_DISCOUNT_PCT with only keys 2 and 5 and an unconditional lookup by len(items) for carts with more than one item."
+     },
+     {
+      "kind": "log",
+      "ref": "12343",
+      "why": "First POST /checkout 500 at 09:08:24.677, the same second as the deploy: KeyError: 3 at shop/api.py line 48."
+     },
+     {
+      "kind": "log",
+      "ref": "12365",
+      "why": "Another identical KeyError: 3 traceback at shop/api.py line 48, showing the failure repeats."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100 uses a direct dict index, but the dict (shop/api.py:12) only defines 2 and 5."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:08",
+      "why": "POST /checkout 5xx goes from 0 at 09:07 to 49 at 09:08, then 72, 98, 77 and 76. 2xx continues at about 150/min, so only some cart sizes fail."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:07",
+      "why": "POST /checkout 5xx was 0 for 09:05-09:07 before the deploy, so the failures start with the change."
+     }
+    ],
+    "fix": [
+     {
+      "new": "            total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "            total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get(len(items), 0) gives no discount to cart sizes not in the table (3, 4, 6 and up) instead of raising. This is the smallest change that stops the 500s, and it leaves the 2 and 5 item discounts as they are. Product should confirm whether 3 and 4 item carts are meant to get a discount. If so, add those keys to the table. Rolling back 1e68721 also resolves the incident.",
+    "summary": "Deploy 1e68721 (marco, 'Add bundle discounts at checkout') added BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12} and, for any cart with more than one item, indexes it with BUNDLE_DISCOUNT_PCT[len(items)]. Carts with 3 or 4 distinct products have no entry, so checkout raises KeyError (KeyError: 3 in the logs) and returns HTTP 500. Carts with 1, 2 or 5 items still succeed, which is why 2xx traffic continues and the 5xx ratio is about 32% rather than 100%. Failures began at 09:08, the minute of the deploy (09:08:24), and every checkout failure in the window is this KeyError (372 of the request.failed lines). Unrelated: the sync_inventory dead-letters at 09:05 (bad payload '11 boxes') predate the deploy and are a different issue."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "dc76d935-ee73-429b-844f-7236f0fc3b56",
+ "latency_ms": 12343.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10130,
+  "input_tokens": 2,
+  "output_tokens": 1703
+ }
+}

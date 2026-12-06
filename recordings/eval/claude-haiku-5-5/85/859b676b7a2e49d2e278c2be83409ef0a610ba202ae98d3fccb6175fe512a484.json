@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "The evidence is sufficient. Deploy a8f88f5 replaced the bounded retry and dead-letter logic with an unbounded in-place retry that sleeps 1s on the single worker loop. Job 3012 (sync_inventory, permanent ValueError) is re-claimed first every time, so the queue stalls. Submitting the diagnosis with a revert of the worker change as the fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.9,
+    "culprit_deploy": "a8f88f5",
+    "culprit_location": "shop/worker.py:42",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "a8f88f5",
+      "why": "Removed the max_attempts check and dead-letter branch and introduced in-place retry with a 1s sleep, starting at 09:11:02."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:44",
+      "why": "rt.sleep_ms(1000) runs synchronously inside the single worker loop, so each failed attempt blocks the worker for 1s."
+     },
+     {
+      "kind": "log",
+      "ref": "18143",
+      "why": "First job.retrying line at 09:12:43: job 3012 sync_inventory fails with ValueError invalid literal for int() on '15 boxes'."
+     },
+     {
+      "kind": "log",
+      "ref": "25914",
+      "why": "At 09:17:59 job 3012 is still retrying with attempts=316, showing the retry is unbounded."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:17",
+      "why": "Queue depth is 1249, up from 1 at 09:11 and 28 at 09:12, so throughput has collapsed."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:76",
+      "why": "claim_job selects ORDER BY id LIMIT 1, so the retried job 3012 stays at the head of the queue."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:15",
+      "why": "max_attempts=3 is defined but no code reads it after a8f88f5, so the retry cap is no longer enforced."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:21",
+      "why": "int(payload['delta']) in sync_inventory is the parse site that raises the permanent ValueError."
+     },
+     {
+      "kind": "log",
+      "ref": "job.dead_lettered",
+      "why": "Search for job.dead_lettered from 09:00 to 09:18 returned no lines, so the job never reached the dead-letter cap."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Reverting the failure handling in worker.py restores the max_attempts cap (config.toml:15 = 3) and the dead-letter branch. Job 3012 then gets dead-lettered after 3 attempts with exponential backoff, so it leaves the head of the queue and the backlog drains. The retry loop no longer blocks the worker with a synchronous sleep. Job 3012's payload, with a non-integer delta in the warehouse feed, still needs a data fix or manual review. That is a follow-up and not part of this revert.",
+    "summary": "Deploy a8f88f5 (marco, 09:11:02, 'worker: retry failed jobs in place') changed the worker's failure path in shop/worker.py. It removed the max_attempts check and the dead-letter branch, and now retries in place with a synchronous rt.sleep_ms(1000) and re-queues the job with available_ms=now. Job 3012 (sync_inventory) fails permanently with ValueError on int('15 boxes') (worker.py:21). claim_job takes the lowest-id due job (db.py:76), so job 3012 is re-claimed immediately after every failure. The single worker loop therefore spends about 1s per attempt on it: 316 job.retrying lines, all job 3012, with attempts reaching 316 by 09:17:59 (log 25914). No other worker events appear in the window and no job.dead_lettered lines exist. Queue depth rose from 1 at 09:11 to 28 at 09:12, 241 at 09:13 and 481 at 09:14, crossing 100 around 09:13 and reaching 1249 by 09:17. The alert fired at 09:15. Checkout p95 stayed flat at roughly 450-530 ms, so the damage is delayed background jobs, not the request path. The 09:06 cache TTL deploy e8a3f05 is unrelated."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b7471dcb-d9e4-4393-8308-bf3e72d94a95",
+ "latency_ms": 26397.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 13236,
+  "input_tokens": 2,
+  "output_tokens": 6218
+ }
+}

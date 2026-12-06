@@ -1,0 +1,77 @@
+{
+ "content": [
+  {
+   "text": "Check db_pool_in_use_max and db_pool_waiting_max. If it's a leak, in-use connections will climb to 5 right after the 09:11:05 deploy and stay there. Also check /orders p50 latency and queries per request: if queries were slow, latency would rise first. A leak shows short queries but a full pool. Then submit.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:05",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:05",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_latency_p50",
+    "since": "09:05",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "db_queries_per_request",
+    "since": "09:05",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "limit": 15,
+    "order": "oldest",
+    "query": "/orders",
+    "service": "api",
+    "since": "09:11:05",
+    "until": "09:11:50"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "cf56b6c6-a04f-4e6b-9100-d2526c67d17a",
+ "latency_ms": 7681.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9173,
+  "input_tokens": 2,
+  "output_tokens": 807
+ }
+}

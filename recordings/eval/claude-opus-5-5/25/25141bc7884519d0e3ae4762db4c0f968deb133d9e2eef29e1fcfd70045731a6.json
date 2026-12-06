@@ -1,0 +1,45 @@
+{
+ "content": [
+  {
+   "text": "I'll find when the GET /orders errors started and which exceptions they are, then line that up with recent deploys.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "path": null,
+    "query": "/orders"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "level": "ERROR",
+    "limit": 10,
+    "query": "/orders"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  }
+ ],
+ "id": "91d024b5-76a7-4ae6-a40f-2fb66045c549",
+ "latency_ms": 4287.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4354,
+  "input_tokens": 2,
+  "output_tokens": 319
+ }
+}

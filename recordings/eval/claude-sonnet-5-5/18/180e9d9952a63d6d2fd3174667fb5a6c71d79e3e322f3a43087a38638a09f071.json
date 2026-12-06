@@ -1,0 +1,70 @@
+{
+ "content": [
+  {
+   "text": "Evidence is conclusive: submit the diagnosis blaming 41c50d6 with a minimal .get fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.97,
+    "culprit_deploy": "41c50d6",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "log",
+      "ref": "17137",
+      "why": "First checkout failure at 09:11:37: KeyError: 3 at shop/api.py line 48 in the BUNDLE_DISCOUNT_PCT lookup."
+     },
+     {
+      "kind": "log",
+      "ref": "17143",
+      "why": "Same KeyError: 3 traceback; all 346 ERROR lines are in a single KeyError group, so there is no other failure mode."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests{POST /checkout,5xx}@09:11",
+      "why": "5xx went from 0 at 09:10 to 35 at 09:11, then 71, 80, 69 and 91, which matches the deploy time."
+     },
+     {
+      "kind": "deploy",
+      "ref": "41c50d6",
+      "why": "Adds a discount table with only keys 2 and 5 and indexes it with len(items) for any cart larger than 1."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "Direct dict indexing raises KeyError for cart sizes 3, 4 and 6 or more, which have no entry."
+     },
+     {
+      "kind": "deploy",
+      "ref": "3abcf3b",
+      "why": "Only changes pool_timeout_ms from 250 to 300. It cannot raise KeyError and is ruled out, because no pool errors appear in the logs."
+     }
+    ],
+    "fix": [
+     {
+      "new": "total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get with a default of 0 gives no discount for cart sizes that are not in the table, so checkout no longer raises. Sizes 2 and 5 keep their discounts. This is the smallest change that removes the crash. Whether sizes 3 and 4 should get a discount is a product decision. Reverting 41c50d6 would also restore service.",
+    "summary": "Deploy 41c50d6 (marco, bundle discounts) added BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12} and looks up BUNDLE_DISCOUNT_PCT[len(items)] for every cart with more than one item. Carts with 3 or 4 distinct items (and 6 or more) have no entry, so the lookup raises KeyError (e.g. KeyError: 3), and checkout returns 500 before the order is created. Errors began at 09:11:37, right after the deploy, and the 5xx rate on POST /checkout rose from 0 to 35, 71, 80, 69 and 91 per minute. Carts with 1, 2 or 5 items still succeed, which is why only part of the traffic fails (29%). The config change 3abcf3b (pool_timeout 250 to 300 ms) is unrelated: every error is the same KeyError, and none are pool or timeout errors."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "04217bb8-9757-49ae-87a5-be2ade3f0246",
+ "latency_ms": 11691.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10261,
+  "input_tokens": 2,
+  "output_tokens": 1583
+ }
+}

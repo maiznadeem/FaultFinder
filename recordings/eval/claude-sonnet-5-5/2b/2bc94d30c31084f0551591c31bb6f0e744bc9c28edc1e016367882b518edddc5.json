@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "Evidence is sufficient: submit diagnosis blaming deploy b6858ca lowering payments timeout to 150ms (provider p95 ~490ms), with a fix restoring 1500.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "config_change",
+    "confidence": 0.97,
+    "culprit_deploy": "b6858ca",
+    "culprit_location": "shop/config.toml:8",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "b6858ca",
+      "why": "Changes payments timeout_ms from 1500 to 150 at 09:08:13, the exact onset of errors."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "Current config has timeout_ms = 150, which is the value passed to the payment client."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "charge() passes settings['timeout_ms'] to rt.payments.charge, so the 150ms limit applies to every checkout payment call."
+     },
+     {
+      "kind": "log",
+      "ref": "11822",
+      "why": "First POST /checkout 502 at 09:08:13: PaymentTimeout, provider did not answer within 150 ms."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:07",
+      "why": "Provider p95 was ~494ms before the change, well above 150ms, so it was healthy under the old 1500ms timeout."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Calls flipped from ~240 ok/min to 12 ok and 422 timeout per minute after the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Latency pinned at exactly 150ms, the client timeout, which shows the ceiling is client-side."
+     },
+     {
+      "kind": "deploy",
+      "ref": "6fedd01",
+      "why": "Only changes an email subject string in worker.py, so it cannot explain checkout failures."
+     }
+    ],
+    "fix": [
+     {
+      "new": "timeout_ms = 1500\nmax_retries = 1",
+      "old": "timeout_ms = 150\nmax_retries = 1",
+      "path": "shop/config.toml"
+     }
+    ],
+    "fix_rationale": "Restoring timeout_ms to 1500, the previous value, gives the provider (p95 ~500ms) enough time to respond, which removes the PaymentTimeout failures. This is the smallest change that undoes the cause. If a tighter timeout is wanted, it should be set above the provider's observed p99 latency.",
+    "summary": "Deploy b6858ca (dana) lowered [payments] timeout_ms from 1500 to 150 in shop/config.toml. The payment provider's normal p95 latency is ~435-560ms, so nearly every charge now exceeds 150ms and raises PaymentTimeout (retried once, then fails), and POST /checkout returns 502. Errors began at 09:08, the minute the deploy landed, and the ratio reached ~95%. The provider is not degraded: its latency was stable before the deploy and the p95 metric is now capped at the 150ms client timeout. The unrelated ValueError dead-letters in the worker (sync_inventory, '11 units') predate the incident and come from bad payloads. Deploy 6fedd01 only changes a receipt subject line and is harmless."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f7e6add9-6fb6-4305-891b-811288dc97c3",
+ "latency_ms": 9779.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9404,
+  "input_tokens": 2,
+  "output_tokens": 1338
+ }
+}

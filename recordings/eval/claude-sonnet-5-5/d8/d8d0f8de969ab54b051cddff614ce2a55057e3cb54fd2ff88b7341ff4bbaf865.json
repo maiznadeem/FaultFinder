@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: migration a278505 dropped the indexes that the orders queries rely on, so those queries scan whole tables, hold pooled connections too long, and the pool exhausts.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.93,
+    "culprit_deploy": "a278505",
+    "culprit_location": "shop/migrations/0003_drop_unused_indexes.sql:2",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "a278505",
+      "why": "Landed at 09:11:42 and drops idx_orders_customer and idx_order_items_order; the first PoolTimeout errors appear at 09:11:44."
+     },
+     {
+      "kind": "log",
+      "ref": "16872",
+      "why": "First API failure: GET /orders got 503 PoolTimeout with pool size 5, in use 5, seconds after the migration."
+     },
+     {
+      "kind": "log",
+      "ref": "16876",
+      "why": "POST /checkout fails with PoolTimeout at shop/api.py:53 because the pool is saturated."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:11",
+      "why": "GET /orders p95 jumped from about 1.5 ms to 1232 ms (and about 1370 ms by 09:15) at the migration time, which points to table scans."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:11",
+      "why": "Pool use went from 2-3 to the maximum of 5 and stayed there, and db_pool_waiting_max went from 0 to 6 and then 11."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:12",
+      "why": "No payment timeouts or errors, and payment_latency_p95 is unchanged, so the provider is not the cause. Payment calls only fall because checkouts fail earlier."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:13",
+      "why": "recent_orders filters orders by customer_id, which needs idx_orders_customer."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts filters order_items by order_id, which needs idx_order_items_order."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/migrations/0002_indexes.sql:1",
+      "why": "Shows the two indexes were created deliberately for these lookups before 0003 dropped them."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- Restore indexes dropped in 0003; GET /orders and checkout depend on them.\nCREATE INDEX IF NOT EXISTS idx_orders_customer ON orders (customer_id);\nCREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_indexes.sql"
+     }
+    ],
+    "fix_rationale": "A new forward migration recreates the two dropped indexes, so the orders lookups use index seeks again and release connections quickly. That should clear pool exhaustion and the 503s. It is smaller and safer than editing the already-applied 0003. If bulk import speed matters, drop the indexes only inside that job and recreate them afterwards.",
+    "summary": "Deploy a278505 (migration 0003_drop_unused_indexes.sql) dropped idx_orders_customer and idx_order_items_order, claiming they were unused. They are used by the live API. GET /orders runs recent_orders (WHERE customer_id = ? ORDER BY id DESC) and item_counts (WHERE order_id IN (...)), and checkout inserts into those tables. Without the indexes these queries scan whole tables, so GET /orders p95 rose from about 1.5 ms to over 1200 ms. Each request holds a pooled connection far longer. The pool of 5 is fully in use and requests queue (waiting max 6 to 11). Requests then fail with PoolTimeout after 250 ms and return 503, and POST /checkout fails because it needs several pool connections. The payment provider is healthy: p95 latency is unchanged and there are no timeouts or errors. The other two deploys (a comment-only config change and an extra log field) do not explain the symptoms."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a9aea9c6-2eba-4aa8-a6ea-18302852e30d",
+ "latency_ms": 16966.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12645,
+  "input_tokens": 2,
+  "output_tokens": 2265
+ }
+}

@@ -1,0 +1,52 @@
+{
+ "content": [
+  {
+   "text": "Establish the onset of the backlog and list deploys to see what changed shortly before 09:11. Then compare queue depth against job-processing events and worker errors to separate a worker slowdown from a producer spike.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "event",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "event",
+    "level": "ERROR",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "41e7436f-6ad3-4ae1-b72f-e75c6b414650",
+ "latency_ms": 3485.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4253,
+  "input_tokens": 2,
+  "output_tokens": 457
+ }
+}

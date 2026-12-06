@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "The evidence is consistent: since deploy 23b7637, the payment call runs inside a pooled connection, so slow payments exhaust the 5-connection pool. I am submitting the diagnosis with a fix that moves the payment call back outside the pool block. Commit d005adb's \"payment outage\" claim is contradicted by the payment metrics and is not treated as evidence.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.8,
+    "culprit_deploy": "23b7637",
+    "culprit_location": "shop/api.py:38",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "23b7637",
+      "why": "Diff removes the payment-call-outside-pool structure and calls payments.charge inside the with rt.pool.connection() block, reusing the connection for the payment flow."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:47",
+      "why": "payments.charge runs while the pooled connection opened at api.py:38 is still held."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:08",
+      "why": "Pool reaches 5 of 5 connections in use in the first minute after the 09:08:02 deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:08",
+      "why": "Requests begin queueing for a connection at 09:08, before any payment slowdown."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Payment p95 jumps from about 455 ms at 09:09 to 1467.9 ms at 09:10, the 1500 ms timeout, so the provider is degraded."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Timeouts start at 10 per minute at 09:10 while ok calls still run at about 204 per minute, so this is degradation, not a full outage."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:10",
+      "why": "5xx appears at 09:10 on GET /orders (25 per minute) and POST /checkout (19 per minute), matching the pool starvation."
+     },
+     {
+      "kind": "log",
+      "ref": "14845",
+      "why": "GET /orders returns 503 with PoolTimeout (pool size 5, in use 5), showing a read-only route is starved by checkouts holding connections."
+     },
+     {
+      "kind": "log",
+      "ref": "16757",
+      "why": "PaymentTimeout after 1500 ms raised from shop/api.py:47 inside checkout at 09:11:31, confirming the payment call sits on the request path."
+     },
+     {
+      "kind": "deploy",
+      "ref": "d005adb",
+      "why": "Its commit message claims a payment outage, but the diff is a docstring-only change and the payment metrics show degradation, not an outage, so the claim is not supported."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    try:\n        charge_id = payments.charge(rt, order_id, total)\n    except (PaymentTimeout, PaymentDeclined):\n        with rt.pool.connection() as conn:\n            db.set_status(conn, order_id, \"payment_failed\")\n        raise\n\n    with rt.pool.connection() as conn:\n        db.set_status(conn, order_id, \"paid\", charge_id)\n",
+      "old": "        # Reuse the connection for the status updates instead of checking out two more.\n        try:\n            charge_id = payments.charge(rt, order_id, total)\n        except (PaymentTimeout, PaymentDeclined):\n            db.set_status(conn, order_id, \"payment_failed\")\n            raise\n        db.set_status(conn, order_id, \"paid\", charge_id)\n",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restoring the pre-deploy structure releases the pooled connection before the network call to the payment provider. Each checkout then holds a connection only for short database work, so a slow provider can no longer starve GET /orders and other routes. The payment call is still bounded by the 1500 ms timeout and the existing error handling is unchanged. The fix is a revert of the 23b7637 hunk. Separately, the payment provider degradation should be tracked with the provider.",
+    "summary": "Deploy 23b7637 (09:08:02, shop/api.py) moved the payment call inside the pooled connection block: payments.charge (api.py:47) now runs inside the with rt.pool.connection() block opened at api.py:38. Each checkout holds one of the 5 pool connections for the full payment round trip. The pool hits 5 of 5 in use at 09:08 with 3 waiters, while payment latency is still normal (about 500 ms). At 09:10 the payment provider degrades: payment_latency_p95 jumps from about 455-500 ms to about 1500 ms (the 1500 ms timeout), and PaymentTimeouts begin. Connections are held even longer, the pool is exhausted, and requests fail with PoolTimeout. GET /orders and POST /checkout return 503, which pushes the 5xx ratio above 5%. Before the deploy, the payment call ran outside the pool, so a slow provider only failed checkouts. After it, slow payments starve every route, including read-only GET /orders. The provider slowdown is the trigger, but the regression is our code. Commit d005adb (INC-4471, payment outage) only changes a docstring, and the metrics do not show an outage: about 200 payment calls per minute still succeed."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "401830cf-bde9-45a4-b013-721164ec1f8e",
+ "latency_ms": 35840.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 15579,
+  "input_tokens": 2,
+  "output_tokens": 8248
+ }
+}

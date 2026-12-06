@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Evidence is conclusive: deploy e24a159 cut the payment timeout from 1500 ms to 200 ms, below the provider's normal p95 of about 500 ms. I'm submitting the diagnosis with a revert of that value.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "config_change",
+    "confidence": 0.97,
+    "culprit_deploy": "e24a159",
+    "culprit_location": "shop/config.toml:8",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "e24a159",
+      "why": "Changed payments timeout_ms from 1500 to 200 at 09:10:41, right before the first errors."
+     },
+     {
+      "kind": "log",
+      "ref": "15414",
+      "why": "The first ERROR, at 09:10:42, is a 502 on POST /checkout with PaymentTimeout 'did not answer within 200 ms', raised from shop/payments.py:13."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:09",
+      "why": "Provider p95 was about 490 ms before the deploy, well above the new 200 ms timeout."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:11",
+      "why": "Timeouts jumped from 0 to 334 calls/min and ok calls fell from about 240 to 69, with zero timeouts before 09:10."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:14",
+      "why": "Pool waiting stayed at 0 throughout, which rules out the c12fb02 pool_timeout change."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "The deployed config has timeout_ms = 200 under [payments]."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "charge() passes settings['timeout_ms'] to the provider call, so the 200 ms value takes effect directly."
+     }
+    ],
+    "fix": [
+     {
+      "new": "[payments]\ntimeout_ms = 1500",
+      "old": "[payments]\ntimeout_ms = 200",
+      "path": "shop/config.toml"
+     }
+    ],
+    "fix_rationale": "Reverting the payments timeout to 1500 ms puts it back above the provider's normal latency of about 500 ms p95, so charges succeed again. It is the smallest change that removes the cause. If a faster fail-fast is wanted, pick a value from the observed latency distribution, such as 1000 ms or more, rather than 200 ms.",
+    "summary": "Deploy e24a159 (dana, 'Fail fast on slow payment calls') lowered [payments] timeout_ms in shop/config.toml from 1500 to 200. The payment provider's normal p95 latency is about 500 ms, so most charge calls now exceed 200 ms and raise PaymentTimeout. shop/payments.py:13 passes that timeout through, and the single retry also times out. POST /checkout then returns 502, which drives the 5xx ratio above the alert threshold. The provider itself did not change: its latency was steady at about 500 ms until the deploy. The earlier deploy c12fb02 (pool_timeout_ms 250 to 300) is unrelated, because db_pool_waiting_max stayed at 0 the whole time."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "69316547-797b-4dfb-9104-c91198008004",
+ "latency_ms": 10402.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9474,
+  "input_tokens": 2,
+  "output_tokens": 1472
+ }
+}

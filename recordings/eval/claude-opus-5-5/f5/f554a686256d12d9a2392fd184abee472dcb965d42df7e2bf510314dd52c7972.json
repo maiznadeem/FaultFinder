@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "The evidence is enough to conclude: 93a1dd3 cut the payment timeout from 1500 ms to 250 ms, below the provider's steady p95 of about 500 ms. Submit the diagnosis with a revert to 1500 ms as the fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "cause_kind": "config_change",
+    "confidence": 0.95,
+    "culprit_deploy": "93a1dd3",
+    "culprit_location": "shop/config.toml:8",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "93a1dd3",
+      "why": "Diff changes payments timeout_ms from 1500 to 250 at 09:11:08, right before the errors begin."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "The deployed config has timeout_ms = 250, and payments.charge passes this value to the provider call."
+     },
+     {
+      "kind": "log",
+      "ref": "16110",
+      "why": "First checkout error, at 09:11:10.652: a 502 with PaymentTimeout 'did not answer within 250 ms' raised from shop/payments.py:13."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 was 505.8 ms just before the deploy (about 470-550 ms all morning), well above the new 250 ms limit, so most calls take longer than the limit."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:12",
+      "why": "p95 sits at exactly 250 ms from 09:12 onward: the timeout cuts calls off. This is not a change in provider behaviour."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "258 ok and 0 timeouts just before the deploy: the provider was healthy."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:13",
+      "why": "261 timeouts against 132 ok after the deploy, so roughly two-thirds of calls now time out."
+     },
+     {
+      "kind": "deploy",
+      "ref": "59bbac0",
+      "why": "Only adds a comment to the cache section; it cannot affect payments."
+     }
+    ],
+    "fix": [
+     {
+      "new": "timeout_ms = 1500\nmax_retries = 1",
+      "old": "timeout_ms = 250\nmax_retries = 1",
+      "path": "shop/config.toml"
+     }
+    ],
+    "fix_rationale": "Restoring the 1500 ms payment timeout puts it back well above the provider's normal p95 (about 500 ms, with brief peaks near 990 ms). Normal charges will finish again and the PaymentTimeout 502s stop. Any future fail-fast limit should be set from the provider's actual tail latency, not below its median behaviour.",
+    "summary": "Deploy 93a1dd3 (09:11:08, 'Fail fast on slow payment calls') lowered [payments] timeout_ms in shop/config.toml from 1500 to 250. Before the deploy the payment provider's p95 latency held steady at about 470-550 ms, with no timeouts apart from 2 at 09:03. Most charges take longer than 250 ms, so payments.charge raises PaymentTimeout, and POST /checkout returns 502 for every charge that times out. Errors start at 09:11:10, two seconds after the deploy. The provider did not slow down: our client now gives up before its normal response time. Measured p95 is capped at exactly 250 ms by our own timeout."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c59ea227-2924-4426-abef-fe1df99031e7",
+ "latency_ms": 15007.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9032,
+  "input_tokens": 2,
+  "output_tokens": 1594
+ }
+}

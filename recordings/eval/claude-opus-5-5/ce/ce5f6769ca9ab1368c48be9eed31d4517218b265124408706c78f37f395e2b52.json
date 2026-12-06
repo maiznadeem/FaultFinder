@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "The evidence points to a leak, not slow queries. Pool in-use jumped from 2-3 to 5 (the pool size) in the minute deploy de0e563 went out, while queries stayed at about 1.3ms. Then every request timed out at the 250ms pool wait. Submitting the diagnosis with a minimal fix that puts the `with` context manager back.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.95,
+    "culprit_deploy": "de0e563",
+    "culprit_location": "shop/api.py:29",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "de0e563",
+      "why": "Replaces the `with rt.pool.connection()` context manager with acquire()/release() and adds an early return before release, deployed at 09:11:05, just before the first errors."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:29",
+      "why": "The early return for customers with no orders exits without calling rt.pool.release(conn) at line 31, so the connection is never returned to the pool."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:11",
+      "why": "In-use connections jumped from a steady 2-3 to 5 (the full pool) in the deploy minute."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:11",
+      "why": "Fell from about 1.96 to 1.66 as requests took the new one-query early-return path, which is the path that leaks."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p50@09:12",
+      "why": "p50 went from 1.3ms straight to 250ms, the pool acquire timeout, with no gradual rise, so slow queries are not the cause; requests are stuck waiting for a free connection."
+     },
+     {
+      "kind": "log",
+      "ref": "16120",
+      "why": "Just after the deploy, queries still finish in about 1.3ms with 2 db queries, which rules out slow SQL."
+     },
+     {
+      "kind": "log",
+      "ref": "17201",
+      "why": "First 503: PoolTimeout at shop/api.py line 26 rt.pool.acquire() with pool size 5, in use 5."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    with rt.pool.connection() as conn:\n        orders = db.recent_orders(conn, customer_id, limit=10)\n        if not orders:\n            return {\"customer_id\": customer_id, \"orders\": []}\n        counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n",
+      "old": "    conn = rt.pool.acquire()\n    orders = db.recent_orders(conn, customer_id, limit=10)\n    if not orders:\n        return {\"customer_id\": customer_id, \"orders\": []}\n    counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n    rt.pool.release(conn)\n",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Putting the pool.connection() context manager back means the connection is returned on every exit path: the early return, the normal path, and any exception. That removes the leak and keeps the intended optimisation of skipping the item query. Leaked connections in running processes may need a restart or rollback to recover now.",
+    "summary": "Deploy de0e563 (09:11:05) changed list_orders in shop/api.py from `with rt.pool.connection()` to a manual acquire()/release() and added an early return for customers with no orders (shop/api.py:28-29). That return skips rt.pool.release(conn), so every /orders request for a customer with no orders leaks one pooled connection. The 5-connection pool was used up within a minute. After that, every GET /orders call to rt.pool.acquire() hits PoolTimeout after 250 ms and returns 503. The 5xx ratio reached 100% from 09:12 on."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "bdb84c6d-7707-45d9-ad1a-6f7b2693c080",
+ "latency_ms": 17330.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11892,
+  "input_tokens": 2,
+  "output_tokens": 1930
+ }
+}

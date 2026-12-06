@@ -1,0 +1,84 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: the payment provider is the cause, and none of our deploys explain it.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.9,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 latency went from about 450-570 ms (09:00-09:09) to the 1500 ms timeout ceiling and stayed there."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Calls with outcome=ok dropped (253 to 175) while timeouts (136) and errors (21) appeared. Before 09:10 there were zero timeouts or errors."
+     },
+     {
+      "kind": "log",
+      "ref": "15077",
+      "why": "First payments.charge_failed warning: the provider did not answer within 1500 ms, at 09:10:29."
+     },
+     {
+      "kind": "log",
+      "ref": "15100",
+      "why": "The provider also returned 503 Service Unavailable, which points to a provider-side fault."
+     },
+     {
+      "kind": "log",
+      "ref": "15123",
+      "why": "POST /checkout request.failed (502) from PaymentTimeout raised at shop/payments.py:13 after retries were exhausted."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "Zero requests waiting for a DB connection throughout, which rules out pool exhaustion."
+     },
+     {
+      "kind": "deploy",
+      "ref": "6c3f5d8",
+      "why": "The pool_timeout_ms change finished at 09:11:53 (log 17507), after errors began at 09:10, and it affects the DB pool, not payments."
+     },
+     {
+      "kind": "deploy",
+      "ref": "952d729",
+      "why": "Only adds amount_cents to a warning log. Behavior is unchanged, and payments were 100% ok for 5 minutes after it deployed at 09:05:54."
+     },
+     {
+      "kind": "deploy",
+      "ref": "ce203fd",
+      "why": "Raises product_ttl_s from 120 to 180. It doesn't touch checkout or payments."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "Calls the provider with the configured 1500 ms timeout and retries once. The code behaves as designed and shows no defect."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No change of ours caused this, so I propose no code edit. Raising timeouts or retries would not help while the provider is degraded, and it would tie up workers for longer. The action is to check the provider's status page, contact them, and watch payment_calls and payment_latency_p95 for recovery. Optionally, consider a circuit breaker or clearer user-facing messaging later.",
+    "summary": "POST /checkout 5xx errors come from the external payment provider, which began timing out and returning 503s at about 09:10. Payment p95 latency jumped from about 490 ms to the 1500 ms client timeout. Calls went from 100% ok to mostly timeout, plus some 503 errors. payments.charge retries once (max_retries=1) and then re-raises, so the API returns 502. None of our deploys explain this. The 09:05 deploys (a log field added, a cache TTL raised) ran cleanly for about 5 minutes. The pool timeout deploy landed at 09:11:53, after onset, and the DB pool shows no waiting."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f1e47520-e3c0-4343-80a2-16fcb1aaecfe",
+ "latency_ms": 13158.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 13361,
+  "input_tokens": 2,
+  "output_tokens": 1658
+ }
+}

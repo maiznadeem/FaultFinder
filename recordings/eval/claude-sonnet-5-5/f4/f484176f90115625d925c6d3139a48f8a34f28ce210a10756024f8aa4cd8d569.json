@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: deploy 73f9ae7 leaks a pool connection in list_orders on the empty-history early return, which exhausts the 5-connection pool.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.95,
+    "culprit_deploy": "73f9ae7",
+    "culprit_location": "shop/api.py:26",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "73f9ae7",
+      "why": "Replaces the `with rt.pool.connection()` block in list_orders with manual acquire(), adds an early return for empty orders, and calls release() only at the end of the normal path."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:26",
+      "why": "conn = rt.pool.acquire() is taken, and the `if not orders: return` at lines 28-29 exits without release (release is at line 31)."
+     },
+     {
+      "kind": "log",
+      "ref": "17072",
+      "why": "GET /orders fails at api.py:26 (pool.acquire) with PoolTimeout: pool size 5, in use 5, waiting 5, which shows the pool is exhausted."
+     },
+     {
+      "kind": "log",
+      "ref": "17074",
+      "why": "POST /checkout also fails with PoolTimeout at the same moment, so the failure is pool-wide and not specific to the orders query."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:11",
+      "why": "In-use connections jump from 2-3 before the deploy to 5 (the pool maximum) at 09:11 and stay there."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:13",
+      "why": "Queries per request fall to 0 on all routes because no request can get a connection."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:11",
+      "why": "GET /orders p95 goes from about 1.5 ms to 300 ms, which equals the pool timeout. Requests are waiting for a connection that never frees up."
+     },
+     {
+      "kind": "deploy",
+      "ref": "2636f03",
+      "why": "Only changes product_ttl_s from 120 to 180, which cannot cause pool exhaustion."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    with rt.pool.connection() as conn:\n        orders = db.recent_orders(conn, customer_id, limit=10)\n        if not orders:\n            return {\"customer_id\": customer_id, \"orders\": []}\n        counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n",
+      "old": "    conn = rt.pool.acquire()\n    orders = db.recent_orders(conn, customer_id, limit=10)\n    if not orders:\n        return {\"customer_id\": customer_id, \"orders\": []}\n    counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n    rt.pool.release(conn)\n",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restoring the `with rt.pool.connection() as conn` context manager guarantees the connection is returned on every path: the empty-history early return, the normal return, and exceptions. It keeps the short-circuit, which skips the item_counts query, and removes the leak. It is the smallest change. After deploy the pool should recover and 503s should stop. If the leaked connections are held by running processes, a restart may be needed to reclaim them.",
+    "summary": "Deploy 73f9ae7 (lena, 09:11:02) rewrote list_orders in shop/api.py to use rt.pool.acquire()/release() by hand instead of the `with rt.pool.connection()` context manager. The new empty-history short-circuit returns at line 29 without calling rt.pool.release(conn), so every GET /orders for a customer with no orders leaks a connection permanently. Any exception between acquire and release leaks one too. With pool_size=5, the pool was fully checked out within about a minute (in_use 5 at 09:11). After that, every request that needs a connection (GET /orders, POST /checkout, GET /products, the worker) times out after 300 ms with PoolTimeout and returns 503. That produced the 49% 5xx rate on GET /orders and the failures on other routes. The config deploys 53ba045 (pool timeout 250->300 ms) and 2636f03 (product TTL 120->180 s) are harmless and do not explain the symptoms. The earlier dead-lettered sync_inventory jobs are unrelated noise."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "16cfd5fd-808d-4e30-8d23-acc2b684603c",
+ "latency_ms": 16823.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9801,
+  "input_tokens": 2,
+  "output_tokens": 2288
+ }
+}

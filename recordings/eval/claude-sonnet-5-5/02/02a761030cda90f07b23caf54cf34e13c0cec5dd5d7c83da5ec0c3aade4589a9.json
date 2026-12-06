@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Check payment latency/calls, pool waiting, and checkout latency to see if held connections during slow payments exhaust the pool; read the current checkout code.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:00"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "end_line": 75,
+    "path": "shop/api.py",
+    "start_line": 35
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_5",
+   "input": {
+    "pattern": "timeout_ms|pool_size|size="
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "02e64de2-f63c-49b4-a5cf-10c49cdc6242",
+ "latency_ms": 6105.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9392,
+  "input_tokens": 2,
+  "output_tokens": 710
+ }
+}

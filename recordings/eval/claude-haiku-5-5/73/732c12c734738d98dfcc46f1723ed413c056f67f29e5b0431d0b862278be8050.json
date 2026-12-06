@@ -1,0 +1,68 @@
+{
+ "content": [
+  {
+   "text": "The evidence so far points to a8f88f5: retries are now immediate and uncapped, so poison job 3012 (sync_inventory, payload '15 boxes') keeps the single worker busy. Next I'll trace where the malformed sync_inventory payload is enqueued, confirm the worker was healthy before 09:12 (no retry events), and list the code to look for any remaining dead-letter or attempt-cap path.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "enqueue|sync_inventory|warehouse|feed"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "group_by": "event",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:12"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "warehouse",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_3",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "3012",
+    "since": "09:00",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_4",
+   "input": {},
+   "name": "list_files",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3b198f1b-e180-4a76-a265-4772e85a3b1e",
+ "latency_ms": 11857.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 13033,
+  "input_tokens": 2,
+  "output_tokens": 2350
+ }
+}

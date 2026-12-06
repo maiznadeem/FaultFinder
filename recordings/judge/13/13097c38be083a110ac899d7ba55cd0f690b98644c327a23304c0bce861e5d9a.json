@@ -1,0 +1,26 @@
+{
+ "content": [
+  {
+   "text": "Submit a rewrite that keeps d09dfaf as the cause but says the pool ran out because connections leaked whenever a charge timed out, not because each one was held for the length of the provider call.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "explanation": "Deploy d09dfaf (labelled 'no functional change') moved payments.charge() inside the `with rt.pool.connection()` block in checkout, so when a payment call raised a timeout, the connection was never returned to the pool and leaked. Before it, the connection was released before charging and re-acquired afterwards, so a failed charge never touched a pooled connection. At 09:10 pool usage jumped from 2 to 5 (saturated) with waiters appearing. At 09:14 the payment provider slowed (p95 about 480 ms to 1500 ms, with timeouts), so each timed-out charge permanently removed one of the 5 pooled connections. The pool was then exhausted, and GET /orders, which needs a connection for about 1.4 ms, failed with PoolTimeout after 250 ms (503s). The provider slowdown was the trigger, but the code change made it fatal by tying pool capacity to payment failures."
+   },
+   "name": "submit_rewrite",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a5b63b21-a1a2-4fd2-a54c-745b3161cedd",
+ "latency_ms": 8438.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 615,
+  "cache_write_tokens": 1143,
+  "input_tokens": 2,
+  "output_tokens": 750
+ }
+}

@@ -1,0 +1,48 @@
+{
+ "content": [
+  {
+   "text": "Read db.py (claim_job/retry_job) and the worker config to confirm the in-place retry re-claims the same job forever, and check whether job.retrying comes from one job_id (poison job 3328) or many.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "def (claim_job|retry_job|finish_job)|max_attempts|retry_base_s"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "event": "job.retrying",
+    "limit": 3,
+    "order": "newest",
+    "since": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "event": "job.retrying",
+    "group_by": "event",
+    "since": "09:13"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "e0326223-4fe7-4c6b-87df-b08d7e9b3527",
+ "latency_ms": 6120.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9027,
+  "input_tokens": 2,
+  "output_tokens": 624
+ }
+}

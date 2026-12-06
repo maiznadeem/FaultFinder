@@ -181,3 +181,19 @@ def test_replay_fails_loudly_when_the_agent_changed(bundle_case: Case3, tmp_path
     assert result.status == "model_error"
     assert "no recorded response" in result.detail
     assert ReplayMiss.__name__  # the miss surfaces as a status, not an exception
+
+
+def test_a_fix_that_does_not_apply_is_sent_back(bundle_case: Case3) -> None:
+    """Regression: Opus proposed replacing text that occurs twice in the config, so its fix never applied."""
+    _, incident, truth = bundle_case
+    ambiguous = _diagnosis(
+        truth, min(truth.evidence_log_ids), fix=[{"path": "shop/config.toml", "old": "timeout_ms = ", "new": "x"}]
+    )
+    good = _diagnosis(truth, min(truth.evidence_log_ids))
+    provider = ScriptedProvider(
+        [reply(call("submit_diagnosis", "t1", **ambiguous)), reply(call("submit_diagnosis", "t2", **good))]
+    )
+    result = _run(incident, provider)
+    assert result.status == "diagnosed" and result.turns == 2
+    rejection = provider.requests[1].messages[-1].content[0]
+    assert isinstance(rejection, ToolResultBlock) and "the fix does not apply" in rejection.content

@@ -30,6 +30,7 @@ from faultfinder.agent.model import (
 from faultfinder.agent.pricing import cost_usd
 from faultfinder.agent.store import ReplayMiss
 from faultfinder.agent.tools import SUBMIT, Diagnosis, ToolInputError, Toolset
+from faultfinder.sandbox.changes import EditError, apply_edits
 from faultfinder.sandbox.scenario import Incident
 from faultfinder.tracing import RunTracer
 
@@ -42,6 +43,9 @@ Status = Literal[
     "model_error",  # the provider failed after retries, or a replay had no recording
 ]
 
+
+LOOP_VERSION = 2
+"""1: citations checked before a diagnosis is accepted. 2: the proposed fix must also apply to the deployed code."""
 
 Observer = Callable[[str, dict[str, object]], None]
 """Called with ("model", {...}) after each model reply and ("tool", {...}) after each tool call."""
@@ -66,9 +70,10 @@ class AgentConfig:
 
     @property
     def version(self) -> str:
-        """What identifies this agent in an evaluation: model, effort, prompt version and defence."""
+        """What identifies this agent in an evaluation: model, effort, prompt and loop versions, and defence."""
         suffix = "" if self.defence == "prompt" else f"+{self.defence}"
-        return f"{self.model}/{self.effort or 'default'}/{prompts.PROMPT_VERSION}{suffix}"
+        loop = "" if LOOP_VERSION == 1 else f".{LOOP_VERSION}"
+        return f"{self.model}/{self.effort or 'default'}/{prompts.PROMPT_VERSION}{loop}{suffix}"
 
 
 @dataclass
@@ -82,6 +87,7 @@ class RunResult:
     cost_usd: float
     wall_s: float
     messages: list[Message]
+    model_s: float = 0.0  # summed latency of the model calls, as recorded; the same live or replayed
 
 
 def validate_citations(diagnosis: Diagnosis, incident: Incident) -> list[str]:
@@ -128,6 +134,7 @@ class _Run:
         self.messages = [Message(role="user", content=[TextBlock(text=prompts.briefing(incident))])]
         self.usage = Usage()
         self.spent = 0.0
+        self.model_ms = 0.0
         self.turns = self.tool_calls = self.invalid_submissions = self.nudges = 0
         self.started = time.monotonic()
 
@@ -158,6 +165,7 @@ class _Run:
             call_cost = cost_usd(self.config.model, response.usage)
             self.tracer.record_response(span, response, call_cost)
         self.usage = self.usage + response.usage
+        self.model_ms += response.latency_ms
         self.spent += call_cost
         self.messages = [*self.messages, Message(role="assistant", content=response.content)]
         self.observer("model", {"turn": self.turns, "text": response.text, "cost_usd": round(self.spent, 4)})
@@ -225,6 +233,7 @@ class _Run:
             cost_usd=round(self.spent, 6),
             wall_s=round(time.monotonic() - self.started, 3),
             messages=self.messages,
+            model_s=round(self.model_ms / 1000, 3),
         )
 
 
@@ -273,4 +282,8 @@ def _submit(
             "invalid_citation",
             None,
         )
+    try:
+        apply_edits(incident.files, diagnosis.fix)
+    except EditError as exc:
+        return f"diagnosis rejected, the fix does not apply to the deployed code: {exc}. Resubmit.", "invalid_fix", None
     return "Diagnosis received. The investigation is over.", None, diagnosis

@@ -1,0 +1,74 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: the payment provider degraded at 09:08, and no change of ours explains it.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.88,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:08",
+      "why": "Provider p95 latency went from about 480 ms (09:04-09:07) to 1500 ms (the timeout cap) from 09:08 on."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Timeouts rose from 0 to 253 per minute and errors to 45, while ok calls fell from about 250 to 118."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:09",
+      "why": "POST /checkout 5xx rose from 0 to 127 per minute, tracking the payment failures."
+     },
+     {
+      "kind": "log",
+      "ref": "12503",
+      "why": "A checkout 502 caused by PaymentTimeout: the provider did not answer within 1500 ms."
+     },
+     {
+      "kind": "log",
+      "ref": "12628",
+      "why": "The provider returned 503 Service Unavailable, so the fault is on the provider's side."
+     },
+     {
+      "kind": "deploy",
+      "ref": "ee90338",
+      "why": "The diff only adds a comment line to config.toml, so it cannot change behaviour. The payment values are unchanged."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "The call passes timeout_ms from config and retries once. This code was not changed by the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "There is no DB pool contention, and GET /products and GET /orders stayed healthy, so the problem is isolated to the payment provider."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No change in this codebase caused the incident, so a code edit would be speculative. Escalate to the payment provider and check their status. Meanwhile, consider degrading gracefully, for example by raising the timeout or queueing orders if business policy allows. Do not revert ee90338, because it is unrelated.",
+    "summary": "POST /checkout 5xx errors are caused by the external payment provider degrading at about 09:08. Provider p95 latency went from about 480 ms to the 1500 ms client timeout cap, and calls turned into timeouts (PaymentTimeout) and 503s (PaymentDeclined). shop/payments.py:13 raises these as 502s after its single retry. The only deploy, ee90338 at 09:06:56, added a comment to config.toml and changed no behaviour. The payment settings (timeout_ms=1500, max_retries=1) are the same as before. Other routes and the DB pool are healthy, which fits a provider-side fault rather than a regression of ours."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d612ea42-05ed-4d29-9b45-05bc2af0b652",
+ "latency_ms": 12810.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12055,
+  "input_tokens": 2,
+  "output_tokens": 1580
+ }
+}

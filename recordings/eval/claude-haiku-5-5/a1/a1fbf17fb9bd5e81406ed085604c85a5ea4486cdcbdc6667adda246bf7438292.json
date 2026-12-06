@@ -1,0 +1,105 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis. The leak is in c6a98e5: sync_inventory calls pool.acquire() before int(payload[\"delta\"]) and only calls release() on the success path, so each ValueError leaks a connection. The fix restores the context-managed pool.connection() block from before the deploy. 953ed90 only changed the wait timeout and is ruled out as the cause.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "c6a98e5",
+    "culprit_location": "shop/worker.py:21",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "c6a98e5",
+      "why": "Replaced the with rt.pool.connection() block in sync_inventory with a manual acquire()/release() pair that has no exception-safe release, deployed at 09:09:10."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:21",
+      "why": "conn = rt.pool.acquire() happens before delta = int(payload['delta']) on line 22, so a ValueError on line 22 skips release() on line 24."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:24",
+      "why": "rt.pool.release(conn) runs only on the success path, so any exception in sync_inventory leaks the connection."
+     },
+     {
+      "kind": "log",
+      "ref": "16727",
+      "why": "sync_inventory job 2854 fails with ValueError: invalid literal for int() with base 10: '27 pcs' at 09:11:27, the first failure after the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "16898",
+      "why": "job 2854 is dead-lettered at 09:11:33 after 3 attempts, which is 3 leaked connections, with the traceback at worker.py line 22 in sync_inventory."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:11",
+      "why": "Pool use jumps from 3 at 09:10 to 5 of 5 at 09:11, matching the leak from job 2854."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:12",
+      "why": "Requests begin queueing for a connection (1 waiting) once the pool is saturated."
+     },
+     {
+      "kind": "log",
+      "ref": "21954",
+      "why": "job 3728 is dead-lettered at 09:15:09 with the same ValueError at worker.py line 22, after 3 more leaked connections."
+     },
+     {
+      "kind": "log",
+      "ref": "22436",
+      "why": "worker.crashed with PoolTimeout (pool size 5, in use 5, waiting 4) at 09:15:30, so the worker cannot claim jobs."
+     },
+     {
+      "kind": "log",
+      "ref": "22441",
+      "why": "GET /orders returns 503 with PoolTimeout at 09:15:30, the first customer-facing 5xx on the route."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:16",
+      "why": "GET /orders 5xx goes to 349 of 349 requests in 09:16 with 0 successful responses, matching the 100% error ratio in the alert."
+     },
+     {
+      "kind": "log",
+      "ref": "3966",
+      "why": "The same bad payload (job 650) already failed at 09:02 under the old code. The old context-manager code releases on exception, so this shows the payload issue was latent before the deploy."
+     },
+     {
+      "kind": "deploy",
+      "ref": "953ed90",
+      "why": "Changed only pool_timeout_ms from 250 to 300 in shop/config.toml at 09:13:18. It changes wait time, not connection release, so it is ruled out as the leak."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    delta = int(payload[\"delta\"])\n    with rt.pool.connection() as conn:\n        conn.execute(\"UPDATE products SET stock = stock + ? WHERE id = ?\", (delta, payload[\"product_id\"]))",
+      "old": "    conn = rt.pool.acquire()\n    delta = int(payload[\"delta\"])\n    conn.execute(\"UPDATE products SET stock = stock + ? WHERE id = ?\", (delta, payload[\"product_id\"]))\n    rt.pool.release(conn)",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Restoring the with rt.pool.connection() block from before c6a98e5 makes the connection release on every exit path, including when int() raises, so a poison sync_inventory payload can no longer shrink the pool. The poison job is then dead-lettered as before and does not block GET /orders or POST /checkout. Separately, the warehouse feed is sending non-integer deltas such as '27 pcs', which should be fixed or quarantined upstream, and connections already leaked since 09:11 may need a worker/API restart to be reclaimed.",
+    "summary": "Root cause: deploy c6a98e5 (dana, 09:09:10) rewrote sync_inventory in shop/worker.py to call rt.pool.acquire() before the failure-prone int(payload['delta']) and to call rt.pool.release(conn) only after a successful execute. When the warehouse payload has a non-integer delta (e.g. '27 pcs'), int() raises before release runs, and the connection is never returned. Each failed attempt leaks one of the 5 pooled connections. Job 2854 (3 attempts, 09:11:27-09:11:33) leaked 3 connections and pool use reached 5/5 at 09:11; job 3728 (3 attempts, 09:15:03-09:15:09) and job 3834 then exhausted the pool. From 09:15 onward, every route that needs a connection (GET /orders, POST /checkout) fails with PoolTimeout and returns 503, and the worker's own claim step fails with PoolTimeout, so queue depth climbs from 2 to 15. The 09:13 config change 953ed90 (pool_timeout_ms 250->300) only lengthened how long requests wait for a connection; it did not leak connections and is not the cause. The bad payload itself predates the deploy (job 650 failed the same way at 09:02 under the old context-manager code, which releases on exception), so the deploy turned a previously harmless poison job into a pool leak. Note: acquire/release are not defined in shop/ and I could not read the sandbox pool implementation, so the leak mechanism is inferred from the call structure in worker.py rather than confirmed in the pool code. Already-leaked connections may need a worker/API restart to be reclaimed after the revert."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c62e2e4e-069b-4a13-8f9a-4a63d88d537b",
+ "latency_ms": 27816.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18446,
+  "input_tokens": 2,
+  "output_tokens": 6244
+ }
+}

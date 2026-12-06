@@ -1,0 +1,66 @@
+{
+ "content": [
+  {
+   "text": "The evidence so far points to 2aee4b0. Its retry path no longer dead-letters or backs off: it sleeps 1s and re-queues the same job at the head of the ORDER BY id queue. Job 2199 (sync_inventory) fails on every attempt, so the single serial worker loop spends each second on it and nothing behind it runs. Throughput is zero and queue_depth grows at roughly the steady arrival rate. Payment and HTTP metrics are flat, so there is no producer spike or external outage. Next I'll confirm there are no dead-letter or scheduled-retry events after 09:08 and check whether job 2199 is the only poison job.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "event": "job.dead_lettered",
+    "group_by": "event",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "event": "job.retry_scheduled",
+    "group_by": "event",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_2",
+   "input": {
+    "level": "WARN",
+    "limit": 5,
+    "order": "newest",
+    "query": "job_id",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_3",
+   "input": {
+    "limit": 5,
+    "order": "newest",
+    "query": "2199",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "423eb8ba-c934-4c67-841d-8895be84e6e8",
+ "latency_ms": 12620.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 15610,
+  "input_tokens": 2,
+  "output_tokens": 2277
+ }
+}

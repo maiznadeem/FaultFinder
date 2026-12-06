@@ -1,0 +1,69 @@
+{
+ "content": [
+  {
+   "text": "Onset is about 09:10:00, when GET /orders p95 jumps from 1.5 ms to 976 ms and request.failed and worker.crashed start. The only deploy that lands just before that is 128a74f at 09:10:03, which drops idx_order_items_order. Next I'll read that deploy and the migration, check whether the orders path uses that index, and check the other deploys (c12fb02 pool config, 1fe2256 worker) to rule them in or out.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "128a74f"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "order_items|idx_order_items_order"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "id": "c12fb02"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "id": "1fe2256"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "GET /orders",
+    "since": "09:10:00",
+    "until": "09:11:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "07182c76-f9c4-4d68-9360-2eac69678aca",
+ "latency_ms": 9036.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 10487,
+  "cache_write_tokens": 10402,
+  "input_tokens": 4,
+  "output_tokens": 1588
+ }
+}

@@ -1,0 +1,65 @@
+{
+ "content": [
+  {
+   "text": "Rule out the payment provider and DB pool as the trigger by checking their metrics across 09:08 to 09:16, and confirm the /checkout 5xx and 2xx series timing. If payments and the pool are flat, the discount deploy dca93bd is the only remaining cause.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:08",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:08",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_requests",
+    "since": "09:08",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 5,
+    "order": "newest",
+    "query": "KeyError",
+    "service": "api",
+    "since": "09:11",
+    "until": "09:16"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "5c11c0b6-22e6-4009-8cd5-1ebb9b6b0618",
+ "latency_ms": 7578.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12679,
+  "input_tokens": 2,
+  "output_tokens": 1459
+ }
+}

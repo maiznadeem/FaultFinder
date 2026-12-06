@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "The evidence confirms a connection leak from deploy 803f42a's early-return path in list_orders. I'm submitting a diagnosis with a fix that puts back the context manager.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.95,
+    "culprit_deploy": "803f42a",
+    "culprit_location": "shop/api.py:29",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "803f42a",
+      "why": "Replaces the pooled-connection context manager with a manual acquire/release and adds an early return that never releases the connection."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:29",
+      "why": "The empty-orders return happens before rt.pool.release(conn) on line 31, so the connection is leaked."
+     },
+     {
+      "kind": "log",
+      "ref": "14782",
+      "why": "At 09:10:26, 1 s after the deploy, a GET /orders request with db_queries 1 took the empty-history path that leaks a connection."
+     },
+     {
+      "kind": "log",
+      "ref": "15101",
+      "why": "First PoolTimeout at 09:10:39 shows the pool full (size 5, in use 5, waiting 4) at shop/api.py line 26."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Connections in use jumped to the pool limit of 5, up from a normal 2-3."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "GET /orders: 0 2xx and 351 5xx, up from 0 5xx before 09:10."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:13",
+      "why": "After a partial recovery at 09:12, coinciding with the restart from deploy 73b1cd2, errors went back to 100%, so the leak recurs."
+     },
+     {
+      "kind": "deploy",
+      "ref": "73b1cd2",
+      "why": "Only changes the product cache TTL from 120 to 180 s, which cannot affect the DB pool or GET /orders."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    with rt.pool.connection() as conn:\n        orders = db.recent_orders(conn, customer_id, limit=10)\n        if not orders:\n            return {\"customer_id\": customer_id, \"orders\": []}\n        counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n",
+      "old": "    conn = rt.pool.acquire()\n    orders = db.recent_orders(conn, customer_id, limit=10)\n    if not orders:\n        return {\"customer_id\": customer_id, \"orders\": []}\n    counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n    rt.pool.release(conn)\n",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Putting back the `with rt.pool.connection()` context manager guarantees the connection goes back to the pool on every path: the early return, the normal return, and exceptions. The empty-history shortcut is kept. After this change is deployed, the restart clears the connections that already leaked.",
+    "summary": "Deploy 803f42a (lena, 09:10:25) rewrote list_orders in shop/api.py to call rt.pool.acquire() and rt.pool.release() by hand instead of using the `with rt.pool.connection()` context manager. The new early return for customers with no orders (line 29) returns before rt.pool.release(conn), so every such request leaks a connection. Any exception between acquire and release would also leak one. The first empty-history request came 1 s after the deploy (log 14782, db_queries 1). Within about 14 s all 5 pool connections were leaked, and from 09:10:39 every GET /orders request failed with PoolTimeout and returned 503 (log 15101 onward). The 5xx ratio reached 100% at 09:11. Deploy 73b1cd2 at 09:12:19 only changed the product cache TTL. Its restart briefly emptied the pool, which explains the partial recovery at 09:12 (193 2xx) before connections leaked again and errors returned to 100%."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "0a9e957d-1508-437f-a2c4-3c0de5a6ce04",
+ "latency_ms": 18153.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12110,
+  "input_tokens": 2,
+  "output_tokens": 2019
+ }
+}

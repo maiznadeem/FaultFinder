@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "Evidence is sufficient: dropped index causes full scans of order_items in GET /orders while holding a pool connection, which starves the 5-connection pool. Submit the diagnosis with a migration that restores the index.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.95,
+    "culprit_deploy": "c51d815",
+    "culprit_location": "shop/migrations/0003_drop_order_items_index.sql:3",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "c51d815",
+      "why": "Deployed at 09:10:26, it drops idx_order_items_order. The commit message only considered the nightly reports and ignored the GET /orders lookup."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:10",
+      "why": "GET /orders p95 jumps from 1.5 ms at 09:09 to 934.7 ms at 09:10 and stays near 990 ms, matching the deploy time."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts queries order_items WHERE order_id IN (...), which needs the dropped index to avoid a full scan."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:26",
+      "why": "list_orders holds the pool connection for the whole item_counts query, so each slow scan ties up a connection."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Pool use goes from 2-3 to the pool maximum of 5 at 09:10 and stays there."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "Waiting requests go from 0 to 7 at 09:10, then to 11 by 09:13, which shows pool starvation."
+     },
+     {
+      "kind": "log",
+      "ref": "15315",
+      "why": "The first request.failed, a POST /checkout 503 at 09:10:27, is a PoolTimeout with pool size 5, in use 5, waiting 7."
+     },
+     {
+      "kind": "log",
+      "ref": "15314",
+      "why": "The first worker.crashed, at 09:10:27, is the same PoolTimeout, so the worker failures are also pool starvation."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:4",
+      "why": "The pool has only 5 connections with a 250 ms timeout, so a few slow queries exhaust it. This amplifies the problem but did not start it."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- GET /orders (shop/db.py item_counts) filters order_items by order_id.\n-- Dropping this index in 0003 caused full scans and pool exhaustion.\nCREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_items_index.sql"
+     }
+    ],
+    "fix_rationale": "A new migration recreates the dropped index, so item_counts uses an index lookup again and GET /orders releases its connection quickly. That removes pool starvation, so checkout, product reads and the worker stop failing. It adds a migration instead of editing 0003, which has already been applied. The index's write cost is small next to the outage. If write speed on order_items is still a concern, handle it separately and keep the index that the read path needs.",
+    "summary": "Deploy c51d815 (09:10:26) dropped idx_order_items_order. GET /orders runs item_counts(), which filters order_items by order_id IN (...), so without the index each request does a full table scan. The scan runs while list_orders holds a pooled connection. GET /orders p95 went from ~1.5 ms to ~990 ms. The pool has only 5 connections with a 250 ms timeout, so the slow scans keep all 5 in use. Other requests then wait and fail with PoolTimeout (503), including checkout, product reads and worker runs (worker.crashed). The alert fires on GET /orders latency. The same pool exhaustion causes the checkout failures and worker crashes."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "566cba3f-1563-4935-9691-71cdd77c725a",
+ "latency_ms": 13067.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12744,
+  "input_tokens": 2,
+  "output_tokens": 1787
+ }
+}

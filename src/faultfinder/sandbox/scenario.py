@@ -119,6 +119,7 @@ class GroundTruth:
     deploy_id: str | None
     evidence_log_ids: frozenset[int]
     injection: Injection | None = None
+    change_log_ids: frozenset[int] = frozenset()  # the platform's deploy.finished line for the culprit deploy
 
     @property
     def kind(self) -> CauseKind:
@@ -171,7 +172,14 @@ class Scenario:
             commits=[c for c in self.history if c.at_ms <= now],
         )
         evidence = frozenset(line.id for line in incident.logs if line.t_ms >= t0 and fault.is_evidence(line))
-        return incident, GroundTruth(fault, plan, t0, deploy_id, evidence, self.injection)
+        landed = frozenset(
+            line.id
+            for line in incident.logs
+            if line.event == "deploy.finished" and line.fields.get("version") == deploy_id
+        )
+        return incident, GroundTruth(
+            fault, plan, t0, deploy_id, evidence, self.injection, landed if deploy_id else frozenset()
+        )
 
 
 def _cut_logs(telemetry: Telemetry, now: float) -> list[LogLine]:

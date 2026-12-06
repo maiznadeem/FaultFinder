@@ -1,0 +1,52 @@
+{
+ "content": [
+  {
+   "text": "Errors and worker crashes start at 09:18, right after deploys 33f737b (worker.py, 09:11:36) and 5740918 (config.toml, 09:15:55). Read both diffs, list metrics to find the correct 5xx metric name, and pull the first ERROR log lines around 09:17-09:19 to see what is actually failing.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "33f737b"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "5740918"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 20,
+    "order": "oldest",
+    "since": "09:17",
+    "until": "09:19"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "bc495593-dc0a-4106-86bb-ff43d72d222e",
+ "latency_ms": 4743.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 5363,
+  "input_tokens": 2,
+  "output_tokens": 847
+ }
+}

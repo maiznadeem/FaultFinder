@@ -1,0 +1,46 @@
+{
+ "content": [
+  {
+   "text": "Errors on POST /checkout started at 09:11:31, the same second deploy dc739ae landed, and every one is a KeyError at shop/api.py:48. Next I'll read that deploy's diff and the code around line 48 to confirm the cause and get the exact text for a fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "dc739ae"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "end_line": 80,
+    "path": "shop/api.py",
+    "start_line": 1
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "203de3df-808f-4b4c-9611-5e8ce5bbb7be",
+ "latency_ms": 4688.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 7384,
+  "input_tokens": 2,
+  "output_tokens": 420
+ }
+}

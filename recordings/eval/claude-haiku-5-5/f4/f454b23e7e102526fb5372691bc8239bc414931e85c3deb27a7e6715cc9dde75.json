@@ -1,0 +1,49 @@
+{
+ "content": [
+  {
+   "text": "Check the 5xx error logs on POST /checkout from 09:00 to 09:14, grouped by exception type, to see when errors started and what kind they are. In parallel, list the deploys to find any change shipped just before the alert.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "query": "/checkout",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "level": "ERROR",
+    "limit": 20,
+    "order": "oldest",
+    "query": "/checkout",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b16a06a9-4dda-41ee-bee1-e92311395668",
+ "latency_ms": 3513.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4457,
+  "input_tokens": 2,
+  "output_tokens": 464
+ }
+}

@@ -1,0 +1,79 @@
+{
+ "content": [
+  {
+   "text": "Submit an external_dependency diagnosis with no culprit deploy and no code fix. Checkout 5xx started at 09:11, when the payment provider began timing out and returning 503s. Nothing was deployed at 09:11; the closest deploys were harmless and fell on either side of the onset.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.9,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:11",
+      "why": "Provider call outcomes went from about 100% ok (215 ok, 0 timeout at 09:10) to 114 ok, 287 timeout and 21 error at 09:11, and stayed that way through 09:15."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:11",
+      "why": "Provider p95 latency jumped from about 486 ms to the 1500 ms timeout cap at 09:11 and stayed there."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout 5xx went from 0 to 145 per minute at 09:11 (178 at 09:12), the same minute the provider failures began."
+     },
+     {
+      "kind": "log",
+      "ref": "16247",
+      "why": "First checkout 502, at 09:11:13: PaymentTimeout raised from payments.charge, where the provider did not answer within 1500 ms."
+     },
+     {
+      "kind": "log",
+      "ref": "16357",
+      "why": "The provider itself returned 503 Service Unavailable, which shows trouble on its side and not on ours."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:11",
+      "why": "Checkout p95 of about 3204 ms matches two 1500 ms timeouts plus the 200 ms retry backoff. Our retry logic is behaving as designed against a provider that is not answering."
+     },
+     {
+      "kind": "deploy",
+      "ref": "5af8fd0",
+      "why": "Only adds a docstring to recent_orders in shop/db.py, so it cannot affect payments. Its 09:05 provider latency blip cleared by 09:07."
+     },
+     {
+      "kind": "deploy",
+      "ref": "91d3ccb",
+      "why": "Only changes product_ttl_s from 120 to 180, and it was deployed at 09:13:02, two minutes after checkout errors began at 09:11."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "timeout_ms=1500 and max_retries=1 have not changed since the initial import. Neither deploy touched the [payments] settings."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "The cause is outside this codebase: the payment provider is timing out and returning 503s. Neither deploy is related, so rolling back would not help. Raising timeouts or adding retries would only make checkout slower and add load on a provider that is already failing. The right steps are to escalate to the provider or check its status page, and to consider a failover processor or degraded checkout until it recovers.",
+    "summary": "The payment provider started failing at about 09:11. About 75-80% of charge calls hit our 1500 ms timeout (PaymentTimeout), and some others came back with 503 Service Unavailable (PaymentDeclined). shop/payments.py retries once and then raises. The checkout handler turns that into a 502, so POST /checkout 5xx went from 0 to about 150-178 per minute (55-69% of checkouts). No change of ours explains this. Our payments config (timeout_ms=1500, max_retries=1) has not changed since the initial import. Deploy 5af8fd0 (09:05:51) only added a docstring to db.py. Deploy 91d3ccb (09:13:02) only changed the product cache TTL, and it landed after the errors had already started."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "75e0e09e-629b-456d-a91f-fadd658fae78",
+ "latency_ms": 15772.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11985,
+  "input_tokens": 2,
+  "output_tokens": 1693
+ }
+}

@@ -158,3 +158,17 @@ number, renamed "citations aimed at the fault itself". It is not used to grade.
 reasoning. Agents cited the queries a dropped index used to serve, and an innocent deploy in order to rule it
 out. Grading those down would reward thinner explanations. What decides "solved" is unchanged: grounding needs
 at least one cited log line from the fault, and, for a change of ours, the change itself.
+
+## 15. Two grader gaps found by reading failures, fixed and re-graded
+
+Every unsolved run is read before its number is reported. Two of them were grader gaps, not agent
+mistakes. Both rules were widened as little as possible, and every stored result was re-scored with
+`faultfinder regrade`:
+- **Payment faults** counted only stack traces as evidence. The payments client's own `charge_failed`
+  warning ("no answer within 1500 ms", "503") is as direct, and Sonnet's correct diagnosis cited it.
+- **Citing the change** required the deploy id or a changed file. Opus cited the platform's
+  `deploy.finished` line for the culprit deploy instead, which names the same change and when it
+  landed. That line now counts; other log lines still do not.
+
+Changing a grader after seeing results invites tuning it to the results. The guard is that each change
+is narrow, written down here with the run that prompted it, and covered by a regression test.

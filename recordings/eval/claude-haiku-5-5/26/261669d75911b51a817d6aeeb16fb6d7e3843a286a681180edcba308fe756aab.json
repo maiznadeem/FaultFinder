@@ -1,0 +1,30 @@
+{
+ "content": [
+  {
+   "text": "Verifying the retry hypothesis with the worker code and retry/dead-letter counts before ruling in or out the payment and pool causes.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "event": "job.retry_scheduled",
+    "limit": 20,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "deb1cac3-455c-4f4f-8f28-ec9cb896328e",
+ "latency_ms": 14046.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 15043,
+  "cache_write_tokens": 15689,
+  "input_tokens": 4,
+  "output_tokens": 2696
+ }
+}

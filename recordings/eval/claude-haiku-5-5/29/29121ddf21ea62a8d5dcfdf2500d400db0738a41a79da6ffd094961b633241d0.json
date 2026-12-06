@@ -1,0 +1,100 @@
+{
+ "content": [
+  {
+   "text": "The evidence already points to one cause: cef26d8 adds an early return in list_orders (shop/api.py:28-29) that skips rt.pool.release(conn). Each empty-history GET /orders request leaks a connection, the pool of 5 saturates within a minute of the deploy, and every route that needs a connection then fails with PoolTimeout. I'm submitting the diagnosis with a minimal fix (release before the early return) for human review.",
+   "type": "text"
+  },
+  {
+   "id": "cc10_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.92,
+    "culprit_deploy": "cef26d8",
+    "culprit_location": "shop/api.py:28-29",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "cef26d8",
+      "why": "Changes list_orders to acquire() a connection without the with-block, and adds an early return that skips release (diff, shop/api.py lines 25-35)."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:29",
+      "why": "Early return for empty orders exits before rt.pool.release(conn) at line 31, leaking one connection per empty-history request."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:4",
+      "why": "pool_size = 5, so five leaked connections exhaust the pool."
+     },
+     {
+      "kind": "log",
+      "ref": "15751",
+      "why": "First request.failed at 09:10:51.448Z: GET /orders PoolTimeout, pool size 5, in use 5, 3 waiting, 34 s after the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "14949",
+      "why": "platform deploy.finished for cef26d8 at 09:10:17.304Z; no reclaim or leak event follows."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Pool reaches 5 of 5 at 09:10, up from a steady 2-3 before the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "Requests begin queueing for connections at 09:10."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:10",
+      "why": "GET /orders mean queries per request falls from about 1.95 to 1.7 at 09:10 and to 0 from 09:11, consistent with early-return requests that never finish."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:10",
+      "why": "GET /orders 2xx drops from 312/min to 0 at 09:11 and 5xx rises to 324-377/min, showing the route is fully failing."
+     },
+     {
+      "kind": "log",
+      "ref": "15790",
+      "why": "Sample PoolTimeout for GET /orders with the failing line at shop/api.py:26 (conn = rt.pool.acquire()), showing the pool, not the query, is the failure."
+     },
+     {
+      "kind": "log",
+      "ref": "2772",
+      "why": "Pre-incident worker dead letter (sync_inventory ValueError '36 pcs') at 09:01:53, before both deploys; it is a separate, pre-existing issue and not the cause."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:21",
+      "why": "The deploy 6fedd01 change is only a string in send_receipt; no send_receipt or mailer errors appear in the logs (cc9_1 returned no matches), so it is ruled out."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        rt.pool.release(conn)\n        return {\"customer_id\": customer_id, \"orders\": []}",
+      "old": "        return {\"customer_id\": customer_id, \"orders\": []}",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Releasing the connection before the early return restores the pre-deploy invariant that every acquired connection is returned, which stops the leak and lets the pool recover once the leaked connections are gone (a restart or redeploy is needed to reclaim the five already held). Follow-up for review: the new code also leaks on any exception between acquire and release, because it dropped the 'with rt.pool.connection()' block that handled this. Restoring that block (as in get_product and checkout) would be the more robust fix, and it is the right call if reviewers prefer it over the minimal edit.",
+    "summary": "Deploy cef26d8 (lena, 09:10:17, 'Short-circuit empty order history') rewrote list_orders to take a connection with rt.pool.acquire() instead of the 'with rt.pool.connection()' block. Its new early return for an empty order history (shop/api.py:28-29) exits without calling rt.pool.release(conn) at line 31, so every GET /orders request for a customer with no orders leaks one of the 5 pooled connections (pool_size=5, config.toml:4). Nothing reclaims leaked connections: no platform reclaim or leak events exist, and the platform's only events are deploy.finished. After about five leaks the pool is exhausted. From 09:10:51 every request that needs a connection (GET /orders, POST /checkout, GET /products/{id}, and worker jobs) waits 250 ms and raises PoolTimeout, which maps to HTTP 503. Successful GET /orders responses drop from 312/min at 09:10 to 0 by 09:11, and 5xx rises to about 350/min. Checkout and worker failures are knock-on effects of the same exhausted pool, not separate faults. The worker deploy 6fedd01 only changes a subject-line string; its send_receipt path logs no errors, and the worker's only dead letters are pre-existing ValueError failures at 09:01 and 09:03 that stop before the deploy. Payments are healthy (no timeouts or errors, calls stop only because checkouts stop). The leak is confirmed by db_queries_per_request for GET /orders falling from about 1.95 to 1.7 at 09:10 and 0 from 09:11, when requests stop completing."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d19a7e38-c8e6-4633-b8db-f79344b7be8f",
+ "latency_ms": 23284.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 24821,
+  "input_tokens": 2,
+  "output_tokens": 4885
+ }
+}

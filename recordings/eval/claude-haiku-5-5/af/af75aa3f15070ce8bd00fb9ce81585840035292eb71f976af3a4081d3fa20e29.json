@@ -1,0 +1,64 @@
+{
+ "content": [
+  {
+   "text": "Payment latency and timeout/error outcomes all step up at 09:09 with no code or config change of ours touching payments. Look for provider-side messages (provider, maintenance, rate limit, 503) in the logs around 09:08\u201309:10, check WARN volume by service for any other onset, and sample the charge_failed warnings to confirm the error text matches the provider.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "query": "provider",
+    "since": "09:07",
+    "until": "09:10"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "group_by": "service",
+    "level": "WARN",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_2",
+   "input": {
+    "event": "payments.charge_failed",
+    "limit": 10,
+    "order": "oldest",
+    "since": "09:08",
+    "until": "09:10"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_3",
+   "input": {
+    "group_by": "level",
+    "query": "payment",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "451f0eb2-f683-45a7-86a6-6c98cf727c57",
+ "latency_ms": 7352.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14441,
+  "input_tokens": 2,
+  "output_tokens": 1336
+ }
+}

@@ -1,0 +1,52 @@
+{
+ "content": [
+  {
+   "text": "Start from the alert: check when queue depth began rising and what worker throughput looked like, list deploys to find what changed shortly before 09:00, and look at worker log events by type for the same window.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "event",
+    "service": "worker",
+    "since": "08:50",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "08:50",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "5c750845-b384-4400-928f-fbcb14684a63",
+ "latency_ms": 3183.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 989,
+  "cache_write_tokens": 4125,
+  "input_tokens": 2,
+  "output_tokens": 453
+ }
+}

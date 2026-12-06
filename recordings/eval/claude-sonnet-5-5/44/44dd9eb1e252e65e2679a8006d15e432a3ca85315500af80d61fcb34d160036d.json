@@ -1,0 +1,50 @@
+{
+ "content": [
+  {
+   "text": "Confirm checkouts succeeded after 63193ab (09:09:47) up to the first failure at 09:10:04, which would clear the deploy and point to the payment provider.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "event": "checkout.completed",
+    "limit": 15,
+    "order": "oldest",
+    "since": "09:09:47",
+    "until": "09:10:06"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "level": "WARN",
+    "limit": 10,
+    "order": "oldest",
+    "since": "09:09:47",
+    "until": "09:10:05"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_2",
+   "input": {
+    "pattern": "payments\\.charge|timeout_ms"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c1a2a78f-725f-4832-af5f-8b3bcbb4fdd5",
+ "latency_ms": 8175.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16503,
+  "input_tokens": 2,
+  "output_tokens": 842
+ }
+}

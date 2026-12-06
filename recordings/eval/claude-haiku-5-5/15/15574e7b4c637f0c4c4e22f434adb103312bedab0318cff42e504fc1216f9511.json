@@ -1,0 +1,50 @@
+{
+ "content": [
+  {
+   "text": "The evidence points to a8f88f5: retries now run in place with no attempt cap, so job 3012 monopolizes the single worker. Before submitting, I'll rule out two alternatives. First, check whether any job.retry_scheduled lines exist, which would show the old backoff path was ever used. Second, check whether payment provider metrics moved, which would indicate an external cause.",
+   "type": "text"
+  },
+  {
+   "id": "cc10_0",
+   "input": {
+    "event": "job.retry_scheduled",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc10_1",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc10_2",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c357daaa-4e0d-40e1-9066-ce6f0dd310fd",
+ "latency_ms": 11382.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18915,
+  "input_tokens": 2,
+  "output_tokens": 1875
+ }
+}

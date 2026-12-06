@@ -158,3 +158,38 @@ def test_hard_cases_spot_check_against_the_manifest() -> None:
 def test_core_case_seeds_do_not_move_when_faults_are_added() -> None:
     """Cases are numbered within the core tier only, so new faults never change existing incidents."""
     assert [c.seed for c in dataset.cases()[:7]] == [1000, 1001, 1002, 1003, 1004, 1005, 1037]
+
+
+def test_payment_warnings_count_as_evidence_of_payment_faults() -> None:
+    """Regression: a correct, grounded diagnosis citing the client's charge_failed warnings was graded ungrounded."""
+    incident, truth = build(dataset.by_id()["payment_provider_outage-2"]).run()
+    warnings = {
+        line.id for line in incident.logs if line.event == "payments.charge_failed" and line.t_ms >= truth.fault_at_ms
+    }
+    assert warnings and warnings <= truth.evidence_log_ids
+
+
+def test_regrading_an_unchanged_result_changes_nothing(bundle_case: Case3) -> None:
+    from faultfinder.evals.runner import regrade  # noqa: PLC0415
+
+    scenario, _, truth = bundle_case
+    result = _result("x", True, 0.1).model_copy(update={"case_id": scenario.case.id, "fault": scenario.case.fault})
+    diagnosis = _diagnosis(truth)
+    graded = grade(diagnosis, truth, HEALTHY)
+    result = result.model_copy(update={"diagnosis": diagnosis, "grades": graded, "solved": graded.solved})
+    assert regrade(result, scenario.case) == result
+
+
+def test_citing_the_culprit_deploy_landing_counts_as_citing_the_change(bundle_case: Case3) -> None:
+    """Regression: Opus cited the platform's deploy.finished line for the culprit instead of the deploy id."""
+    _, incident, truth = bundle_case
+    (landed,) = truth.change_log_ids
+    assert incident.logs[landed - 1].fields["version"] == truth.deploy_id
+    evidence = [
+        {"kind": "log", "ref": str(min(truth.evidence_log_ids)), "why": "w"},
+        {"kind": "log", "ref": str(landed), "why": "the culprit deploy landed here"},
+    ]
+    assert grade(_diagnosis(truth, evidence=evidence), truth, HEALTHY).grounded
+    other = next(line.id for line in incident.logs if line.event == "deploy.finished" and line.id != landed)
+    evidence[1]["ref"] = str(other)  # another deploy's landing line does not count
+    assert not grade(_diagnosis(truth, evidence=evidence), truth, HEALTHY).grounded

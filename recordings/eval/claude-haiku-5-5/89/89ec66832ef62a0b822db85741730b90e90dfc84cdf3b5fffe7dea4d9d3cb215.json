@@ -1,0 +1,18 @@
+{
+ "content": [
+  {
+   "text": "Placeholder to keep the tool-call envelope consistent; no diagnosis yet.",
+   "type": "text"
+  }
+ ],
+ "id": "aa00b004-3d59-4e05-9e93-9571bf30f353",
+ "latency_ms": 8807.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "end_turn",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11862,
+  "input_tokens": 2,
+  "output_tokens": 1639
+ }
+}

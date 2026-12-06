@@ -1,0 +1,70 @@
+{
+ "content": [
+  {
+   "text": "The evidence is conclusive: a91b619's dictionary lookup throws KeyError for cart sizes other than 2 or 4. Submit the diagnosis with a small tiered-lookup fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.97,
+    "culprit_deploy": "a91b619",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "log",
+      "ref": "12876",
+      "why": "First checkout failure at 09:08:48.903, the same second as deploy a91b619, with KeyError: 3 at shop/api.py line 48."
+     },
+     {
+      "kind": "deploy",
+      "ref": "a91b619",
+      "why": "The diff adds BUNDLE_DISCOUNT_PCT = {2: 5, 4: 10} and indexes it with len(items) for every cart with more than one item, with no fallback for other sizes."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "BUNDLE_DISCOUNT_PCT[len(items)] throws KeyError for cart sizes 3, 5 and up."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "The table has keys only for 2 and 4."
+     },
+     {
+      "kind": "log",
+      "ref": "12933",
+      "why": "Repeated identical KeyError: 3 tracebacks on POST /checkout."
+     },
+     {
+      "kind": "deploy",
+      "ref": "a3b3656",
+      "why": "Comment-only change to config.toml at 09:10:28, after errors had already started, so it is ruled out."
+     }
+    ],
+    "fix": [
+     {
+      "new": "            pct = max((p for n, p in BUNDLE_DISCOUNT_PCT.items() if n <= len(items)), default=0)\n            total -= total * pct // 100",
+      "old": "            total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Choosing the highest tier the cart reaches, instead of requiring an exact key match, means a lookup can never raise KeyError. Carts of 3 get 5% and carts of 5 or more get 10%, which is presumably the intended tiered behavior. Rolling back a91b619 is an equally valid immediate mitigation.",
+    "summary": "Deploy a91b619 (09:08:48) added a bundle discount to checkout: total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100, with BUNDLE_DISCOUNT_PCT = {2: 5, 4: 10}. Any cart with more than one product whose product count is not exactly 2 or 4 (3, 5, ...) raises KeyError at shop/api.py:48, so POST /checkout returns 500. Errors begin the same second as the deploy and every ERROR line in the window is a KeyError."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "4b743753-1853-441b-b376-71576ae02b64",
+ "latency_ms": 16476.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 8885,
+  "input_tokens": 2,
+  "output_tokens": 1916
+ }
+}

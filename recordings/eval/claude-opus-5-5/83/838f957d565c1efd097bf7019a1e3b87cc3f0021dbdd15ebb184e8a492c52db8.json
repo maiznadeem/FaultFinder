@@ -1,0 +1,51 @@
+{
+ "content": [
+  {
+   "text": "Establish when GET /orders latency rose and what deployed around then; check latency metric, deploys, and log event breakdown.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_latency_p95"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "event",
+    "level": "WARN",
+    "service": "api"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "beb17b28-cb80-4563-bf16-5d7dd9c3fe6e",
+ "latency_ms": 3357.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4356,
+  "input_tokens": 2,
+  "output_tokens": 281
+ }
+}

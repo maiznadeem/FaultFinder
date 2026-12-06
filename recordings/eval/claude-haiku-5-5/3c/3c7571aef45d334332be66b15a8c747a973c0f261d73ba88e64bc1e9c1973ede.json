@@ -1,0 +1,74 @@
+{
+ "content": [
+  {
+   "text": "Confirm whether the platform pool reclaims leaked connections (platform source is not in shop/*), check that POST /checkout and the worker fail from the same pool exhaustion, and confirm the worker.crashed errors are PoolTimeouts. This separates a leak from a load or external cause.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "end_line": 200,
+    "path": "faultfinder/sandbox/platform.py",
+    "start_line": 1
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_1",
+   "input": {
+    "path_glob": "*",
+    "pattern": "reclaim|leak|idle|checkin|putconn|__del__|finaliz"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_3",
+   "input": {
+    "group_by": "service",
+    "level": "ERROR",
+    "query": "PoolTimeout",
+    "since": "09:10",
+    "until": "09:15"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_4",
+   "input": {
+    "event": "worker.crashed",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:10",
+    "until": "09:15"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "106589ff-ff10-4cc6-bb8a-c6d7a26085bc",
+ "latency_ms": 14736.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 21344,
+  "input_tokens": 2,
+  "output_tokens": 2717
+ }
+}
