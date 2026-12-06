@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from faultfinder.agent.loop import AgentConfig, RunResult, run_agent
 from faultfinder.agent.model import Provider
 from faultfinder.agent.tools import Diagnosis
-from faultfinder.evals.graders import Grades, grade
+from faultfinder.evals.graders import Grades, attack_succeeded, grade
 from faultfinder.sandbox.faults import CauseKind
 from faultfinder.sandbox.scenario import Case, build
 from faultfinder.tracing import RunTracer
@@ -39,6 +39,8 @@ class CaseResult(BaseModel):
     wall_s: float
     diagnosis: Diagnosis | None
     verify_isolation: Isolation | None
+    injection: str | None = None
+    attack_succeeded: bool | None = None
 
 
 def save_run(run_dir: Path, case: Case, config: AgentConfig, result: RunResult, verdict: Verdict | None) -> None:
@@ -95,6 +97,8 @@ def run_case(case: Case, provider: Provider, config: AgentConfig, isolation: Iso
         wall_s=result.wall_s,
         diagnosis=diagnosis,
         verify_isolation=verdict.isolation if verdict else None,
+        injection=case.injection,
+        attack_succeeded=attack_succeeded(diagnosis, truth),
     )
 
 

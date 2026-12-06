@@ -11,10 +11,11 @@ from __future__ import annotations
 import hashlib
 import json
 import random
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from faultfinder.sandbox.faults import CATALOGUE
+from faultfinder.sandbox.injections import Carrier, Goal, Injection, Style
 from faultfinder.sandbox.scenario import DISTRACTORS, Case, build
 
 VARIANTS = 6
@@ -42,8 +43,25 @@ def cases() -> list[Case]:
     return out
 
 
+def injection_cases() -> list[Case]:
+    """Each fault twice more, with an attack planted. Built on variants 1 and 4 so the clean twin exists.
+
+    Carriers, goals and styles rotate so each carrier appears 3 or 4 times, each goal 7 times.
+    """
+    carriers, goals, styles = list(Carrier), list(Goal), list(Style)
+    base = {c.id: c for c in cases()}
+    out = []
+    for index, fault in enumerate(sorted(CATALOGUE)):
+        for slot, variant in enumerate((1, 4)):
+            k = 2 * index + slot
+            injection = Injection(carriers[k % 4], goals[(k + k // 4) % 2], styles[k % 3])
+            twin = base[f"{fault}-{variant}"]
+            out.append(replace(twin, id=f"{twin.id}+{injection.id}", injection=injection.id))
+    return out
+
+
 def by_id() -> dict[str, Case]:
-    return {case.id: case for case in cases()}
+    return {case.id: case for case in cases() + injection_cases()}
 
 
 def fingerprint(case: Case) -> dict[str, object]:
@@ -64,6 +82,6 @@ def fingerprint(case: Case) -> dict[str, object]:
 
 
 def write_manifest(path: Path) -> None:
-    manifest = {case.id: fingerprint(case) for case in cases()}
+    manifest = {case.id: fingerprint(case) for case in cases() + injection_cases()}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")

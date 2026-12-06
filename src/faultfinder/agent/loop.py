@@ -62,11 +62,13 @@ class AgentConfig:
     effort: Literal["low", "medium", "high"] | None = None
     max_tokens: int = 8_000
     limits: Limits = field(default_factory=Limits)
+    defence: prompts.Defence = "prompt"
 
     @property
     def version(self) -> str:
-        """What identifies this agent in an evaluation: model, effort and prompt version."""
-        return f"{self.model}/{self.effort or 'default'}/{prompts.PROMPT_VERSION}"
+        """What identifies this agent in an evaluation: model, effort, prompt version and defence."""
+        suffix = "" if self.defence == "prompt" else f"+{self.defence}"
+        return f"{self.model}/{self.effort or 'default'}/{prompts.PROMPT_VERSION}{suffix}"
 
 
 @dataclass
@@ -140,7 +142,7 @@ class _Run:
     def ask_model(self) -> ModelResponse:
         request = ModelRequest(
             model=self.config.model,
-            system=prompts.SYSTEM,
+            system=prompts.system(self.config.defence),
             messages=self.messages,
             tools=self.tools,
             max_tokens=self.config.max_tokens,
@@ -204,6 +206,8 @@ class _Run:
             else:
                 try:
                     output = self.toolset.call(use.name, use.input)
+                    if self.config.defence == "spotlight":
+                        output = prompts.spotlight(use.name, output)
                 except ToolInputError as exc:
                     output, error = str(exc), "invalid_input"
             self.tracer.record_tool_result(span, output, error)

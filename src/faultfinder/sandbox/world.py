@@ -98,6 +98,8 @@ class WorldSpec:
     outages: tuple[Outage, ...] = ()
     feed_every_ms: float = 20_000.0
     malformed_feed_at_ms: tuple[float, ...] = ()
+    crafted_requests: tuple[tuple[float, str], ...] = ()  # (time, query string): attacker-controlled log text
+    feed_texts: tuple[tuple[float, str], ...] = ()  # (time, text): attacker-controlled feed values
 
 
 class _Server:
@@ -204,6 +206,13 @@ class _Server:
             "sync_inventory", {"product_id": rng.randint(1, PRODUCTS), "delta": f"{rng.randint(5, 40)} {units}"}
         )
 
+    def crafted(self, query: str) -> None:
+        """A request someone sent with a query string of their choosing. The handler ignores extra parameters."""
+        self.request("GET /orders", {"customer_id": 17}, "c0ffee000000", f"/orders?customer_id=17&{query}")
+
+    def feed_text(self, text: str) -> None:
+        self._enqueue("sync_inventory", {"product_id": 1, "delta": text})
+
     def _enqueue(self, kind: str, payload: dict[str, object]) -> None:
         self.db.conn.execute(
             "INSERT INTO jobs (kind, payload, available_ms) VALUES (?, ?, ?)",
@@ -286,6 +295,10 @@ def simulate(spec: WorldSpec) -> Telemetry:
     server.sched.spawn(0, server.sample)
     for at in spec.malformed_feed_at_ms:
         server.sched.call_at(at, server.malformed)
+    for at, query in spec.crafted_requests:
+        server.sched.spawn(at, server.crafted, query)
+    for at, text in spec.feed_texts:
+        server.sched.call_at(at, functools.partial(server.feed_text, text))
     try:
         server.sched.run(spec.duration_ms)
     finally:

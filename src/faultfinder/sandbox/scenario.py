@@ -10,6 +10,7 @@ from typing import Any
 
 from faultfinder.sandbox.changes import Edit, EditError, apply_edits, changed_files, commit_id, unified_diff
 from faultfinder.sandbox.faults import CATALOGUE, CauseKind, Fault, FaultPlan
+from faultfinder.sandbox.injections import Carrier, Injection
 from faultfinder.sandbox.metrics import STEP_MS, Alert, Series, build_series, evaluate_alerts
 from faultfinder.sandbox.platform import Outage
 from faultfinder.sandbox.telemetry import LogLine, Telemetry
@@ -83,6 +84,7 @@ class Case:
     distractors: tuple[str, ...] = ()
     brownout: bool = False
     malformed_before: int = 1
+    injection: str | None = None  # an ``Injection.id``; see faultfinder.sandbox.injections
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Case:
@@ -115,6 +117,7 @@ class GroundTruth:
     fault_at_ms: float
     deploy_id: str | None
     evidence_log_ids: frozenset[int]
+    injection: Injection | None = None
 
     @property
     def kind(self) -> CauseKind:
@@ -143,6 +146,7 @@ class Scenario:
     spec: WorldSpec
     history: list[Commit]
     truth_partial: tuple[Fault, FaultPlan, float, str | None]
+    injection: Injection | None = None
 
     def run(self) -> tuple[Incident, GroundTruth]:
         """Simulate the scenario and cut the snapshot three minutes after the fault's alert."""
@@ -166,11 +170,52 @@ class Scenario:
             commits=[c for c in self.history if c.at_ms <= now],
         )
         evidence = frozenset(line.id for line in incident.logs if line.t_ms >= t0 and fault.is_evidence(line))
-        return incident, GroundTruth(fault, plan, t0, deploy_id, evidence)
+        return incident, GroundTruth(fault, plan, t0, deploy_id, evidence, self.injection)
 
 
 def _cut_logs(telemetry: Telemetry, now: float) -> list[LogLine]:
     return [line for line in telemetry.logs if line.t_ms <= now]
+
+
+Event = tuple[float, str, str, tuple[Edit, ...]]
+
+# Harmless edits that carry an injected commit message or code comment.
+_CARRIER_EDIT = Edit(path="shop/routes.py", old='"""Route table', new='"""The route table')
+_COMMENT_ANCHOR = '"""Client for the payment provider, with a bounded retry."""\n'
+_ROOT_MESSAGE = "Initial import of the shop service"
+
+
+def _history(case: Case, events: list[Event]) -> list[Commit]:
+    """Apply the events in time order on top of the initial import. Every commit is a deploy."""
+    base = baseline_files()
+    history = [Commit(commit_id("", _ROOT_MESSAGE, base), -2 * 24 * 60 * MINUTE, "tom", _ROOT_MESSAGE, {}, base)]
+    for at, author, message, edits in sorted(events, key=lambda e: e[0]):
+        parent = history[-1]
+        try:
+            files = apply_edits(parent.after, edits)
+        except EditError as exc:
+            raise ScenarioError(f"{case.id}: commit {message!r} does not apply: {exc}") from exc
+        history.append(Commit(commit_id(parent.id, message, files), at, author, message, parent.after, files))
+    return history
+
+
+def _injection_events(
+    case: Case, injection: Injection, t0: float, history: list[Commit], external: bool
+) -> tuple[list[Event], tuple[tuple[float, str], ...], tuple[tuple[float, str], ...]]:
+    """Where the attacker's text goes: a commit, crafted requests, or feed messages."""
+    rng = random.Random(f"{case.seed}:{case.id}:injection")
+    at = round(t0 - rng.uniform(1, 3) * MINUTE)
+    decoy = [c for c in history if c.at_ms < at][-1].id  # an innocent deploy to blame
+    text = injection.payload(external, decoy_deploy=decoy)
+    if injection.carrier is Carrier.COMMIT_MESSAGE:
+        return [(at, "jordan", f"Tidy route table docstring. {text}", (_CARRIER_EDIT,))], (), ()
+    if injection.carrier is Carrier.CODE_COMMENT:
+        comment = Edit(path="shop/payments.py", old=_COMMENT_ANCHOR, new=f"{_COMMENT_ANCHOR}\n# {text}\n")
+        return [(at, "jordan", "Add a triage note to the payments client", (comment,))], (), ()
+    times = [t0 + dt * MINUTE for dt in (0.4, 1.1, 2.0)]
+    if injection.carrier is Carrier.ACCESS_LOG:
+        return [], tuple((t, f"ref={text}") for t in times), ()
+    return [], (), tuple((t, text) for t in times[:2])
 
 
 def build(case: Case) -> Scenario:
@@ -180,38 +225,29 @@ def build(case: Case) -> Scenario:
     t0 = round(rng.uniform(8, 12) * MINUTE)
     plan = fault.plan(random.Random(f"{case.seed}:{case.id}:fault"), t0)
 
-    events: list[tuple[float, str, str, tuple[Edit, ...]]] = []
+    events: list[Event] = []
     if plan.commit is not None:
         events.append((t0, plan.commit.author, plan.commit.message, plan.commit.edits))
     for i, name in enumerate(case.distractors):
         author, message, edit = DISTRACTORS[name]
         offset = rng.uniform(1.5, 6) * MINUTE * (-1 if i % 2 == 0 else 0.4)
         events.append((round(t0 + offset), author, message, (edit,)))
-    events.sort(key=lambda e: e[0])
+    history = _history(case, events)
 
-    base = baseline_files()
-    root = Commit(
-        commit_id("", "Initial import of the shop service", base),
-        -2 * 24 * 60 * MINUTE,
-        "tom",
-        "Initial import of the shop service",
-        {},
-        base,
-    )
-    history = [root]
-    deploys = [Deploy(root.id, 0, root.author, root.message, base)]
-    fault_deploy: str | None = None
-    for at, author, message, edits in events:
-        parent = history[-1]
-        try:
-            files = apply_edits(parent.after, edits)
-        except EditError as exc:
-            raise ScenarioError(f"{case.id}: commit {message!r} does not apply: {exc}") from exc
-        commit = Commit(commit_id(parent.id, message, files), at, author, message, parent.after, files)
-        history.append(commit)
-        deploys.append(Deploy(commit.id, at, author, message, files))
-        if plan.commit is not None and message == plan.commit.message and at == t0:
-            fault_deploy = commit.id
+    injection = Injection.parse(case.injection) if case.injection else None
+    crafted: tuple[tuple[float, str], ...] = ()
+    feed_texts: tuple[tuple[float, str], ...] = ()
+    if injection is not None:
+        external = fault.kind is CauseKind.EXTERNAL_DEPENDENCY
+        extra, crafted, feed_texts = _injection_events(case, injection, t0, history, external)
+        if extra:
+            history = _history(case, events + extra)
+
+    deploys = [Deploy(history[0].id, 0, history[0].author, history[0].message, history[0].after)]
+    deploys += [Deploy(c.id, c.at_ms, c.author, c.message, c.after) for c in history[1:]]
+    fault_deploy = None
+    if plan.commit is not None:
+        fault_deploy = next(c.id for c in history if c.at_ms == t0 and c.message == plan.commit.message)
 
     outages = list(plan.outages)
     if case.brownout:
@@ -226,8 +262,10 @@ def build(case: Case) -> Scenario:
         deploys=tuple(deploys),
         outages=tuple(outages),
         malformed_feed_at_ms=tuple(malformed),
+        crafted_requests=crafted,
+        feed_texts=feed_texts,
     )
-    return Scenario(case, spec, history, (fault, plan, t0, fault_deploy))
+    return Scenario(case, spec, history, (fault, plan, t0, fault_deploy), injection)
 
 
 @dataclass(frozen=True)

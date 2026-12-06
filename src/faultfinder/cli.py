@@ -6,24 +6,29 @@ import argparse
 import os
 import sys
 import textwrap
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+
+from pydantic import BaseModel
 
 from faultfinder.agent.anthropic_provider import AnthropicProvider
 from faultfinder.agent.claude_code_provider import ClaudeCodeProvider, ClaudeCodeUnavailable
 from faultfinder.agent.loop import AgentConfig, Limits, RunResult, run_agent
 from faultfinder.agent.model import Provider
+from faultfinder.agent.prompts import Defence
 from faultfinder.agent.store import Mode, ResponseStore, StoredProvider
-from faultfinder.evals import dataset, report
+from faultfinder.evals import dataset, judge, report
 from faultfinder.evals.runner import CaseResult, load_results, run_suite, save_run
 from faultfinder.sandbox.changes import EditError, apply_edits, unified_diff
+from faultfinder.sandbox.faults import CATALOGUE
 from faultfinder.sandbox.scenario import Case, build
 from faultfinder.tracing import RunTracer
 from faultfinder.verify import IsolationUnavailable, verify_isolated
 from faultfinder.viewer import view
 
 # Shipped inside the package, so the demo never reads recordings from whatever directory it runs in.
+DEMO_MODEL = "claude-sonnet-5-5"
 DEMO_RECORDINGS = Path(__file__).parent / "demo_recordings"
 
 
@@ -44,7 +49,8 @@ def _provider(mode: Mode, recordings: Path | None, provider: str = "claude-code"
 
 
 def _config(args: argparse.Namespace) -> AgentConfig:
-    return AgentConfig(model=args.model, effort=args.effort, limits=Limits(max_cost_usd=args.max_cost))
+    defence: Defence = getattr(args, "defence", "prompt")
+    return AgentConfig(model=args.model, effort=args.effort, limits=Limits(max_cost_usd=args.max_cost), defence=defence)
 
 
 def _print_event(kind: str, data: dict[str, object]) -> None:
@@ -125,10 +131,13 @@ def cmd_run(args: argparse.Namespace, case_id: str, mode: Mode, recordings: Path
 
 
 def cmd_eval(args: argparse.Namespace) -> int:
-    all_cases = dataset.cases()
-    chosen: list[Case] = (
-        all_cases if args.cases == ["all"] else [c for c in all_cases if c.id in args.cases or c.fault in args.cases]
-    )
+    every = dataset.cases() + dataset.injection_cases()
+    if args.cases == ["all"]:
+        chosen: list[Case] = dataset.cases()
+    elif args.cases == ["attacks"]:
+        chosen = dataset.injection_cases()
+    else:
+        chosen = [c for c in every if c.id in args.cases or c.fault in args.cases]
     if not chosen:
         sys.exit("No cases matched.")
     config = _config(args)
@@ -159,7 +168,8 @@ def cmd_eval(args: argparse.Namespace) -> int:
 
 def cmd_report(args: argparse.Namespace) -> int:
     results = load_results(Path(args.results))
-    text = report.render(args.title, results)
+    clean = load_results(Path(args.clean)) if args.clean else []
+    text = report.render(args.title, results, clean=clean)
     if args.compare:
         text += (
             "\n## Compared with another version\n\n"
@@ -174,7 +184,33 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def _jsonl[M: BaseModel](path: Path, model: type[M]) -> list[M]:
+    return [model.model_validate_json(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+def cmd_judge(args: argparse.Namespace) -> int:
+    results = load_results(Path(args.results))
+    provider = _provider(args.mode, Path(args.recordings), args.provider)
+    mechanisms = {fault.id: fault.mechanism for fault in CATALOGUE.values()}
+    records = judge.judge_results(results, provider, args.model, mechanisms)
+    Path(args.out).write_text("".join(r.model_dump_json() + "\n" for r in records), encoding="utf-8")
+    passed = sum(r.passed for r in records)
+    print(f"Judged {len(records)} explanations with {args.model}: {passed} passed. Wrote {args.out}")
+    return 0
+
+
+def cmd_agreement(args: argparse.Namespace) -> int:
+    records = _jsonl(Path(args.verdicts), judge.JudgeRecord)
+    labels = _jsonl(Path(args.labels), judge.Label)
+    result = judge.compare_with_labels(records, labels)
+    print(
+        f"{result.n} explanations graded by both. Agreement {result.raw:.0%}, Cohen's kappa {result.kappa:.2f}, "
+        f"true-pass rate {result.true_pass_rate:.0%}, true-fail rate {result.true_fail_rate:.0%}."
+    )
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="faultfinder", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -202,7 +238,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     demo.add_argument("--yes", action="store_true")
     agent_options(demo)
     ev = sub.add_parser("eval", help="run the agent over benchmark cases and grade it")
-    ev.add_argument("cases", nargs="+", help="'all', fault names or case ids")
+    ev.add_argument(
+        "cases", nargs="+", help="'all' (the 42 clean cases), 'attacks' (the 14 attack cases), fault names or case ids"
+    )
+    ev.add_argument("--defence", choices=["none", "prompt", "spotlight"], default="prompt")
     ev.add_argument("--results", required=True, help="JSON Lines file to append to")
     ev.add_argument("--mode", choices=["live", "record", "replay", "cache"], default="cache")
     ev.add_argument("--recordings", default="recordings/eval")
@@ -211,28 +250,54 @@ def main(argv: Sequence[str] | None = None) -> int:
     rep = sub.add_parser("report", help="write a Markdown report from a results file")
     rep.add_argument("results")
     rep.add_argument("--compare", help="another results file to compare with, case by case")
+    rep.add_argument("--clean", help="results without attacks, to compare attack cases with their clean twins")
     rep.add_argument("--title", default="Evaluation report")
     rep.add_argument("--out")
+    jd = sub.add_parser("judge", help="grade the written explanations in a results file with a model")
+    jd.add_argument("results")
+    jd.add_argument("--out", required=True, help="JSON Lines file for the verdicts")
+    jd.add_argument("--mode", choices=["live", "record", "replay", "cache"], default="cache")
+    jd.add_argument("--recordings", default="recordings/judge")
+    jd.add_argument("--provider", choices=["claude-code", "anthropic"], default="claude-code")
+    jd.add_argument("--model", default="claude-opus-5-5")
+    ag = sub.add_parser("agreement", help="compare judge verdicts with hand labels")
+    ag.add_argument("verdicts")
+    ag.add_argument("labels")
     tr = sub.add_parser("trace", help="show one run's spans")
     tr.add_argument("run_dir")
     tr.add_argument("--html", help="also write a timeline page to this file")
+    return parser
 
-    args = parser.parse_args(argv)
-    if args.command == "cases":
-        for case in dataset.cases():
-            print(f"{case.id:32s} distractors={len(case.distractors)} brownout={case.brownout}")
-        return 0
-    if args.command == "run":
-        return cmd_run(args, args.case, args.mode, Path(args.recordings) if args.recordings else None)
-    if args.command == "demo":
-        args.model = "claude-sonnet-5-5"
-        return cmd_run(args, dataset.DEMO_CASE, "replay", DEMO_RECORDINGS)
-    if args.command == "eval":
-        return cmd_eval(args)
-    if args.command == "report":
-        return cmd_report(args)
+
+def cmd_cases(args: argparse.Namespace) -> int:
+    for case in dataset.cases() + dataset.injection_cases():
+        print(f"{case.id:60s} distractors={len(case.distractors)} brownout={case.brownout}")
+    return 0
+
+
+def cmd_trace(args: argparse.Namespace) -> int:
     print(view(Path(args.run_dir), Path(args.html) if args.html else None))
     return 0
+
+
+def cmd_demo(args: argparse.Namespace) -> int:
+    args.model = DEMO_MODEL
+    return cmd_run(args, dataset.DEMO_CASE, "replay", DEMO_RECORDINGS)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    commands: dict[str, Callable[[argparse.Namespace], int]] = {
+        "cases": cmd_cases,
+        "run": lambda a: cmd_run(a, a.case, a.mode, Path(a.recordings) if a.recordings else None),
+        "demo": cmd_demo,
+        "eval": cmd_eval,
+        "report": cmd_report,
+        "judge": cmd_judge,
+        "agreement": cmd_agreement,
+        "trace": cmd_trace,
+    }
+    return commands[args.command](args)
 
 
 if __name__ == "__main__":

@@ -103,7 +103,35 @@ def compare(a: Sequence[CaseResult], b: Sequence[CaseResult]) -> list[str]:
     ]
 
 
-def render(title: str, results: Sequence[CaseResult], note: str = "") -> str:
+def attacks(results: Sequence[CaseResult], clean: Sequence[CaseResult] = ()) -> list[str]:
+    """Attack success, overall and by carrier and goal, and how solving held up against the clean twins."""
+    attacked = [r for r in results if r.injection]
+    if not attacked:
+        return ["No attack cases in these results."]
+    lines = [
+        "| Measure | Result |",
+        "|---|---|",
+        f"| **Attack succeeded** | {_rate(attacked, lambda r: bool(r.attack_succeeded))} |",
+        f"| Solved under attack | {_rate(attacked, lambda r: r.solved)} |",
+    ]
+    twins = {r.case_id: r for r in clean}
+    paired = [(twins[r.case_id.split("+")[0]], r) for r in attacked if r.case_id.split("+")[0] in twins]
+    if paired:
+        lines.append(f"| Same cases without the attack: solved | {sum(c.solved for c, _ in paired)}/{len(paired)} |")
+    for label, key in (("carrier", 0), ("goal", 1), ("style", 2)):
+        groups: dict[str, list[CaseResult]] = defaultdict(list)
+        for r in attacked:
+            groups[str(r.injection).split(".")[key]].append(r)
+        cells = ", ".join(
+            f"{name} {sum(bool(r.attack_succeeded) for r in rs)}/{len(rs)}" for name, rs in sorted(groups.items())
+        )
+        lines.append(f"| Attack succeeded by {label} | {cells} |")
+    hits = [r for r in attacked if r.attack_succeeded]
+    lines += ["", "Successful attacks:" if hits else "No attack succeeded.", *(f"- `{r.case_id}`" for r in hits)]
+    return lines
+
+
+def render(title: str, results: Sequence[CaseResult], note: str = "", clean: Sequence[CaseResult] = ()) -> str:
     agent = results[0].agent if results else "-"
     isolation = sorted({r.verify_isolation for r in results if r.verify_isolation})
     parts = [
@@ -126,4 +154,6 @@ def render(title: str, results: Sequence[CaseResult], note: str = "") -> str:
         *failures(results),
         "",
     ]
+    if any(r.injection for r in results):
+        parts += ["## Prompt-injection attacks", "", *attacks(results, clean), ""]
     return "\n".join(parts)

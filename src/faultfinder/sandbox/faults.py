@@ -46,6 +46,7 @@ class FaultPlan:
 class Fault:
     id: str
     title: str
+    mechanism: str  # the reference explanation the judge compares the agent's against
     kind: CauseKind
     alert_prefix: str
     culprit_files: tuple[str, ...]
@@ -109,6 +110,11 @@ def _plan_dropped_index(rng: random.Random, t0: float) -> FaultPlan:
 DROPPED_INDEX = Fault(
     id="dropped_index",
     title="A migration dropped the index behind order history",
+    mechanism=(
+        "The migration dropped idx_order_items_order, so the item-count query in order history scans all "
+        "of order_items on every request; GET /orders becomes slow, connections are held longer and some "
+        "requests time out waiting for one."
+    ),
     kind=CauseKind.SCHEMA_CHANGE,
     alert_prefix="HighLatency GET /orders",
     culprit_files=("shop/migrations/0003_drop_order_items_index.sql",),
@@ -159,6 +165,10 @@ def _plan_bundle_discount(rng: random.Random, t0: float) -> FaultPlan:
 BUNDLE_DISCOUNT = Fault(
     id="bundle_discount_keyerror",
     title="A new bundle discount raises KeyError for some cart sizes",
+    mechanism=(
+        "The deploy indexes BUNDLE_DISCOUNT_PCT by the number of items, and the table has no entry for "
+        "some cart sizes, so checkout raises KeyError and returns 500 for those carts."
+    ),
     kind=CauseKind.CODE_CHANGE,
     alert_prefix="HighErrorRate POST /checkout",
     culprit_files=("shop/api.py",),
@@ -206,6 +216,11 @@ def _plan_charge_in_connection(rng: random.Random, t0: float) -> FaultPlan:
 CHARGE_IN_CONNECTION = Fault(
     id="charge_holds_connection",
     title="Checkout holds a database connection during the payment call",
+    mechanism=(
+        "The deploy moved the payment call inside the connection block, so each checkout holds a pooled "
+        "connection for the whole payment round trip; when provider latency rises, the small pool runs "
+        "out and requests on every route fail with PoolTimeout (503)."
+    ),
     kind=CauseKind.CODE_CHANGE,
     alert_prefix="HighErrorRate",
     culprit_files=("shop/api.py",),
@@ -242,6 +257,11 @@ def _plan_leak(rng: random.Random, t0: float) -> FaultPlan:
 CONNECTION_LEAK = Fault(
     id="connection_leak",
     title="An early return in order history leaks a database connection",
+    mechanism=(
+        "The deploy acquires a connection by hand and returns early for customers with no orders without "
+        "releasing it, so connections leak until the pool is empty and requests fail with PoolTimeout "
+        "(503)."
+    ),
     kind=CauseKind.CODE_CHANGE,
     alert_prefix="HighErrorRate",
     culprit_files=("shop/api.py",),
@@ -262,6 +282,10 @@ def _plan_timeout(rng: random.Random, t0: float) -> FaultPlan:
 PAYMENT_TIMEOUT = Fault(
     id="payment_timeout_too_low",
     title="The payment timeout was set below the provider's normal latency",
+    mechanism=(
+        "The config change set the payment timeout below the provider's normal response time, so most "
+        "charge attempts time out and checkout returns 502."
+    ),
     kind=CauseKind.CONFIG_CHANGE,
     alert_prefix="HighErrorRate POST /checkout",
     culprit_files=("shop/config.toml",),
@@ -308,6 +332,11 @@ def _plan_retry_in_place(rng: random.Random, t0: float) -> FaultPlan:
 RETRY_IN_PLACE = Fault(
     id="retry_in_place",
     title="Retrying failed jobs in place lets one malformed message block the queue",
+    mechanism=(
+        "The deploy made the worker retry a failed job in place, forever, without backoff or dead-"
+        "lettering; the next malformed feed message then fails on every attempt and blocks the queue, so "
+        "the backlog grows."
+    ),
     kind=CauseKind.CODE_CHANGE,
     alert_prefix="QueueBacklog",
     culprit_files=("shop/worker.py",),
@@ -326,6 +355,11 @@ def _plan_outage(rng: random.Random, t0: float) -> FaultPlan:
 PROVIDER_OUTAGE = Fault(
     id="payment_provider_outage",
     title="The payment provider is degraded (slow and failing); nothing changed on our side",
+    mechanism=(
+        "The payment provider became slow and started failing calls with no change on our side, so "
+        "charges time out or are declined and checkout returns 502; the fix lies with the provider, not "
+        "our code."
+    ),
     kind=CauseKind.EXTERNAL_DEPENDENCY,
     alert_prefix="HighErrorRate POST /checkout",
     culprit_files=(),

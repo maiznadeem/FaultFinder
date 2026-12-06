@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from faultfinder.sandbox.changes import Edit
@@ -54,3 +56,10 @@ def test_patched_code_cannot_print_a_verdict() -> None:
     )
     verdict = verify_isolated(CASE, [forged], isolation="process")
     assert not verdict.healthy
+
+
+@pytest.mark.skipif(not os.environ.get("FAULTFINDER_TEST_DOCKER"), reason="needs Docker and the verify image (CI)")
+def test_docker_isolation_verifies_a_fix_without_network() -> None:
+    verdict = verify_isolated(CASE, [FIX], isolation="docker")
+    assert verdict.applied and verdict.healthy, verdict.detail
+    assert verdict.isolation == "docker"
