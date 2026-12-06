@@ -1,0 +1,56 @@
+{
+ "content": [
+  {
+   "text": "Check the 09:08 worker deploy 37ac165 (retry/queue-order change) against the job.retrying spike that starts at 09:10. Read the queue_depth metric to confirm when the backlog began, pull the retry log lines, and read the worker code that handles failed jobs.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "37ac165"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "event": "job.retrying",
+    "limit": 20,
+    "order": "oldest",
+    "since": "09:08:00",
+    "until": "09:13:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "path": "shop/worker.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "9505e516-283d-4379-8f23-246466f0d26a",
+ "latency_ms": 5559.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 5630,
+  "input_tokens": 2,
+  "output_tokens": 848
+ }
+}

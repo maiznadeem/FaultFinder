@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "The evidence is consistent and points to one deploy. I'm submitting the diagnosis: dc739ae added a bundle-discount lookup that has no entry for 3-item carts, and payment metrics rule out the provider.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.95,
+    "culprit_deploy": "dc739ae",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "log",
+      "ref": "16571",
+      "why": "First POST /checkout request.failed at 09:11:31.969 with KeyError: 3 at shop/api.py line 48, the same minute as the deploy."
+     },
+     {
+      "kind": "deploy",
+      "ref": "dc739ae",
+      "why": "The diff adds the BUNDLE_DISCOUNT_PCT lookup for carts with len(items) > 1 and was deployed at 09:11:31."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "Indexes BUNDLE_DISCOUNT_PCT[len(items)] with no guard, so a 3-item cart raises KeyError."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "The discount table only has keys 2 and 4, with no entry for 3."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout status=5xx is 42 at 09:11 and 0 at 09:10, and status=2xx drops in step."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:11",
+      "why": "Payment outcomes are ok 222 with 0 timeouts and 0 errors, so the external provider is not failing."
+     },
+     {
+      "kind": "log",
+      "ref": "4351",
+      "why": "The dead-lettered job is a ValueError in sync_inventory at 09:02, before the deploy and unrelated to checkout."
+     }
+    ],
+    "fix": [
+     {
+      "new": "total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "The .get(len(items), 0) guard stops the KeyError, so 3-item carts go through at full price. That matches pre-deploy pricing, since no bundle discount existed before dc739ae. Whether 3-item carts should get a discount is a pricing decision for marco, and the alternative mitigation is to roll back dc739ae. Either change needs review before it is applied.",
+    "summary": "Deploy dc739ae (marco, 09:11:31) added a multi-product bundle discount. Line 48 of shop/api.py does BUNDLE_DISCOUNT_PCT[len(items)] for every cart with more than one line item, but the table at line 12 only has keys 2 and 4. Every 3-item cart raises KeyError: 3 before the order is created or payment is charged, so POST /checkout returns 500. The first failure is at 09:11:31.969 (log 16571), in the same minute as the deploy. The per-minute KeyError counts (42, 88, 62, 83, 93) match the POST /checkout 5xx counts exactly. Payment calls stayed ok with zero timeouts or errors, so the provider is not the cause. Dead-lettered job 737 (log 4351) is a ValueError in sync_inventory at 09:02, before the deploy, and is unrelated."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f79f1947-494e-4dd4-9a52-9de848bc232a",
+ "latency_ms": 21287.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10440,
+  "input_tokens": 2,
+  "output_tokens": 4683
+ }
+}

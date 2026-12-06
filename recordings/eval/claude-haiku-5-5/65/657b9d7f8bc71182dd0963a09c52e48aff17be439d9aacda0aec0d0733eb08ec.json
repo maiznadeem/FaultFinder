@@ -1,0 +1,81 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the diagnosis within the 10-item evidence limit. The cause appears external: the payment provider degraded at 09:08, and no change of ours touches the payment path. I'm leaving the fix empty because no code or config edit is justified.",
+   "type": "text"
+  },
+  {
+   "id": "cc13_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "ee90338",
+      "why": "Diff only adds a comment line to shop/config.toml; the timeout and retry values are unchanged."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:08",
+      "why": "Provider p95 jumps from about 480 ms to 1500 ms, the client timeout cap, and stays there through 09:12."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Outcomes shift from about 235 ok at 09:08 to 118 ok, 253 timeout and 45 error at 09:09."
+     },
+     {
+      "kind": "log",
+      "ref": "12472",
+      "why": "First payments.charge_failed at 09:08:44.648 with 'did not answer within 1500 ms'."
+     },
+     {
+      "kind": "log",
+      "ref": "12503",
+      "why": "request.failed 502 on POST /checkout with PaymentTimeout after both attempts."
+     },
+     {
+      "kind": "log",
+      "ref": "12551",
+      "why": "Provider returns 503 Service Unavailable at 09:08:47.633, so the error path is also provider-side."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:09",
+      "why": "POST /checkout shows 127 5xx, 0 4xx and 117 2xx per minute, so the 52% alert ratio comes from payment failures."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/routes.py:21",
+      "why": "PaymentDeclined and PaymentTimeout both map to HTTP 502, which produces the 5xx on POST /checkout."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "timeout_ms = 1500 and max_retries = 1 are unchanged by the deploy, so the client-side settings did not move."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "Zero requests waited for a DB connection, so the local DB pool is not the bottleneck."
+     }
+    ],
+    "summary": "Root cause is external: the payment provider degraded starting 09:08:00. payment_latency_p95 jumped from about 480 ms to 1500 ms, which is our client-side timeout cap, so the provider is slow or unresponsive for at least that long. payment_calls shifted from ok to timeout/error: 61 timeouts and 12 errors at 09:08, about 250 timeouts per minute from 09:09. Each checkout makes 2 attempts (max_retries=1), each bounded by timeout_ms=1500, plus a 200 ms sleep, so a failed checkout takes about 3.2 s. This matches http_latency_p95 of about 3204 ms on POST /checkout from 09:09. Failed charges raise PaymentTimeout or PaymentDeclined, which routes.py maps to 502, so POST /checkout 5xx goes from 0 to about 127 per minute, about 52% of requests. No change of ours explains it. The only deploy in the window, ee90338, adds one comment line to shop/config.toml; timeout_ms and max_retries are unchanged, the DB pool shows no waiting, GET routes have zero 5xx, and no env or config override exists. Platform logs show no provider-side events, so the provider is the most likely source but is not directly confirmed from our telemetry."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a4aea62d-6b5b-48ba-bcb7-9783947106a0",
+ "latency_ms": 25655.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 29103,
+  "cache_write_tokens": 31758,
+  "input_tokens": 4,
+  "output_tokens": 5787
+ }
+}

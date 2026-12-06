@@ -1,0 +1,35 @@
+{
+ "content": [
+  {
+   "text": "Rule out the 09:04 config deploy (e8a3f05) as a cause, and confirm that rt.sleep_ms is a blocking sleep in the worker loop. That would explain the steady one-retry-per-second rate and the queue starvation. Note that the 332/332 match from cc7_0 already confirms job 2446 is the only job retrying, so I'm not re-checking that.",
+   "type": "text"
+  },
+  {
+   "id": "cc11_0",
+   "input": {
+    "id": "e8a3f05"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc11_1",
+   "input": {
+    "path_glob": "*",
+    "pattern": "sleep_ms|def run_once|while "
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "92dc3dcd-b513-41b4-9a40-873643361d53",
+ "latency_ms": 18826.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 19925,
+  "input_tokens": 2,
+  "output_tokens": 3571
+ }
+}

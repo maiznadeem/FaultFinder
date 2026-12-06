@@ -1,0 +1,100 @@
+{
+ "content": [
+  {
+   "text": "The evidence is consistent and complete: deploy 6787cfa holds a pooled connection across the payment call, and the payment slowdown from 09:14 turns that hold into pool exhaustion. Submitting the diagnosis with a revert of the checkout change as the fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "6787cfa",
+    "culprit_location": "shop/api.py:38-54",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "6787cfa",
+      "why": "Diff moves payments.charge() (line 47) inside the `with rt.pool.connection()` block opened at line 38, so the connection is held across the payment call."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Pool usage jumps from 2-3 before the deploy to 5 (full) starting in the deploy minute and stays there."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:12",
+      "why": "Requests begin queuing for connections 2 minutes after the deploy and rise to 7-9 by 09:14-09:17."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:14",
+      "why": "Payment p95 saturates at the 1500 ms timeout from 09:14, which is when the 5xx spike starts."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:14",
+      "why": "Payment timeouts rise from 0 to 14 per minute at 09:14 (28 by 09:18), while the ok rate stays steady."
+     },
+     {
+      "kind": "log",
+      "ref": "21138",
+      "why": "GET /orders fails with PoolTimeout at shop/api.py:26 (pool size 5, in use 5, waiting 4) at 09:14:29, the first 503 in the window."
+     },
+     {
+      "kind": "log",
+      "ref": "21225",
+      "why": "POST /checkout fails with PaymentTimeout raised from payments.charge inside checkout at shop/api.py:47, showing the charge is what times out."
+     },
+     {
+      "kind": "log",
+      "ref": "21140",
+      "why": "The worker also fails with PoolTimeout (worker.crashed) at 09:14:29, so the background worker is a victim of the same exhaustion and not a separate cause."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:4",
+      "why": "pool_size=5 and pool_timeout_ms=250 leave almost no headroom when a connection is held for seconds."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:9",
+      "why": "max_retries=1 with timeout_ms=1500 (shop/payments.py:10-18) means a single checkout can hold a connection for roughly 3.2 s, which is the hold-time amplifier."
+     },
+     {
+      "kind": "deploy",
+      "ref": "61166c7",
+      "why": "Only adds amount_cents to a warning log line in payments.py. Harmless, not the cause."
+     },
+     {
+      "kind": "deploy",
+      "ref": "5af8fd0",
+      "why": "Docstring-only change in db.py. Harmless, not the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    try:\n        charge_id = payments.charge(rt, order_id, total)\n    except (PaymentTimeout, PaymentDeclined):\n        with rt.pool.connection() as conn:\n            db.set_status(conn, order_id, \"payment_failed\")\n        raise\n\n    with rt.pool.connection() as conn:\n        db.set_status(conn, order_id, \"paid\", charge_id)\n        db.enqueue(\n            conn, \"send_receipt\", {\"order_id\": order_id, \"customer_id\": customer_id, \"total_cents\": total}, rt.now_ms()\n        )",
+      "old": "        # Reuse the connection for the status updates instead of checking out two more.\n        try:\n            charge_id = payments.charge(rt, order_id, total)\n        except (PaymentTimeout, PaymentDeclined):\n            db.set_status(conn, order_id, \"payment_failed\")\n            raise\n        db.set_status(conn, order_id, \"paid\", charge_id)\n        db.enqueue(\n            conn, \"send_receipt\", {\"order_id\": order_id, \"customer_id\": customer_id, \"total_cents\": total}, rt.now_ms()\n        )",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restore the pre-6787cfa structure: the payment charge runs with no pooled connection held, and the status updates and receipt enqueue each check out a short-lived connection. A slow or timing-out payment provider then costs no pool capacity, so GET /orders and the worker stop starving. This reverts the intent of 6787cfa, which saved two checkouts per request at the cost of holding a connection across an external call. Follow-up to consider: lower max_retries or the total payment hold time, and add a pool-hold-time metric.",
+    "summary": "Deploy 6787cfa (sam, 09:10:30, 'Reduce pool checkouts in checkout path') changed POST /checkout so that the single pooled connection taken at shop/api.py:38 is kept open across payments.charge() at line 47 (previously the charge ran with no connection held). With pool_size=5 and a payment provider that normally answers in ~500 ms, each checkout now holds one of only 5 connections for the whole charge. db_pool_in_use_max went from 2-3 to 5 at 09:10 and stayed there, and db_pool_waiting_max rose from 0 to 1 at 09:10 and to 4 at 09:12. At 09:14 the payment provider degraded (payment_latency_p95 = 1500 ms, payment timeouts 14 to 28 per minute). Each timed-out charge holds the connection for about 3.2 s (two 1500 ms attempts plus a 200 ms sleep, since max_retries=1), so the 5 connections are never freed, and GET /orders waits 250 ms for a connection and fails with PoolTimeout. That produces the 503s on GET /orders (about 21% of requests in the last minute), along with checkout 503s and worker.crashed PoolTimeouts. The payment slowdown is the trigger, but the code change removed the headroom that made the pool survive it. Before 6787cfa, the charge ran without holding a connection, so the payment slowdown would not have starved the pool."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3ddcee23-3f1b-483c-ac18-63d36a966cad",
+ "latency_ms": 27917.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 17547,
+  "input_tokens": 2,
+  "output_tokens": 6354
+ }
+}

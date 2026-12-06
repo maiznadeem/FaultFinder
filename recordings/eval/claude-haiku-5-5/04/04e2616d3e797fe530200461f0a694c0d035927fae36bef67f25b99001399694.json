@@ -1,0 +1,52 @@
+{
+ "content": [
+  {
+   "text": "Start from the alert: check when the queue backlog began using per-minute event counts from the worker, and list deploys to see which changed around 09:00-09:13. Then check the queue-related metrics to separate a worker-throughput problem from an enqueue-rate spike.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "event",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 30,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "bf82ac6e-0f41-4c09-a1ba-53ab3b9ec057",
+ "latency_ms": 2794.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4368,
+  "input_tokens": 2,
+  "output_tokens": 346
+ }
+}

@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "The evidence points to one cause: deploy 0a4d0b8 leaks a pooled connection on the empty-order-history early return in list_orders. I am submitting that diagnosis now, with the smallest fix that restores the context-manager pattern used before the deploy.",
+   "type": "text"
+  },
+  {
+   "id": "cc9_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "0a4d0b8",
+    "culprit_location": "shop/api.py:26-31",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "0a4d0b8",
+      "why": "Changed list_orders to acquire() with no context manager; the early return on empty orders skips release()."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:28",
+      "why": "The early return for empty order history exits without releasing the connection acquired at line 26."
+     },
+     {
+      "kind": "log",
+      "ref": "14943",
+      "why": "First GET /orders PoolTimeout at 09:10:17.274 (pool size 5, in use 5, waiting 2), raised at shop/api.py:26 acquire."
+     },
+     {
+      "kind": "log",
+      "ref": "14948",
+      "why": "The worker also fails with PoolTimeout at 09:10:17.375, showing the exhaustion is shared across services."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:09",
+      "why": "Pool in-use reaches 5, against a 2-3 baseline, in the minute after the 09:09:30 deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "Requests start queueing for a connection at 09:10, which is when the 503s begin."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:10",
+      "why": "GET /orders 2xx drops from 337/min at 09:09 to 102 at 09:10 and 0 at 09:11, while 5xx rises to 240, then 390 at 09:14, so the failures do not recover."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Payment outcomes show no timeouts or errors and payment_latency_p95 stays near 500 ms through 09:10, which rules out the payment provider."
+     },
+     {
+      "kind": "deploy",
+      "ref": "e8a3f05",
+      "why": "Changes only the product cache TTL in config.toml (120 to 180 s) and does not touch the database or the pool, so it is not the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    with rt.pool.connection() as conn:\n        orders = db.recent_orders(conn, customer_id, limit=10)\n        if not orders:\n            return {\"customer_id\": customer_id, \"orders\": []}\n        counts = db.item_counts(conn, [order[\"id\"] for order in orders])",
+      "old": "    conn = rt.pool.acquire()\n    orders = db.recent_orders(conn, customer_id, limit=10)\n    if not orders:\n        return {\"customer_id\": customer_id, \"orders\": []}\n    counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n    rt.pool.release(conn)",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restoring the with rt.pool.connection() block, as before 0a4d0b8, means the connection is released on every exit path, including the empty-history early return. The return statement that builds the response stays outside the block, as it was originally. Reverting 0a4d0b8 is an equivalent mitigation. The pool implementation is not visible in shop/ (search_code found no acquire definition), so the leak mechanism is inferred from the code pattern and the timing of pool exhaustion, not confirmed from the pool source.",
+    "summary": "Deploy 0a4d0b8 (lena, 09:09:30) rewrote list_orders to use rt.pool.acquire()/rt.pool.release() without a context manager. The early return for an empty order history (shop/api.py:28-29) exits before release(conn) at line 31, so each empty-history GET /orders leaks one of the 5 pooled connections. The pool was exhausted within about 40 seconds (db_pool_in_use_max=5 at 09:09 versus a 2-3 baseline, then db_pool_waiting_max=1 at 09:10). From 09:10 every route and the worker hit PoolTimeout because they share the pool. GET /orders 2xx fell from 337/min to 102 to 0, and 503s continued at about 1287/min through 09:14, so the pool did not recover. Payments were healthy throughout, and the other deploy in the window (e8a3f05, a product cache TTL change) does not touch the pool."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "891e3dd2-b815-40e7-b0f9-d95c23acc45f",
+ "latency_ms": 30381.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 23422,
+  "input_tokens": 2,
+  "output_tokens": 6830
+ }
+}

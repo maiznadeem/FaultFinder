@@ -1,0 +1,71 @@
+{
+ "content": [
+  {
+   "text": "Establish when the POST /checkout 5xx errors began and what changed just before then. Pull the deploy list, the error-level log breakdown by event, and the checkout error-rate metric in parallel, since none depends on the others.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "event",
+    "level": "ERROR",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "status",
+    "level": "ERROR",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_requests_5xx_ratio",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "level": "ERROR",
+    "limit": 20,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "71e544ec-d58e-4bee-b548-cdf86a782d43",
+ "latency_ms": 4094.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4381,
+  "input_tokens": 2,
+  "output_tokens": 627
+ }
+}

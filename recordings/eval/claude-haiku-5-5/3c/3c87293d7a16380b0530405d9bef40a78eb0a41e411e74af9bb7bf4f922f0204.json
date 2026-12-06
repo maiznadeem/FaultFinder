@@ -1,0 +1,70 @@
+{
+ "content": [
+  {
+   "text": "Hypothesis: the deploy 8f3765d removed the max_attempts check and retry backoff, so poison job 2686 (sync_inventory, payload '39 boxes' fails int()) is re-queued with available_ms=now and, as the lowest id, is re-claimed every second, starving the queue. Next I'll confirm the worker loop is a single caller of run_once, check the jobs table schema for constraints, look for where the warehouse stock payload enters the system, and check for any dead-letter or other job activity after 09:10.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "path_glob": "*",
+    "pattern": "run_once\\("
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "path": "shop/migrations/0001_schema.sql"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "warehouse|stock|inventory"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_3",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "service": "worker",
+    "since": "09:08",
+    "until": "09:16"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_4",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "2xx"
+    },
+    "name": "http_requests",
+    "since": "09:08",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8d375a1e-0b45-44f5-8e5c-18b115b9f2de",
+ "latency_ms": 11213.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16561,
+  "input_tokens": 2,
+  "output_tokens": 2067
+ }
+}

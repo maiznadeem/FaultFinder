@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "The evidence already ties the 09:09 onset to deploy 535128b, which dropped idx_order_items_order. GET /orders holds a pooled connection while running an unindexed order_items lookup, and the pool saturates in the same minute. I am submitting the diagnosis with a forward migration that restores the index.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.85,
+    "culprit_deploy": "535128b",
+    "culprit_location": "shop/migrations/0003_drop_order_items_index.sql:3",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "535128b",
+      "why": "Migration 0003 runs DROP INDEX idx_order_items_order and the deploy finished at 09:09:22.961."
+     },
+     {
+      "kind": "log",
+      "ref": "13719",
+      "why": "deploy.finished for version 535128b is logged at 09:09:22.961, the same moment the latency and pool metrics shift."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:09",
+      "why": "GET /orders p95 jumps from about 1.5 ms at 09:08 to 929 ms at 09:09 and stays near 976-1004 ms through 09:13."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:09",
+      "why": "Requests waiting for a pool connection go from 0 at 09:08 to 16 at 09:09."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:09",
+      "why": "Pool connections in use rise from 2 at 09:08 to the cap of 5 at 09:09 and stay there."
+     },
+     {
+      "kind": "log",
+      "ref": "13758",
+      "why": "A GET /orders request fails with 503 PoolTimeout (pool size 5, in use 5, waiting 4) at 09:09:24.369."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts filters order_items by order_id IN (...), the access path the dropped index served."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:26",
+      "why": "list_orders holds one pooled connection across recent_orders and item_counts, so the slow scan keeps that connection checked out."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/migrations/0002_indexes.sql:2",
+      "why": "The index was created here, and no later migration recreates it (search finds only the 0003 drop), so the schema has no fix in place."
+     }
+    ],
+    "fix": [
+     {
+      "new": "CREATE INDEX idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_items_index.sql"
+     }
+    ],
+    "fix_rationale": "Migration 0003 has already run in production, so editing or reverting that file would not bring the index back. A new forward migration 0004 recreates idx_order_items_order, restoring the indexed lookup in item_counts and freeing pool connections. The cost is the slower order_items inserts that dana's commit wanted to avoid, which a reviewer should weigh. I did not run EXPLAIN on the live schema, so the mechanism is inferred from the code and the timing, not directly measured.",
+    "summary": "Deploy 535128b (dana, 09:09:22) dropped index idx_order_items_order on order_items(order_id) via migration 0003. GET /orders runs item_counts (shop/db.py:23, WHERE order_id IN (...) GROUP BY order_id) while holding one of the 5 pooled connections (shop/api.py:26-28). Without the index each call scans order_items, so connections are held far longer. The pool saturates: db_pool_in_use_max goes from 2 to 5 and db_pool_waiting_max from 0 to 16 at 09:09. GET /orders p95 goes from about 1.5 ms to 929 ms and stays near 976-1004 ms. Requests across GET /orders, POST /checkout and GET /products/{id} fail with PoolTimeout 503s from the same minute, and the worker crashes on pool timeouts too. The onset matches the deploy finish to the second. Deploy e8a3f05 (product cache TTL) does not touch this path, and the sync_inventory ValueError dead-letters predate the incident, so neither explains it."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "948e865e-0cb9-4403-82ec-b43ba1c6d5c7",
+ "latency_ms": 24663.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 17086,
+  "input_tokens": 2,
+  "output_tokens": 5498
+ }
+}

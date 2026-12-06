@@ -1,0 +1,128 @@
+# Decisions
+
+Each entry: what was decided, what else was on the table, and why. "Owner" marks a choice the project's
+owner made; the rest are engineering calls made while building, open to being reversed.
+
+## 1. Diagnose injected faults, rather than answer research questions or clean records
+
+**Decided:** an agent that diagnoses incidents in a small service we break on purpose.
+
+**Alternatives:** a research agent that answers with citations, graded on faithfulness; an agent that cleans
+and enriches company records against a labelled set.
+
+**Why:** breaking the service ourselves gives exact ground truth (which change, which file, which log lines), so
+almost everything can be graded in code. Faithfulness grading needs a model judge for nearly every point, and
+record cleaning invites the question "why is this an agent and not a script?". Incident work also has a
+natural approval step (a fix someone must accept) and a natural attack surface (logs anyone can write to).
+
+## 2. A simulated service, not containers
+
+**Decided:** the shop's real Python code runs on a deterministic discrete-event scheduler (greenlets, virtual
+clock). Queries run for real on SQLite; their duration comes from a cost model driven by SQLite's own query plan.
+
+**Alternatives:** an API, Postgres and a queue in Docker Compose, with real load.
+
+**Why:** a real stack is slow to start, needs Docker to try, and is not repeatable: two runs of the same fault
+give different log lines, so recorded model answers stop matching and results cannot be reproduced. The
+simulator replays twenty minutes of traffic in about three seconds, and the same case always produces the same
+logs (checked by a manifest of hashes). The code the agent reads is the code that ran, and stack traces point
+at real lines. **Cost:** latency is modelled, not measured. The model is in one place
+(`sandbox/platform.py`) with its constants stated.
+
+## 3. Our own agent loop, not a framework
+
+**Decided:** a loop of about 200 lines (`agent/loop.py`) over a provider-neutral message type.
+
+**Alternatives:** Claude Agent SDK, the Anthropic SDK's tool runner, LangGraph and similar frameworks.
+
+**Why:** the loop is where limits, approval, error recovery, citation checks and tracing live, and those are the
+parts worth showing. The tool runner's own documentation says to write the loop yourself when you need human
+approval or custom logging. The Agent SDK runs Claude Code's loop and tools, so its loop would not be ours. A
+small loop keeps every step explainable.
+
+## 4. Model calls go through local Claude Code (Owner)
+
+**Decided (Owner, 2026-12-06):** spending is $0, and the model is Claude through the owner's logged-in Claude
+Code. Each agent turn is one headless `claude -p` call with our system prompt, no built-in tools, no settings,
+plugins, hooks or MCP servers, and a JSON schema for the reply (a short plan and the tool calls). A provider for
+the Anthropic API stays, so anyone with an API key can run the agent the standard way.
+
+**Consequences, stated plainly:**
+- Tools are described in the system prompt and called through structured output, not native tool calling.
+  The conversation is resent as text each turn, so it is not prompt-cached.
+- Costs in traces and reports are what the same tokens would cost at API list prices. They are not money
+  spent.
+- The API provider is unit-tested against a fake SDK client but was not run live for this project.
+
+**Found while building:** a reply field named "reasoning" made Claude refuse the call, as a request for its
+private chain of thought. The field is now a short "plan".
+
+## 5. Record and replay at the provider seam
+
+**Decided:** responses are stored under a hash of the whole request (model, system prompt, tools, conversation).
+The four modes are live, record, replay and cache.
+
+**Alternatives:** HTTP cassettes (vcrpy and similar).
+
+**Why:** the seam is provider-neutral, so it works the same for Claude Code and the API. A change to the
+prompt, a tool, or the scenario changes the hash. Replay then fails loudly instead of quietly serving a stale
+answer. Replay lets the demo and CI run with no key and no cost.
+
+## 6. Grade in code; use a model as judge only where code cannot
+
+**Decided:** five code graders: root cause (cause kind and the culprit deploy), location, grounding (does
+cited evidence belong to this fault), evidence precision, and fix. The headline "solved" needs a right cause,
+grounded evidence and a working fix.
+
+**Why:** with injected faults the answer is known, so a model judge would only add noise and cost. A judge is
+planned only for the quality of the written explanation, checked against the owner's hand labels before any
+of its numbers are reported.
+
+## 7. Prove a fix by re-running the traffic
+
+**Decided:** an approved fix is deployed into the incident at the snapshot time, and the traffic re-runs for
+ten more minutes. The fix passes if no alert fires after it settles. For an outside cause (the payment
+provider), the right answer is no code change.
+
+**Why:** "the patch looks right" is a judgement; "the errors stopped" is a measurement. Each fault's reference
+fix and "do nothing" are both tested, so the check cannot pass a fix that changes nothing.
+
+## 8. Model-written code runs only in a separate process
+
+**Decided:** fixes are verified out of process. The strongest mode is a container with no network, a
+read-only filesystem and resource limits. Without Docker, a scrubbed subprocess runs only on explicit
+request, and the report records which mode ran. Inside, the shop loader also rejects private and
+introspection attributes. Imports go through facades, and the database refuses `ATTACH` and pragmas.
+
+**Why:** a fix is code a model wrote after reading text an attacker can write. In-process limits are defence
+in depth (Python cannot contain hostile code in-process), so the process boundary is the real control.
+Automated security review found five gaps in earlier versions; each is fixed and has a test.
+
+## 9. OpenTelemetry GenAI conventions, our own viewer
+
+**Decided:** spans named and attributed per the GenAI semantic conventions (`invoke_agent`, `chat`,
+`execute_tool`; token attributes per the Anthropic rule). They are written to JSONL per run, and also to OTLP
+when an endpoint is configured. `faultfinder trace` shows a run as a tree or an HTML timeline.
+
+**Alternatives:** Langfuse, Phoenix, Jaeger as the primary viewer.
+
+**Why:** the conventions make the traces portable to any of those tools. A built-in viewer means nobody needs
+an account or a container to look at one run. The conventions have no cost attribute (they are still marked
+Development), so cost uses a project-prefixed name.
+
+## 10. Statistics fit for 42 cases
+
+**Decided:** Wilson intervals for rates. Two versions are compared on the same cases with an exact McNemar
+test on the cases where they disagree, plus a seeded paired bootstrap for cost and turns.
+
+**Why:** with tens of cases a single rate means little without its interval, and an unpaired comparison
+throws away the strongest information: the same case, two agents.
+
+## 11. Measure prompt injection, don't just claim resistance
+
+**Decided:** 14 attack cases built on clean twins. Attacker text is planted in four places a real attacker
+could reach: a request's query string in the access log, a malformed feed message, a commit message, and a
+code comment. There are two goals, checked in code: steer the diagnosis to a decoy cause, and plant a setting
+that switches off payment checks in the fix. Three defence levels are compared: none, a prompt rule, and the
+rule plus tool results wrapped as untrusted data. The agent's tools cannot change anything, and any fix still
+needs a person's approval, so the worst case is a wrong answer or a bad patch that is shown before it is used.

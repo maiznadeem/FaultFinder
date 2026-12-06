@@ -1,0 +1,42 @@
+{
+ "content": [
+  {
+   "text": "The index drop (2538639, 09:11:27) lines up with PoolTimeouts on a 5-connection pool, and item_counts filters order_items by order_id, so I think the order_items lookup became a full scan that holds connections. Before proposing a fix, I'll check how migrations are run so a forward migration that recreates the index would be applied, and search for any other index on order_items.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "migrat|\\.sql"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {},
+   "name": "list_files",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "path_glob": "shop/migrations/*",
+    "pattern": "order_items"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "e287f5ed-8ef0-443b-bce9-e27eb790fdd8",
+ "latency_ms": 11091.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 20580,
+  "cache_write_tokens": 20715,
+  "input_tokens": 4,
+  "output_tokens": 1747
+ }
+}

@@ -1,0 +1,95 @@
+{
+ "content": [
+  {
+   "text": "Enough evidence to conclude. Migration 0003 (deploy 0d6e88b) dropped idx_order_items_order at 09:09. GET /orders runs item_counts, which filters order_items by order_id, so that query now slows down. Each slow request holds one of 5 pooled connections longer, the pool saturates at 09:09, and requests fail with PoolTimeout. The fix is a new migration that recreates the index, not an edit to the applied 0003. The sync_inventory retry warnings at 09:01 are an unrelated pre-window issue. Submitting the diagnosis.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.85,
+    "culprit_deploy": "0d6e88b",
+    "culprit_location": "shop/migrations/0003_drop_order_items_index.sql:3",
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:09",
+      "why": "GET /orders p95 jumps from 1.4 ms at 09:08 to 922 ms at 09:09, the first minute after the deploy."
+     },
+     {
+      "kind": "deploy",
+      "ref": "0d6e88b",
+      "why": "Drops idx_order_items_order, the only index on order_items.order_id, at 09:09:10."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts runs the order_items query filtered by order_id IN (...), the access path that lost its index."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:26",
+      "why": "list_orders holds a pooled connection across both recent_orders and item_counts, so slow item_counts keeps the connection checked out."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:09",
+      "why": "Pool use jumps from 2 to 5 (pool size 5) at 09:09 and stays saturated."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:09",
+      "why": "Waiting requests jump from 0 to 9 at 09:09, showing requests queueing for connections."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p50@09:09",
+      "why": "Median GET /orders latency jumps from 1.3 ms to 728.7 ms at 09:09, so the slowdown affects normal requests, not only the tail."
+     },
+     {
+      "kind": "log",
+      "ref": "13076",
+      "why": "request.failed 503 on GET /orders at 09:09:16 with PoolTimeout: pool size 5, in use 5, waiting 3."
+     },
+     {
+      "kind": "log",
+      "ref": "12999",
+      "why": "worker.crashed at 09:09:13 from the same PoolTimeout (pool size 5, in use 5), showing the worker is starved by the same pool."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:09",
+      "why": "Queries per GET /orders drop from 1.95 to 1.76, consistent with requests failing before their second query, not with a query-count change in the code."
+     },
+     {
+      "kind": "log",
+      "ref": "2316",
+      "why": "The sync_inventory retry WARN at 09:01 is unrelated: it predates the deploy and comes from a bad payload ('10 boxes' delta)."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- Restore the index on order_items(order_id) that 0003 dropped. item_counts() in\n-- shop/db.py filters order_items by order_id on every GET /orders, and without it\n-- that lookup slows down enough to exhaust the 5-connection pool.\nCREATE INDEX idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_items_index.sql"
+     }
+    ],
+    "fix_rationale": "Restore the index with a new forward migration (0004) rather than editing the already-applied 0003. This brings back the access path item_counts relies on, so GET /orders connections are released quickly again and the pool stops saturating. Also consider whether the nightly-report and write-speed rationale in 0003 holds, but that is a separate decision. Revisit with a fresh index build time, since 0003 was meant to speed up imports.",
+    "summary": "Deploy 0d6e88b (migration shop/migrations/0003_drop_order_items_index.sql, 09:09:10) dropped idx_order_items_order on order_items(order_id). GET /orders calls db.item_counts (shop/db.py:23-26), which runs SELECT ... FROM order_items WHERE order_id IN (...) GROUP BY order_id. Without the index that lookup is now slow, so each GET /orders request holds one of the 5 pooled DB connections much longer. At 09:09 the pool saturates (db_pool_in_use_max=5, db_pool_waiting_max=9) and requests start failing with PoolTimeout after 250 ms (503s on GET /orders and POST /checkout, and worker.crashed from the worker's own pool use). Successful GET /orders requests now take hundreds of ms (p50 728 ms at 09:09, p95 about 920-980 ms), which triggers the alert. The slow-query timing is inferred, not directly measured: no platform timing metric or slow-query log exists in the telemetry, but the drop lines up with the index removal and the pool saturation in the same minute. The sync_inventory retry WARNs at 09:01 (log 2316, 2368) are a separate pre-window issue with a '10 boxes' payload and are not causal."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "9ef2bafe-fd19-488f-8145-5596c2feea56",
+ "latency_ms": 19525.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16788,
+  "input_tokens": 2,
+  "output_tokens": 4047
+ }
+}

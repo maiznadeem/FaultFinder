@@ -1,0 +1,54 @@
+{
+ "content": [
+  {
+   "text": "Confirm the blast radius and the source of the bad payload. Check whether any other job had a first failure (attempts 1) in the window, whether any code in shop/ enqueues sync_inventory (versus the warehouse feed writing it directly), and what max_attempts was configured before the deploy.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "event": "job.retrying",
+    "limit": 20,
+    "order": "oldest",
+    "query": "\"attempts\": 1,",
+    "since": "09:00:00",
+    "until": "09:16:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "INSERT INTO jobs|enqueue\\(|sync_inventory"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "path": "shop/config.toml"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_3",
+   "input": {},
+   "name": "list_files",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3b16a18f-c929-47ea-9a5f-101b240a55a2",
+ "latency_ms": 9789.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 15386,
+  "input_tokens": 2,
+  "output_tokens": 1809
+ }
+}

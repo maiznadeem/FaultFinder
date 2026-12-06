@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the diagnosis with the required fix_rationale and confidence fields. The cause is deploy 0de35e4, which lowered [payments] timeout_ms from 1500 to 150 ms. The fix restores 1500 in shop/config.toml.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "config_change",
+    "confidence": 0.85,
+    "culprit_deploy": "0de35e4",
+    "culprit_location": "shop/config.toml:8",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "0de35e4",
+      "why": "Diff changes [payments] timeout_ms from 1500 to 150 and lands at 09:08:28, just before the first failures."
+     },
+     {
+      "kind": "log",
+      "ref": "12452",
+      "why": "First checkout 502 at 09:08:29.517Z: PaymentTimeout, did not answer within 150 ms; shop/payments.py:13 passes the settings timeout_ms straight through."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Timeouts go from 0 at 09:07 to 446/min at 09:09, while ok calls fall from 214/min to 22/min."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:07",
+      "why": "Provider p95 was 452 ms before the change, about three times the new 150 ms limit."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:09",
+      "why": "POST /checkout 5xx is 220/min against 2xx 21/min, matching the alert."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "DB pool waiting is 0 throughout, so database exhaustion is ruled out."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "Current value is timeout_ms = 150, the regressed setting."
+     }
+    ],
+    "fix": [
+     {
+      "new": "timeout_ms = 1500",
+      "old": "timeout_ms = 150",
+      "path": "shop/config.toml"
+     }
+    ],
+    "fix_rationale": "Restoring timeout_ms to 1500, the value in force before 0de35e4, gives payment calls the same budget they had while checkout ran with 0% 5xx and the provider answered in about 450-500 ms. This is a one-line revert of the regressed setting. Whatever the reason for lowering it, a 150 ms budget is below the provider's normal p95, so it must not ship as is. Confirm after the revert that payment_calls timeouts return to 0 and checkout 5xx drops below 5%.",
+    "summary": "Deploy 0de35e4 (dana, 09:08:28) changed shop/config.toml [payments] timeout_ms from 1500 to 150. The payment provider's p95 was about 450-500 ms through 09:07, so a 150 ms timeout cuts off most calls that would have succeeded. From 09:08:29 the API logs request.failed 502s with exception PaymentTimeout ('payment provider did not answer within 150 ms'). payment_calls shows timeouts jumping from 0 to about 450/min while ok calls fall from about 220/min to about 20/min. POST /checkout 5xx rises from 0 to about 220/min, which is the alert. DB pool waiting stays at 0, and the worker dead-letter (ValueError on '35 pcs', job 1505) predates the deploy and does not touch checkout, so neither explains the spike. Caveat: the provider's current latency cannot be read directly because payment_latency_p95 is capped at 150 from 09:09 on, so the provider may have slowed too. The 1500 ms timeout is the value that was serving healthy traffic before the change."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "556fe5cf-456c-42bf-87a0-72649191f4d7",
+ "latency_ms": 11206.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14032,
+  "input_tokens": 2,
+  "output_tokens": 2447
+ }
+}

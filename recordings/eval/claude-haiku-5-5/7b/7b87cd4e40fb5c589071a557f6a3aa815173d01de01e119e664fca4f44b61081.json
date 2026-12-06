@@ -1,0 +1,52 @@
+{
+ "content": [
+  {
+   "text": "The mechanism is supported: the in-place retry in 583c5c7 re-claims poison job 3328 every second (ORDER BY id, available_ms = now), blocking the single worker. I still need to know where the non-integer delta '21 pcs' is produced, since that decides whether the fix is only in the worker or also at enqueue. I'll read the enqueue site in api.py and search for the first occurrence of the bad value across both services.",
+   "type": "text"
+  },
+  {
+   "id": "cc8_0",
+   "input": {
+    "end_line": 59,
+    "path": "shop/api.py",
+    "start_line": 40
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc8_1",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "21 pcs",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc8_2",
+   "input": {
+    "event": "job.done",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:19"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "ee89241b-0d2e-4833-9f0a-ab133d4f9aad",
+ "latency_ms": 9344.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16775,
+  "input_tokens": 2,
+  "output_tokens": 1707
+ }
+}

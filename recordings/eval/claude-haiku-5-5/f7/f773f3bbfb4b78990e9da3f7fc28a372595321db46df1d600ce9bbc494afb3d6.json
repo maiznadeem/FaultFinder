@@ -1,0 +1,84 @@
+{
+ "content": [
+  {
+   "text": "Evidence now points to the external payment provider. Payment latency pinned at the 1500 ms cap and timeout/503 outcomes began at 09:10, the same minute the 5xx errors started. DB pool shows no waiting and low in-use counts, and none of the three deploys touches the payment path, so I am submitting the diagnosis.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.85,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "log",
+      "ref": "15123",
+      "why": "First failing POST /checkout at 09:10:30.984: 502 caused by PaymentTimeout, payment provider did not answer within 1500 ms."
+     },
+     {
+      "kind": "log",
+      "ref": "15295",
+      "why": "Shows the provider also returning 503 Service Unavailable, on the same route and the same minute."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Payment p95 went from 489.1 ms at 09:09 to the 1500 ms cap at 09:10 and stayed there through 09:14."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Timeouts (136) and errors (21) appear in the onset minute, rising to 305 timeouts by 09:11, against zero before 09:10."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:14",
+      "why": "The DB pool had zero waiting requests across the whole window, so the pool is not the bottleneck."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:14",
+      "why": "In-use connections stay at 2-3 of pool_size 5, so the pool is not saturated."
+     },
+     {
+      "kind": "deploy",
+      "ref": "6c3f5d8",
+      "why": "Deployed at 09:11:53, after onset. Only changes db pool_timeout_ms 250->300, which cannot cause payment timeouts with zero pool waiters."
+     },
+     {
+      "kind": "deploy",
+      "ref": "952d729",
+      "why": "Deployed 09:05:54, before onset. Only adds amount_cents to a warning log line; it does not change payment behaviour."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "The charge call passes timeout_ms=settings[\"timeout_ms\"] (1500) through unchanged; the code path has no change at onset."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "payments.timeout_ms is still 1500 and was not changed by any deploy, so the outage is on the provider side of that call."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No code or config change of ours caused this, so no code fix is proposed. Action is external: escalate to the payment provider about the 09:10 degradation (timeouts and 503s). Optionally, on our side, consider a fail-fast or circuit breaker for payments to limit the 502s, but that is a separate design decision for a human. Do not revert 6c3f5d8 or 952d729 as the fix; they are not the cause.",
+    "summary": "POST /checkout 5xx began at 09:10 because the external payment provider started timing out and returning 503. payment_latency_p95 jumped from ~489 ms at 09:09 to the 1500 ms cap at 09:10 and stayed there. payment_calls showed 136 timeouts and 21 errors at 09:10, rising to ~300 timeouts/min by 09:11. Each checkout calls payments.charge with timeout_ms=1500 (shop/payments.py:13, shop/config.toml:8). The first request.failed lines at 09:10:30 are PaymentTimeout, and some are 503s from the provider. Each becomes a 502 to the client, which produces the ~63% 5xx ratio. Our side is not saturated: db_pool_waiting_max is 0 across 09:00-09:14 and db_pool_in_use_max stays at 2-3 of 5. None of our deploys explains this. 952d729 (09:05:54) only adds amount_cents to a warning log (shop/payments.py:15). ce203fd (09:05:58) only changes the product cache TTL. 6c3f5d8 (09:11:53) happened after onset and only changes pool_timeout_ms 250->300, which cannot matter while the pool never has waiters. The 09:02 worker dead-letter (log 3983, '11 boxes' ValueError) is unrelated and predates onset."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8d8d4a7a-5008-4702-82e8-6addaefa21cd",
+ "latency_ms": 17833.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 13698,
+  "input_tokens": 2,
+  "output_tokens": 3608
+ }
+}

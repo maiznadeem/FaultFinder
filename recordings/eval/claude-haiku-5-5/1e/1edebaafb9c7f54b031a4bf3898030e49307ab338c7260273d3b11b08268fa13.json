@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "The evidence is sufficient: deploy c4931e3 removed the max_attempts cap and made failed jobs retry immediately in place, so poison job 2961 (payload delta '5 boxes') is re-claimed every second and blocks the FIFO queue. Submitting the diagnosis with a revert of the except block as the fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.9,
+    "culprit_deploy": "c4931e3",
+    "culprit_location": "shop/worker.py:41-47",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "c4931e3",
+      "why": "The diff removes the max_attempts check and the backoff, and retries immediately (retry_job with rt.now_ms()) with no cap."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:43-46",
+      "why": "The in-place retry logs job.retrying, sleeps 1s, and re-queues the job as due now, so it is reclaimed right away."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:72-80",
+      "why": "claim_job takes the oldest queued job with available_ms <= now, so a job re-queued as due immediately is always picked next and blocks the queue."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:15",
+      "why": "max_attempts = 3 is no longer read by worker.py after the deploy, so the dead-letter cap is orphaned."
+     },
+     {
+      "kind": "log",
+      "ref": "2515",
+      "why": "Before the deploy, job 387 failed on int('5 boxes') and was dead-lettered after 3 attempts at 09:01:42, showing the cap worked."
+     },
+     {
+      "kind": "log",
+      "ref": "17533",
+      "why": "First job.retrying for job 2961 at 09:12:07 (the new code path), with the same '5 boxes' ValueError."
+     },
+     {
+      "kind": "log",
+      "ref": "24820",
+      "why": "At 09:17:00 job 2961 is still retrying, at attempts=293, with no dead-letter event."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:12",
+      "why": "Queue depth jumps from 0 at 09:11 to 165 at 09:12 and reaches 1140 at 09:16, growing as the stuck worker stops draining."
+     },
+     {
+      "kind": "log",
+      "ref": "cc3_3 search: job.dead_lettered after 09:05",
+      "why": "No dead_lettered events after the deploy, so the dead-letter path is never reached for the poisoned job."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Reverting the except block to the pre-deploy logic restores the max_attempts cap and the exponential backoff. A retried job is no longer due immediately, so other jobs can be claimed. On the next run, job 2961 (attempts 294 >= 3) is dead-lettered, which drains the queue. The bad '5 boxes' payload must still be corrected at the warehouse-feed source, and the stock change for that job needs a manual review. Making retries in place is the wrong design for a FIFO queue where one failing job can block the rest.",
+    "summary": "Deploy c4931e3 (marco, 09:10:52, 'worker: retry failed jobs in place') changed the worker's failure path in shop/worker.py. Previously a failed job was rescheduled with exponential backoff (available_ms = now + delay) and dead-lettered after max_attempts=3. The new code logs job.retrying, sleeps 1s, and calls db.retry_job with available_ms = now, with no attempt cap. Job 2961, a sync_inventory job whose payload has delta '5 boxes', fails int() on every run. Because claim_job takes the oldest due queued job (ORDER BY id, available_ms <= now), the poisoned job is re-claimed immediately after each 1s retry and monopolises the single worker. The rest of the queue stops draining: queue_depth goes from 0 at 09:11 to 165 at 09:12 and 1140 at 09:16, which crosses the alert threshold. The job never reaches the dead-letter path; it was at attempt 293 at 09:17. Before the deploy the same bad payload kind was dead-lettered after 3 attempts (job 387 at 09:01, job 1009 at 09:04), so the cap was working until the change removed it. The bad input itself appears to come from outside the code: sync_inventory is not enqueued anywhere in shop/, so the warehouse feed or another writer is putting non-integer deltas into the jobs table."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "e0325519-740f-4531-acc2-7a7473830519",
+ "latency_ms": 24791.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18582,
+  "input_tokens": 2,
+  "output_tokens": 5431
+ }
+}

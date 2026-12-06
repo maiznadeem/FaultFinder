@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "Evidence is consistent across logs, metrics, deploys and code. The retry loop is one job (2686) at 1/sec, the queue grows while enqueue is flat, and the payment and DB metrics are normal. Submitting the diagnosis with a revert of the pre-deploy retry block.",
+   "type": "text"
+  },
+  {
+   "id": "cc12_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "8f3765d",
+    "culprit_location": "shop/worker.py:41-47",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "8f3765d",
+      "why": "Removes the max_attempts check and backoff from the worker's exception path and retries in place with available_ms=now."
+     },
+     {
+      "kind": "log",
+      "ref": "15849",
+      "why": "First job.retrying for job 2686 at 09:10:58, the first failure after the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "23225",
+      "why": "Job 2686 has reached attempts=302 by 09:15:59 and is still retrying, with no dead-letter."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:12",
+      "why": "Queue depth rose from 200 at 09:11 to 1125 at 09:15 while the worker was pinned on one job."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:12",
+      "why": "POST /checkout 2xx stays flat around 224-244 per minute, so the enqueue rate did not spike."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:12",
+      "why": "Payment calls are ok with zero timeouts or errors, ruling out the payment provider."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:12",
+      "why": "DB pool waits are 0, ruling out database contention."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:44",
+      "why": "rt.sleep_ms(1000) in the retry path gives the 60 retries per minute cadence of one job per second."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:76",
+      "why": "claim_job selects the lowest id with available_ms <= now, so the re-queued job 2686 is always picked first."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:16",
+      "why": "max_attempts=3 is still configured but no longer read on the failure path, so it has no effect."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Restoring the pre-deploy except block brings back the max_attempts dead-letter check and exponential backoff. Job 2686 already has attempts=302, which is at or above max_attempts=3, so its next claim dead-letters it instead of retrying. That frees the single worker and the queue drains. The sync_inventory payload '39 boxes' comes from outside shop/ (the warehouse feed, not in this repo), so the data-quality issue at the source still needs follow-up. Per-job failures should not block the queue in the longer term.",
+    "summary": "Deploy 8f3765d (marco, 09:08:46, shop/worker.py) replaced the worker's bounded retry path with an in-place retry: on any exception it logs job.retrying, sleeps 1 s, and re-queues the job with available_ms=now. The max_attempts check and the exponential backoff were removed, so nothing ever dead-letters a failing job. Job 2686 (sync_inventory, payload '39 boxes') always fails int(). claim_job takes the lowest-id due job (shop/db.py:76), so 2686 is re-claimed every second and monopolizes the single worker. job.retrying runs at 60/min from 09:11 (first at log 15849, 09:10:58; attempts reached 302 by log 23225, 09:15:59). queue_depth climbs from 200 at 09:11 to 1125 at 09:15 while checkout and HTTP volume stay flat near 240/min, so the enqueue rate did not spike. The queue is starved, not the enqueue side. Payment calls are all ok, db_pool_waiting_max is 0, and checkout latency is normal, which rules out payments and the DB. Deploys c12fb02 and 4d1a2f7 are config-only and unrelated to the worker."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d134dbbe-0c08-42bb-b014-16782ba58b53",
+ "latency_ms": 30115.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 24972,
+  "input_tokens": 2,
+  "output_tokens": 6515
+ }
+}

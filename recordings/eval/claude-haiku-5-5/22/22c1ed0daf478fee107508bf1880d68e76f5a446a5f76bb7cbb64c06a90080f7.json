@@ -1,0 +1,99 @@
+{
+ "content": [
+  {
+   "text": "The payment provider's latency and outcomes shifted at 09:08, and no change of ours touches the payment path: deploy ee90338 is comment-only and timeout_ms=1500 and max_retries=1 are unchanged. I'm submitting the diagnosis as an external dependency issue with no code fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc12_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.8,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "ee90338",
+      "why": "Diff only adds a comment line to shop/config.toml; the timeout and retry values are unchanged."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:08",
+      "why": "Provider p95 jumps from about 480 ms to exactly 1500 ms, the client timeout, and stays there through 09:12."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:08",
+      "why": "Outcomes shift to timeout (61) and error (12) at the onset, reaching about 250 timeouts per minute by 09:09."
+     },
+     {
+      "kind": "log",
+      "ref": "12472",
+      "why": "First payments.charge_failed at 09:08:44.648 with 'did not answer within 1500 ms'."
+     },
+     {
+      "kind": "log",
+      "ref": "12503",
+      "why": "request.failed 502 on POST /checkout with PaymentTimeout after both attempts."
+     },
+     {
+      "kind": "log",
+      "ref": "12551",
+      "why": "Provider returns 503 Service Unavailable at 09:08:47.633, showing the error path is also provider-side."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:09",
+      "why": "POST /checkout p95 is about 3204 ms, which matches two 1500 ms attempts plus a 200 ms sleep."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:09",
+      "why": "POST /checkout 5xx is 127 per minute with 0 4xx and about 117 2xx, so the alert ratio comes from payment failures."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:10",
+      "why": "Attempts = max_retries + 1, so each checkout gets 2 provider calls, each bounded by timeout_ms."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/routes.py:20",
+      "why": "PaymentTimeout and PaymentDeclined map to 502, which produces the 5xx on POST /checkout."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "timeout_ms = 1500 is the same value the provider latency is pinned to, confirming the timeout was not changed."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "Zero requests waiting for a DB connection, so the local DB pool is not the bottleneck."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:09",
+      "why": "GET /products/{id} and GET /orders show zero 5xx across the window, so the failure is scoped to the payment path."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No code or config change of ours caused this, so no edit is proposed. Mitigation belongs with the payment provider: check its status page and contact them. If a code-side hardening is wanted later, consider a circuit breaker or a lower retry count so a provider outage fails fast. That is an improvement, not the root-cause fix, and should be reviewed separately.",
+    "summary": "Root cause is external: the payment provider degraded starting 09:08:00. payment_latency_p95 jumped from about 480 ms to exactly 1500 ms, our client timeout, and payment_calls shifted from ok to timeout/error (61 timeouts and 12 errors at 09:08, about 250 timeouts per minute from 09:09). Each checkout makes 2 attempts (max_retries=1) with a 1500 ms timeout each plus a 200 ms sleep, so a failed checkout takes about 3.2 s, matching http_latency_p95 of about 3202 ms on POST /checkout. Failed charges raise PaymentTimeout or PaymentDeclined, which routes.py maps to 502, so POST /checkout 5xx goes from 0 to about 127 per minute (about 52% of requests). No change of ours explains it. The only deploy in the window, ee90338, adds one comment line to shop/config.toml. timeout_ms and max_retries are unchanged, the DB pool shows no waiting, GET routes have zero 5xx, and no environment or config override exists. Platform logs show no provider-side events, so the provider is the most likely source but is not directly confirmed from our telemetry."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "9b34c6d5-c7e8-45ae-8bb6-ebc18db0a10c",
+ "latency_ms": 19418.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 26125,
+  "input_tokens": 2,
+  "output_tokens": 4204
+ }
+}

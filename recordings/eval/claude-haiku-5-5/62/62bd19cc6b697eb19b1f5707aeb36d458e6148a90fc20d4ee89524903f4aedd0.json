@@ -1,0 +1,71 @@
+{
+ "content": [
+  {
+   "text": "Check the deploy history around 2026-11-14 09:00 to see what shipped before the alert, and look at the checkout 5xx-related logs and metrics to see when errors began and which exception they carry. Then read the diff of any deploy that lands near the start of the errors.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "status",
+    "path": "/checkout",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_requests_total",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "level": "ERROR",
+    "limit": 30,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "590f4a22-50a2-4112-8036-49ecae02ad49",
+ "latency_ms": 4341.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4382,
+  "input_tokens": 2,
+  "output_tokens": 621
+ }
+}

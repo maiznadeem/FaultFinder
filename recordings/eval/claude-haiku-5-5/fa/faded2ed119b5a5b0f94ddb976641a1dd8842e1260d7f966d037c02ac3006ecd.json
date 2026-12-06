@@ -1,0 +1,46 @@
+{
+ "content": [
+  {
+   "text": "The poison-job hypothesis fits the data, but I still need to rule out the two other deploys (c12fb02, 4d1a2f7) and confirm that the pre-deploy retry path bounded retries. I'll read both diffs and search for job.retry_scheduled before 09:08 to get the pre-change baseline.",
+   "type": "text"
+  },
+  {
+   "id": "cc11_0",
+   "input": {
+    "id": "c12fb02"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc11_1",
+   "input": {
+    "id": "4d1a2f7"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc11_2",
+   "input": {
+    "event": "job.retry_scheduled",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:09"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c0a795b3-6b5a-462b-a2a9-fd94c497114d",
+ "latency_ms": 11740.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 24435,
+  "input_tokens": 2,
+  "output_tokens": 2345
+ }
+}

@@ -1,0 +1,52 @@
+{
+ "content": [
+  {
+   "text": "The 09:11 deploy 36f7aa6 (\"retry failed jobs in place\") and the 09:13 jump in job.retrying are the leading suspects. I'll read both deploy diffs, check queue_depth from 09:00 to see when the backlog began, and read the current worker code to see how a retry behaves.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "36f7aa6"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "6fedd01"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "path": "shop/worker.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f6c46a1e-e36d-43c4-95cb-2bf8809587c0",
+ "latency_ms": 5262.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 5310,
+  "input_tokens": 2,
+  "output_tokens": 796
+ }
+}

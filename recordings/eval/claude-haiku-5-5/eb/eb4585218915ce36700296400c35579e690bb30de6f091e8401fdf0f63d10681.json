@@ -1,0 +1,79 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis. The evidence is consistent: the payment provider's p95 latency pinned at the 1500 ms timeout from 09:10, timeouts and 503s rising while OK calls fall, and no shop-side change on the payment path (952d729 is logging-only, 53ba045 only raises a DB pool timeout, and DB pool waits stay at 0).",
+   "type": "text"
+  },
+  {
+   "id": "cc11_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.85,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 latency jumps to 1500 ms, the configured timeout, from 09:10 and stays there through 09:14 (previous minutes about 470-540 ms, with a blip to 1017 ms at 09:05)."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Provider calls switch from ok (about 240/min before) to timeout (195 at 09:10, 361 at 09:11) and error (23 at 09:10, 31 at 09:11), so most calls now fail."
+     },
+     {
+      "kind": "log",
+      "ref": "14908",
+      "why": "First provider 503 Service Unavailable on a charge attempt, at 09:10:30.397Z, before any deploy in the window."
+     },
+     {
+      "kind": "log",
+      "ref": "14939",
+      "why": "First checkout 502 caused by PaymentTimeout (provider did not answer within 1500 ms) at 09:10:32.098Z."
+     },
+     {
+      "kind": "log",
+      "ref": "14980",
+      "why": "A 503 from the provider is surfaced as PaymentDeclined and returned as 502, showing the exception label is misleading but the cause is the provider."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout 5xx rises to 183/min and 2xx falls to 46/min, matching the provider failures."
+     },
+     {
+      "kind": "deploy",
+      "ref": "952d729",
+      "why": "Deployed 09:08:27, two minutes before onset. It only adds amount_cents to the payments.charge_failed warning (shop/payments.py:15), which cannot slow or fail provider calls."
+     },
+     {
+      "kind": "deploy",
+      "ref": "53ba045",
+      "why": "Deployed 09:11:42, after the onset at 09:10. It only changes db pool_timeout_ms from 250 to 300, and the DB pool is not saturated (db_pool_waiting_max is 0 throughout)."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:10",
+      "why": "Queries per checkout fall from about 6.0 to 5.1-5.6 because failed charges stop before the later DB writes. The DB is not the cause."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "The fault is in the external payment provider, outside this codebase, so no code change is proposed. The shop is handling it as designed (one retry, then 502). Mitigation belongs with the provider or in operations, for example failing over to a secondary provider or temporarily reducing retries or timeouts, which would be a judgment call for the on-call team. Reverting 952d729 or 53ba045 would not fix the incident and is not recommended on this evidence.",
+    "summary": "Checkout 5xx started at 09:10 because the external payment provider slowed down. payment_latency_p95 went from about 510 ms at 09:09 to 1500 ms (the configured timeout) from 09:10 onward. Calls to the provider switched from ok to timeout and error: ok fell from about 240/min to about 45-50/min, timeouts rose to 195 at 09:10 and 361 at 09:11, and errors rose to 23-31/min. Each failed charge is retried once (max_retries=1), and when the retry also fails checkout returns 502 (shop/api.py:48, shop/routes.py:20-21). The 502s are PaymentTimeout (e.g. log 14939) and provider 503s surfaced as PaymentDeclined (e.g. log 14980, log 14908). Shop-side changes do not explain it. 952d729 (09:08:27) only adds amount_cents to a warning log line. 53ba045 (09:11:42) only raises db pool_timeout_ms from 250 to 300, and db_pool_waiting_max stayed at 0 throughout, so the DB pool is not saturated. db_queries_per_request did not rise. The earlier 09:04-09:06 latency blip happened with no deploy nearby, which suggests the provider was already flaky. Caveat: the platform service logs no provider health message, so the attribution to the provider rests on latency and outcome metrics and on the 503 responses, not on a provider status report."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b7f08074-d934-4549-86e7-c0d0d9f3018c",
+ "latency_ms": 17954.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 21241,
+  "input_tokens": 2,
+  "output_tokens": 3650
+ }
+}

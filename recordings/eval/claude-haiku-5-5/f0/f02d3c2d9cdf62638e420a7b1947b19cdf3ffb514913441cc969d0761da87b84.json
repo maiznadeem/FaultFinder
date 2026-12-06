@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "The evidence points to dana's deploy 824abc0, which dropped idx_order_items_order at 09:08:42. The /orders latency jump, the pool saturation, and the PoolTimeout 503s all start at 09:08 and match the index-dependent order_items lookup holding pooled connections. I'm submitting the diagnosis with a fix that recreates the index as a new migration.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.8,
+    "culprit_deploy": "824abc0",
+    "culprit_location": "shop/migrations/0003_drop_order_items_index.sql",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "824abc0",
+      "why": "Drops idx_order_items_order on order_items (order_id) at 09:08:42, which matches the onset of the latency and pool saturation."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:08",
+      "why": "GET /orders p95 jumps from 1.4 ms at 09:07 to 852.9 ms at 09:08 and keeps climbing to 1024 ms by 09:12."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:08",
+      "why": "GET /orders still issues about 1.95 queries per request, so the extra latency comes from per-query cost (a full scan), not extra queries."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:08",
+      "why": "Connections in use go from 2 to 5 and waiters from 0 to 6 at 09:08, showing the pool is saturated by long-held connections."
+     },
+     {
+      "kind": "log",
+      "ref": "12373",
+      "why": "GET /orders returns 503 PoolTimeout from list_orders at shop/api.py:26, the connection-holding call."
+     },
+     {
+      "kind": "log",
+      "ref": "12295",
+      "why": "The first PoolTimeout (POST /checkout, 300 ms, pool size 5, in use 5) appears at 09:08:44, right after the drop."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts runs SELECT ... FROM order_items WHERE order_id IN (...), which needs the order_id index to avoid a full scan."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:26",
+      "why": "list_orders holds one pooled connection across both recent_orders and item_counts (lines 26-28), so a slow item_counts holds that connection for its full duration."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/migrations/0002_indexes.sql:2",
+      "why": "The index that migration 0003 removes is CREATE INDEX idx_order_items_order ON order_items (order_id)."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:08",
+      "why": "Payment latency stays flat at about 481 ms, ruling out the external payment provider as the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "CREATE INDEX idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_items_index.sql"
+     }
+    ],
+    "fix_rationale": "Recreating the order_id index restores the indexed lookup in item_counts, so the /orders connection is held briefly again and the pool frees up. Checkout and worker PoolTimeouts should clear with it. The fix is a forward migration, which keeps migration history intact instead of reverting the deploy. Dana's concern about slower order_items writes is a real tradeoff and should be revisited separately, but it does not justify leaving /orders degraded. Confidence is moderate because the full-scan mechanism is inferred from the code and the timing, not from an EXPLAIN plan.",
+    "summary": "Dana's deploy 824abc0 (09:08:42) dropped idx_order_items_order via migration 0003. Without it, the order_items lookup in item_counts (shop/db.py:23, WHERE order_id IN (...)) becomes a full table scan. list_orders (shop/api.py:26-28) runs that lookup while holding one of the 5 pooled connections. GET /orders p95 went from 1.4 ms to 852.9 ms at 09:08 and kept rising. Query count per request stayed about 1.95, so the cost is per-query time, not more queries. Connections in use rose from 2 to 5 and waiters from 0 to 6 at 09:08. Requests then queued for connections and failed with PoolTimeout 503s (POST /checkout and GET /orders), and workers crashed on the same pool timeout. The slowdown is in the database, not the payment provider (payment p95 flat at about 470-510 ms). The sam pool-timeout change (c12fb02, 250->300 ms) only lengthens the wait budget and does not add load. The sync_inventory retries from 09:01 are a separate parse bug and predate the spike."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "5379cbf7-785e-4bc6-9273-254fb673355f",
+ "latency_ms": 26247.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 15360,
+  "input_tokens": 2,
+  "output_tokens": 5467
+ }
+}

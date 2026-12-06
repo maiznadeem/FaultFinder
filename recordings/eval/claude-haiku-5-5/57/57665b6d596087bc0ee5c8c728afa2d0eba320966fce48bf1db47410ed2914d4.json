@@ -1,0 +1,76 @@
+{
+ "content": [
+  {
+   "text": "Confirm the causal chain with metrics using the correct names from list_metrics: payment_calls by outcome (timeout vs ok), payment_latency_p95, and the POST /checkout 5xx counter, all over 09:00-09:15. Also read shop/payments.py to confirm how timeout_ms is applied, and check the 09:01-09:02 sync_inventory dead-letters, which predate the deploy and look unrelated.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "labels": {
+     "outcome": "timeout"
+    },
+    "name": "payment_calls",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "path": "shop/payments.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "level": "ERROR",
+    "limit": 5,
+    "order": "oldest",
+    "query": "sync_inventory",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "2c4616ff-260b-4a80-8b25-798266fab46d",
+ "latency_ms": 6275.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11211,
+  "input_tokens": 2,
+  "output_tokens": 1205
+ }
+}

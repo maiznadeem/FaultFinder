@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "The evidence is consistent: deploy ff02238 cut payments.timeout_ms from 1500 to 250 at 09:11, and PaymentTimeout 502s start that minute. Provider p95 was about 490-520 ms before 09:11, so a 250 ms cap fails most calls. The two cache-TTL deploys do not touch payments. I'll submit the diagnosis with the revert to 1500 ms as the proposed fix for review.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "config_change",
+    "confidence": 0.9,
+    "culprit_deploy": "ff02238",
+    "culprit_location": "shop/config.toml:8",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "ff02238",
+      "why": "Diff changes [payments] timeout_ms from 1500 to 250 and lands at 09:11:22, just before the first 502s."
+     },
+     {
+      "kind": "log",
+      "ref": "16453",
+      "why": "POST /checkout returns 502 at 09:11:24 with PaymentTimeout: payment provider did not answer within 250 ms."
+     },
+     {
+      "kind": "log",
+      "ref": "9024",
+      "why": "Before the deploy, a payment timeout was logged against the 1500 ms limit (09:06:17), showing the provider can exceed 250 ms and the 1500 ms setting was in use."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 was about 512 ms before the change, roughly twice the new 250 ms cap."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:11",
+      "why": "outcome=timeout goes from 0 at 09:10 to 139 at 09:11 and stays at 234-263 per minute through 09:15."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout 5xx goes from 0 to 52 at 09:11 and reaches 93-104 per minute by 09:12-09:15, matching the alert."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "charge() passes settings[\"timeout_ms\"] straight to the provider call, so the config value is what sets the timeout."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "Live config still reads timeout_ms = 250, and no other code path overrides it."
+     }
+    ],
+    "fix": [
+     {
+      "new": "[payments]\ntimeout_ms = 1500",
+      "old": "[payments]\ntimeout_ms = 250",
+      "path": "shop/config.toml"
+     }
+    ],
+    "fix_rationale": "Restoring timeout_ms to 1500 undoes the only change that introduced the failures. It sits above the provider's normal p95 of about 500 ms, which is why 09:00-09:10 had almost no timeouts. The old text is unique because the match includes the [payments] header; pool_timeout_ms = 250 is a different key. Caveat: payment_latency_p95 is pinned at exactly 250 from 09:12 onward, so it cannot show the provider's current true latency. A reviewer should confirm why 250 ms was chosen (for example, a pool_timeout interaction) before merging. Dana's intent is not in the diff.",
+    "summary": "Deploy ff02238 (dana, 09:11:22) lowered [payments] timeout_ms in shop/config.toml from 1500 to 250. The payment provider's normal p95 latency is about 490-520 ms (payment_latency_p95 09:00-09:10), so a 250 ms cap makes most charge calls time out. Each /checkout charge then raises PaymentTimeout after one retry (max_retries=1), and the API returns 502. payment_calls outcome=timeout jumps from 0 at 09:10 to 139 at 09:11 and 238+ per minute after. The 5xx ratio on POST /checkout rises from 0% to about 41-48% in the same minute the deploy landed. The other two deploys in the window (ee90338, 4a8bb34) only change product_ttl_s and a comment, and do not touch payments. The provider was not slower than before; the timeout was set below its normal latency."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b7e51681-a102-450e-bf3f-14bcb1c5ee39",
+ "latency_ms": 16793.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16597,
+  "input_tokens": 2,
+  "output_tokens": 3510
+ }
+}

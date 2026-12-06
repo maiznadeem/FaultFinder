@@ -1,0 +1,86 @@
+{
+ "content": [
+  {
+   "text": "Read the diff of deploy c51d815 (the index drop at 09:10:26) and confirm the exact minute GET /orders p95 latency rose. In the same step, pull request.failed and worker.crashed log samples from 09:09 onward to see what is failing, and check DB pool metrics for saturation.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "c51d815"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "db_queries_per_request",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "event": "request.failed",
+    "limit": 10,
+    "order": "oldest",
+    "since": "09:09:00",
+    "until": "09:15:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "event": "worker.crashed",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:09:00",
+    "until": "09:15:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "455d43a6-4008-426b-afef-3bfa105af0dd",
+ "latency_ms": 5304.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 6273,
+  "input_tokens": 2,
+  "output_tokens": 1032
+ }
+}

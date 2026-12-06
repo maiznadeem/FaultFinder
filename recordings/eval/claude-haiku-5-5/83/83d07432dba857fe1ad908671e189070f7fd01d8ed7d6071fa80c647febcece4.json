@@ -1,0 +1,76 @@
+{
+ "content": [
+  {
+   "text": "Confirm the mechanism: payment_calls outcomes (timeouts or slow OK calls) over 09:08-09:19, which routes are hitting PoolTimeout (checkout holds connections across payment; GET /orders only waits), and the pool sizing and other pool users in the code. Then verify the connection scope in shop/api.py for the pre-deploy version against the deployed one.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:08",
+    "until": "09:19"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {
+    "group_by": "path",
+    "level": "ERROR",
+    "query": "PoolTimeout",
+    "service": "api",
+    "since": "09:08",
+    "until": "09:19"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_2",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "pool|max_size|pool_size|timeout"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_3",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:08",
+    "until": "09:19"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_4",
+   "input": {
+    "event": "checkout.completed",
+    "limit": 5,
+    "order": "oldest",
+    "service": "api",
+    "since": "09:08",
+    "until": "09:19"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f223a9a8-46cf-4e1c-883e-4e63d72eec97",
+ "latency_ms": 9738.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12551,
+  "input_tokens": 2,
+  "output_tokens": 1852
+ }
+}

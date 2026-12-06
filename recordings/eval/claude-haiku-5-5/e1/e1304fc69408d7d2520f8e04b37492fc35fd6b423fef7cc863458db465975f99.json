@@ -1,0 +1,63 @@
+{
+ "content": [
+  {
+   "text": "The 73f9ae7 diff makes list_orders take a connection with acquire() and return early on empty history without calling release(), so each such request should leak a pooled connection. Next I'll check that the 5xx rate on GET /orders and pool in-use track the deploy, and look at the pool implementation to confirm nothing reclaims leaked connections.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "labels": {
+     "route": "GET /orders",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_2",
+   "input": {
+    "path_glob": "*",
+    "pattern": "def (acquire|release|connection)|class .*Pool"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_3",
+   "input": {
+    "group_by": "status",
+    "level": "ERROR",
+    "query": "GET /orders",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "5f2977c5-5442-42e1-9e70-c00dcbd9d101",
+ "latency_ms": 6783.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12025,
+  "input_tokens": 2,
+  "output_tokens": 1190
+ }
+}

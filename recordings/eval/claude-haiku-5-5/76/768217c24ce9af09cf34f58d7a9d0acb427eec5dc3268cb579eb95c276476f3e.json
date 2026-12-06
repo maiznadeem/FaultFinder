@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the diagnosis with corrected evidence. The earlier rejection was for citing a nonexistent log line, so every evidence ref now points to a deploy id, a code location, a log line id, or a metric minute that appeared in the results. The absence of retry_scheduled and dead_lettered events is stated in the summary only.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "36f7aa6",
+    "culprit_location": "shop/worker.py:41",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "36f7aa6",
+      "why": "The diff removes the max_attempts dead-letter branch and the exponential backoff, and adds an in-place 1 s sleep with immediate re-queue."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:41",
+      "why": "The except block now retries in place with no attempt cap."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:44",
+      "why": "rt.sleep_ms(1000) runs inside run_once, so each failing job holds the worker for about 1 s before the next job is claimed."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:15",
+      "why": "max_attempts=3 and retry_base_s=2 are the settings the removed branch used, and the new code no longer reads them."
+     },
+     {
+      "kind": "log",
+      "ref": "19173",
+      "why": "First job.retrying for job 3231 at 09:13:20.628, the same minute queue_depth jumps from 0 to 102."
+     },
+     {
+      "kind": "log",
+      "ref": "26068",
+      "why": "Job 3231 is at attempts=280 at 09:17:59 with the same ValueError int() on '18 pcs', which shows one retry per second and no cap."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:13",
+      "why": "Queue depth rises from 0 at 09:12 to 102, then grows to 1046 by 09:17 as jobs stack behind the blocked worker."
+     },
+     {
+      "kind": "deploy",
+      "ref": "6fedd01",
+      "why": "The receipt subject-line change touches only send_receipt, and queue_depth was 1-2 at 09:09-09:11 before the retry deploy, so it is ruled out."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Restoring the pre-36f7aa6 handler re-enables the max_attempts=3 cap, so job 3231 is dead-lettered after three failures and stops occupying the worker. It also removes the blocking 1 s sleep and restores exponential backoff for transient errors, so the backlog should drain. This does not fix the bad data: the warehouse feed is sending '18 pcs' into sync_inventory, which calls int() on the delta. Dead-lettering job 3231 means that stock change is not applied, so it needs manual review and a follow-up fix to the parser or feed. Confidence is high that the deploy caused the stall. Confidence is lower that the restore alone drains the queue, because I did not directly read the main worker loop and inferred that it is serial.",
+    "summary": "Deploy 36f7aa6 (marco, 09:11:51, 'worker: retry failed jobs in place') replaced the failure handler in shop/worker.py run_once. The old handler counted attempts against worker.max_attempts=3 and dead-lettered the job, or re-queued it with exponential backoff (retry_base_s=2). The new handler logs job.retrying, sleeps 1000 ms inside the worker's run_once call, and re-queues the job as due immediately with no attempt cap. Job 3231 (sync_inventory, payload delta '18 pcs') raises ValueError on every run, so it is retried about once per second indefinitely (attempts reached 280 by 09:17:59, and all 280 job.retrying lines in the window are for this job). Each retry blocks the worker for about 1 s, so the queue behind it stalls: queue_depth was 0 at 09:12, then 102 at 09:13, 324 at 09:14 and 1046 at 09:17, which fires QueueBacklog. In the 09:00-09:18 window, searches for job.retry_scheduled and job.dead_lettered returned no lines, which is consistent with the old cap and backoff path no longer running."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "957f0b30-8554-4337-854b-c9e2f792f7a9",
+ "latency_ms": 18909.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 17030,
+  "input_tokens": 2,
+  "output_tokens": 4240
+ }
+}

@@ -1,0 +1,70 @@
+{
+ "content": [
+  {
+   "text": "The 5xx are PoolTimeout errors (pool size 5, all in use, requests waiting) starting around 09:12, about two minutes after deploy 4ee2766 \"use one connection per checkout\" at 09:10:17. I'll read that diff and the current api.py to see whether connection handling changed. I'll also check the pool metrics and the earlier worker deploy 6fedd01 to rule it out.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "4ee2766"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "6fedd01"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "path": "shop/api.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "pattern": "pool\\.connection|pool\\.|getconn|connection\\("
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f31c86f0-c903-4c26-bce7-d6eb8ba2e288",
+ "latency_ms": 5562.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9453,
+  "input_tokens": 2,
+  "output_tokens": 935
+ }
+}

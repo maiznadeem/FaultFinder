@@ -1,0 +1,74 @@
+{
+ "content": [
+  {
+   "text": "The 5xx errors start at 09:10, and the logs show PoolTimeout (pool size 5, all in use, requests waiting) on every route, including the worker. The two deploys just before the onset are 09:07:35 (cache TTL config) and 09:09:30 (lena's order-history change in api.py). I'll read both diffs, then check pool and query metrics and payment metrics to rule out an external dependency.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "0a4d0b8"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "e8a3f05"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "name": "db_queries_per_request",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "end_line": 80,
+    "path": "shop/api.py",
+    "start_line": 1
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "4d3e4125-5ab8-45ed-930c-18fa46f47451",
+ "latency_ms": 5868.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11379,
+  "input_tokens": 2,
+  "output_tokens": 1046
+ }
+}

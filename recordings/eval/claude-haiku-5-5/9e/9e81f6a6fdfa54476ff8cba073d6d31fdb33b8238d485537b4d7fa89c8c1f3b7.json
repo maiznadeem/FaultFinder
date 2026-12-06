@@ -1,0 +1,60 @@
+{
+ "content": [
+  {
+   "text": "Confirm the timing and mechanism with metrics: the POST /checkout 5xx rate by minute (http_requests status=5xx, since the http_5xx_ratio name doesn't exist), payment call outcomes (timeout vs ok), and payment provider p95 latency. Also read the 59bbac0 diff to rule out any checkout-relevant change in that deploy.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "id": "59bbac0"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f7e53651-a170-46de-86e1-8233ce74f034",
+ "latency_ms": 6229.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11291,
+  "input_tokens": 2,
+  "output_tokens": 1224
+ }
+}

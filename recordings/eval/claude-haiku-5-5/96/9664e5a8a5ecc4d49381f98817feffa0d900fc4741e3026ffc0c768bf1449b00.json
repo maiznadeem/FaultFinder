@@ -1,0 +1,73 @@
+{
+ "content": [
+  {
+   "text": "Start from the alert: check when the 5xx on GET /orders began, what the errors look like, and which deploys landed before 09:16. Then compare the failing requests against the deploy diffs and the relevant metrics.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "query": "/orders",
+    "since": "09:00",
+    "until": "09:19"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "status",
+    "query": "/orders",
+    "since": "09:00",
+    "until": "09:19"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "level": "ERROR",
+    "limit": 20,
+    "order": "oldest",
+    "query": "/orders",
+    "since": "09:00",
+    "until": "09:19"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_5xx_ratio",
+    "since": "09:00",
+    "until": "09:19"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "72e0febc-5494-4b4c-aa2d-31a09fa9730d",
+ "latency_ms": 4749.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4380,
+  "input_tokens": 2,
+  "output_tokens": 655
+ }
+}

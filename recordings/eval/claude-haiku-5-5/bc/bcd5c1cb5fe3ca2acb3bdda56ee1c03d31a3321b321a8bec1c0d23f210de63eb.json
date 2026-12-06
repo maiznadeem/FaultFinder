@@ -1,0 +1,38 @@
+{
+ "content": [
+  {
+   "text": "Check the database and pool metrics for the same window, since a pool or query problem would show up there first.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "name": "http_5xx_ratio",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "9b06a24d-e2f1-4c90-b95a-0398c8640387",
+ "latency_ms": 5762.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4379,
+  "input_tokens": 2,
+  "output_tokens": 728
+ }
+}

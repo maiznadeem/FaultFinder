@@ -1,0 +1,66 @@
+{
+ "content": [
+  {
+   "text": "Resubmit with evidence that resolves. Pull the newest job.retrying lines to get a current log id and confirm job 2561 is still the only one retrying. Pull pre-deploy retry_scheduled and dead_lettered lines to get real log ids for the working backoff path. Check that max_attempts and retry_base_s exist in config so the proposed revert is valid.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "limit": 3,
+    "order": "newest",
+    "query": "job.retrying",
+    "service": "worker",
+    "since": "09:13",
+    "until": "09:15"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "event": "job.dead_lettered",
+    "limit": 5,
+    "order": "oldest",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_2",
+   "input": {
+    "event": "job.retry_scheduled",
+    "limit": 5,
+    "order": "oldest",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_3",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "max_attempts|retry_base_s|sleep_ms"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "36de2aff-a2dc-4112-be42-2cdea6e81ab8",
+ "latency_ms": 12079.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 13353,
+  "input_tokens": 2,
+  "output_tokens": 2379
+ }
+}

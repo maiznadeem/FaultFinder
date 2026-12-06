@@ -1,0 +1,18 @@
+{
+ "content": [
+  {
+   "text": "Hold for results from the first batch.",
+   "type": "text"
+  }
+ ],
+ "id": "aacbd530-a0d5-4cd9-b51d-5fa31e27e167",
+ "latency_ms": 5231.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "end_turn",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4383,
+  "input_tokens": 2,
+  "output_tokens": 635
+ }
+}

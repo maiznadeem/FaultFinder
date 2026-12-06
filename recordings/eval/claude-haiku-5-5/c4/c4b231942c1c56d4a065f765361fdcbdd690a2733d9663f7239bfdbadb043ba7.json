@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "The evidence is consistent: deploy 37ac165 removed the dead-letter branch and re-queues failed jobs with available_ms=now. Poison job 2446 is then re-claimed every second, and the blocking sleep caps the worker at about one job per second. The 09:04 config deploy only changes a cache TTL and does not match the 09:10 onset. Submitting the diagnosis with a revert of the except block in shop/worker.py as the fix. Whether the bad \"15 boxes\" payload comes from the warehouse feed is not established by the code, so I'll flag it as unverified.",
+   "type": "text"
+  },
+  {
+   "id": "cc12_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "37ac165",
+    "culprit_location": "shop/worker.py:41-47",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "37ac165",
+      "why": "Removed the max_attempts dead-letter branch and changed failed jobs to an immediate in-place retry with a blocking 1s sleep."
+     },
+     {
+      "kind": "log",
+      "ref": "14888",
+      "why": "First job.retrying line at 09:10:28 for job 2446 (sync_inventory, ValueError on '15 boxes', attempts 1)."
+     },
+     {
+      "kind": "log",
+      "ref": "23002",
+      "why": "Same job 2446 at attempts 332 at 09:15:59, showing it is re-claimed about once per second and never dead-lettered."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:10",
+      "why": "Queue depth jumps from 1 at 09:09 to 93 at 09:10, then grows to 1288 by 09:15."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:72-80",
+      "why": "claim_job picks the lowest-id due queued job, so a poison job re-queued with available_ms=now is reclaimed first on every poll."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:44",
+      "why": "rt.sleep_ms(1000) runs inside run_once, so each failure blocks the worker for one second, matching the steady rate of one retry per second."
+     },
+     {
+      "kind": "log",
+      "ref": "23007",
+      "why": "No job.dead_lettered line appears in the window, and count_logs for job.dead_lettered returned none, so the dead-letter path is no longer reached."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Restoring the pre-37ac165 handling makes a failing job count attempts, back off, and be dead-lettered after max_attempts=3. Job 2446 then stops blocking the queue after about 3 tries. The blocking 1s sleep is removed from the hot loop. The queue order change is reverted, which is the intent that caused the starvation. Operators should also review or manually dead-letter job 2446 and find out which writer inserted the '15 boxes' sync_inventory row. Those steps are outside this codebase and were not verified.",
+    "summary": "Deploy 37ac165 (marco, 09:08:23, 'Keep queue order when a job fails') replaced the worker's failure handling. The old path counted attempts, dead-lettered a job at max_attempts=3 (shop/config.toml:15), and scheduled a backed-off retry. The new path logs job.retrying, calls rt.sleep_ms(1000), and re-queues the job with available_ms=now (shop/worker.py:41-47). The dead-letter branch is gone. Job 2446 (sync_inventory) has a payload with delta '15 boxes', which raises ValueError on int(). Because it is re-queued as due immediately and claim_job takes the lowest-id due job (shop/db.py:75-77), it is re-claimed about once per second and never dead-lettered. The blocking 1s sleep caps the worker at about one job per second, so the queue starves. Queue depth goes 1 at 09:09 to 93 at 09:10, 341 at 09:11, and 1288 at 09:15 (queue_depth). job.retrying starts at 09:10:28 (log 14888) and runs 32, then 60 per minute, with all 332 retry lines carrying job_id 2446 and attempts counting up to 332 by 09:15:59 (log 23002). No job.dead_lettered events appear in the window. The 09:04 deploy e8a3f05 only changes product_ttl_s from 120 to 180 and is unrelated. Nothing in shop/ enqueues sync_inventory (the only db.enqueue call is send_receipt at shop/api.py:55), so the bad payload most likely arrives from outside the shop code, but this is not verified."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "cd7c4b3b-d7a8-4d30-947f-edfcc2a7a244",
+ "latency_ms": 24745.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 20367,
+  "input_tokens": 2,
+  "output_tokens": 5702
+ }
+}

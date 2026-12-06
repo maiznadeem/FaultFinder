@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "The evidence already points to marco's deploy 10e9cd4: errors start in the 09:09 minute, the first failing line is at 09:09:27.780, and every one of the 385 ERROR lines is a KeyError at shop/api.py:48. I am submitting the diagnosis now. The 749e56a pool-timeout change is ruled out because db_pool_waiting_max stays at 0 throughout.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.95,
+    "culprit_deploy": "10e9cd4",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "10e9cd4",
+      "why": "Adds the BUNDLE_DISCOUNT_PCT lookup at 09:09:27, and the diff defines a table with only keys 2 and 5."
+     },
+     {
+      "kind": "log",
+      "ref": "13685",
+      "why": "First failing checkout at 09:09:27.780 with KeyError: 3 raised at shop/api.py:48, right after the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "20273",
+      "why": "Latest failure at 09:13:59 is the same KeyError: 3 at the same line, so the error is still ongoing."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:09",
+      "why": "POST /checkout 5xx goes from 0 at 09:08 to 49 at 09:09, matching the deploy time."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:11",
+      "why": "The pool wait count is 0 during the incident, so the 749e56a pool-timeout change does not explain the errors."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "Current deployed code does the unguarded dict lookup BUNDLE_DISCOUNT_PCT[len(items)] for any cart with more than one item."
+     },
+     {
+      "kind": "log",
+      "ref": "20219",
+      "why": "Another KeyError: 3 at shop/api.py:48 at 09:13:57, which confirms the failure is not limited to a single request."
+     }
+    ],
+    "fix": [
+     {
+      "new": "BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get with a default of 0 means carts with 3 or 4 products get no bundle discount instead of crashing. Checkout succeeds again, and the 2-product and 5-product discounts are unchanged. The discount values for 3 and 4 products are a business decision that Marco should confirm. The alternative is to revert 10e9cd4, which also removes the feature. Either way, do not roll back 749e56a, since it is unrelated.",
+    "summary": "Marco's deploy 10e9cd4 (checkout: discount multi-product carts) added a bundle discount lookup in shop/api.py:48: total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100. BUNDLE_DISCOUNT_PCT only has keys 2 and 5. Any checkout with 3 or 4 distinct products raises KeyError: 3 (or 4), which the route turns into a 500. The first failure is log 13685 at 09:09:27.780, one second after the deploy at 09:09:27. The 5xx count on POST /checkout goes from 0 at 09:08 to 49 at 09:09, then 91, 77, 83, 85. All 385 ERROR lines from 09:00 to 09:14 are request.failed with KeyError, so the 5xx ratio of 34% in the alert comes from this one path. The later deploy 749e56a (pool_timeout 250 to 300) is not the cause: db_pool_waiting_max is 0 in every minute, and there are no pool errors."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "42951002-ce6c-4bd4-bcc9-f4206530abb3",
+ "latency_ms": 16035.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 13228,
+  "input_tokens": 2,
+  "output_tokens": 3441
+ }
+}

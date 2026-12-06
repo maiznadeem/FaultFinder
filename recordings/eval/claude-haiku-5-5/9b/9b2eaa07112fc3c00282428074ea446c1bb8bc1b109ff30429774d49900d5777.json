@@ -1,0 +1,62 @@
+{
+ "content": [
+  {
+   "text": "Confirm the mechanism: db.claim_job/retry_job must re-select the same failing job first, and no job.dead_lettered should appear after 09:08 (the dead-letter branch was removed). Also count retry lines per job to see whether job 2446 is the only poison job.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "path": "shop/db.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "event": "job.dead_lettered",
+    "limit": 20,
+    "order": "oldest",
+    "since": "08:00:00",
+    "until": "09:16:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "event": "job.retrying",
+    "group_by": "event",
+    "since": "09:10:00",
+    "until": "09:16:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "event": "job.retrying",
+    "limit": 10,
+    "order": "newest",
+    "query": "job_id",
+    "since": "09:14:00",
+    "until": "09:16:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "5334ea47-3844-473b-8566-b02f5093df24",
+ "latency_ms": 6833.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9890,
+  "input_tokens": 2,
+  "output_tokens": 1137
+ }
+}

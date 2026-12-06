@@ -1,0 +1,66 @@
+{
+ "content": [
+  {
+   "text": "Confirm that job 3231 is the only job being retried, which would make it the queue head blocking everything else. Also confirm that no job.retry_scheduled or dead-letter events happened before the 09:11 deploy, and check whether sync_inventory jobs with other payloads succeed, to separate the bad input from the retry regression.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "event": "job.retrying",
+    "limit": 5,
+    "order": "newest",
+    "since": "09:17",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "sync_inventory",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_2",
+   "input": {
+    "event": "job.retry_scheduled",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_3",
+   "input": {
+    "limit": 3,
+    "order": "oldest",
+    "query": "job_id\": 3231",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "fd9ad931-d814-4067-877b-ed07c4474f18",
+ "latency_ms": 19349.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 13824,
+  "cache_write_tokens": 15905,
+  "input_tokens": 4,
+  "output_tokens": 3637
+ }
+}

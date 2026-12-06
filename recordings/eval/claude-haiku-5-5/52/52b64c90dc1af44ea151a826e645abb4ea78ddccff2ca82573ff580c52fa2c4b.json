@@ -1,0 +1,84 @@
+{
+ "content": [
+  {
+   "text": "Submitting the diagnosis now. The evidence is consistent: payment-provider latency pinned at our 1500 ms timeout from 09:08, with timeouts and 503s starting that minute. No change of ours falls in the window, and the DB pool, queue, and platform logs are all clean, so I'm not running further checks.",
+   "type": "text"
+  },
+  {
+   "id": "cc10_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.85,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:08",
+      "why": "Provider p95 latency jumps from about 483 ms at 09:07 to 1500 ms (the client timeout) from 09:08 onward."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Timeout calls rise from 0 to 266 per minute and error calls from 0 to 65 per minute, starting at 09:08."
+     },
+     {
+      "kind": "log",
+      "ref": "12795",
+      "why": "First payments.charge_failed at 09:08:51.971, a provider timeout after 1500 ms, which is the start of the failures."
+     },
+     {
+      "kind": "log",
+      "ref": "12802",
+      "why": "Provider returns 503 Service Unavailable at 09:08:52.438."
+     },
+     {
+      "kind": "log",
+      "ref": "12843",
+      "why": "Request fails with PaymentTimeout and status 502 at 09:08:54.333."
+     },
+     {
+      "kind": "log",
+      "ref": "12822",
+      "why": "A provider 503 is raised as PaymentDeclined and returned as status 502."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:08",
+      "why": "DB pool wait stays at 0 through the incident, so there is no local saturation."
+     },
+     {
+      "kind": "deploy",
+      "ref": "318b672",
+      "why": "The only deploy is the initial import on 2026-11-12, before the window, so no code change lines up with the onset."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "payments.timeout_ms=1500 is the client-side timeout that the provider's latency is hitting; config is unchanged in the window."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/routes.py:21",
+      "why": "PaymentDeclined maps to 502, so provider 503s become 5xx responses to clients."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No code change of ours caused this, and no defect in the code needs reverting. The remedy is outside this codebase: escalate to the payment provider about the degradation and watch for recovery. Possible follow-ups for a human to weigh, not applied here: the 1500 ms timeout combined with one retry (payments.py, max_retries=1) doubles load on a struggling provider, and 503s being classified as declines is worth revisiting.",
+    "summary": "The 5xx on POST /checkout is caused by a degradation of the external payment provider, not by any change of ours. From 09:08 the provider's p95 latency jumped from about 500 ms to 1500 ms, which is our client timeout (payment_latency_p95 pinned at 1500 from 09:08; config timeout_ms=1500). Calls then split into provider timeouts (PaymentTimeout, 502) and provider 503 responses (surfaced as PaymentDeclined, also 502). Payment timeout calls went 0 to 24 to 266 per minute and error calls 0 to 12 to 65, starting in the 09:08-09:09 window. The checkout route maps both exception types to HTTP 502 (routes.py STATUS_FOR), so each failed payment becomes a 5xx and the ratio reaches about 56%. The only deploy (318b672) predates the window by two days and changed nothing that matters. Config is unchanged, the DB pool never waits (db_pool_waiting_max=0), queue depth is flat, and platform logs show no errors. The provider is the root cause."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c7970410-cc7d-439b-beb9-fad31d499812",
+ "latency_ms": 14215.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 24828,
+  "input_tokens": 2,
+  "output_tokens": 2813
+ }
+}

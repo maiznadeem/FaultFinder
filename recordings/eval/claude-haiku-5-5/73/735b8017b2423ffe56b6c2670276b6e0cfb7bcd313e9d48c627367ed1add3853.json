@@ -1,0 +1,61 @@
+{
+ "content": [
+  {
+   "text": "Start from the alert: find when the 5xx rate on POST /checkout began, and list deploys so I can compare the timing. Then check the metrics and error logs for that route to see where the failures originate.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_requests_total",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 20,
+    "order": "oldest",
+    "query": "/checkout",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "78ce65ff-fb7d-4991-b077-75bdb8937813",
+ "latency_ms": 4976.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4383,
+  "input_tokens": 2,
+  "output_tokens": 525
+ }
+}

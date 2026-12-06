@@ -1,0 +1,47 @@
+{
+ "content": [
+  {
+   "text": "Establish when GET /orders p95 latency started rising, list deploys to find what changed just before, and see which log events shifted at the same time. These three checks run independently, so I'll make them together.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "event",
+    "since": "09:00:00",
+    "until": "09:13:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "08137f5f-ba6f-4013-98c2-a703aa932f45",
+ "latency_ms": 3334.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4382,
+  "input_tokens": 2,
+  "output_tokens": 400
+ }
+}

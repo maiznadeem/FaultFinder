@@ -1,0 +1,57 @@
+{
+ "content": [
+  {
+   "text": "Before submitting, rule out other index or config changes that could explain pool exhaustion: search the migrations for any other index DDL, read the pool config, and check queue_depth and the pre-incident sync_inventory retries. Then submit the diagnosis.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "path_glob": "shop/migrations/*",
+    "pattern": "INDEX|index"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "path": "shop/config.toml"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_3",
+   "input": {
+    "limit": 10,
+    "order": "newest",
+    "query": "sync_inventory",
+    "since": "09:00:00",
+    "until": "09:15:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "61389a93-3ce6-4e1c-bee3-fd1ebb6ce8f7",
+ "latency_ms": 10754.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 15584,
+  "input_tokens": 2,
+  "output_tokens": 1980
+ }
+}

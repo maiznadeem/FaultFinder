@@ -1,0 +1,52 @@
+{
+ "content": [
+  {
+   "text": "Check which log events shift around the 09:00-09:13 window, list deploys to find what changed just before the alert, and read queue and worker metrics to pin down when the backlog began.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "event",
+    "since": "09:00:00",
+    "until": "09:16:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 30,
+    "order": "oldest",
+    "since": "09:00:00",
+    "until": "09:16:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3b95c79e-f3ee-4e1f-a69e-292ff6302868",
+ "latency_ms": 3133.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4370,
+  "input_tokens": 2,
+  "output_tokens": 450
+ }
+}

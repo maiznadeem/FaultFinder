@@ -1,0 +1,46 @@
+{
+ "content": [
+  {
+   "text": "Confirm the leak's blast radius: POST /checkout successes should fall with the pool, and GET /orders 5xx should persist through 09:14 with no recovery. Both fit a leaked pool. I'll submit the diagnosis next turn.",
+   "type": "text"
+  },
+  {
+   "id": "cc8_0",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "2xx"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc8_1",
+   "input": {
+    "labels": {
+     "route": "GET /orders",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:09",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "1b8dde9e-540e-4e4d-bb89-2c48cb81efd8",
+ "latency_ms": 15865.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 21761,
+  "cache_write_tokens": 22708,
+  "input_tokens": 6,
+  "output_tokens": 2773
+ }
+}

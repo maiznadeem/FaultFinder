@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "The evidence already links the deploy to the alert: the timeout went from 1500 to 150 ms, payment calls begin timing out at 09:10, and 5xx rises in the same minute. I'm submitting the diagnosis with a one-line revert of the timeout for human review.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "config_change",
+    "confidence": 0.92,
+    "culprit_deploy": "03e0c19",
+    "culprit_location": "shop/config.toml:8",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "03e0c19",
+      "why": "The only deploy in the window; its diff changes [payments] timeout_ms from 1500 to 150."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "The live config has timeout_ms = 150, applied to every provider call."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "charge() passes settings[\"timeout_ms\"] straight to the provider and retries on PaymentTimeout."
+     },
+     {
+      "kind": "log",
+      "ref": "15667",
+      "why": "First request.failed 502 on POST /checkout at 09:10:51.856, with PaymentTimeout 'did not answer within 150 ms', the same second as the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Timeout outcomes jump from 0 at 09:09 to 69 at 09:10 and reach about 450 per minute, while earlier calls were all ok."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:05",
+      "why": "Before the deploy the provider's p95 is about 470-500 ms, which is under 1500 ms but over 150 ms. It reads 150 from 09:11 because the timeout caps what is measured."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:10",
+      "why": "POST /checkout 5xx goes from 0 at 09:09 to 35 at 09:10 and about 210-235 per minute after, matching the alert's 92% ratio."
+     },
+     {
+      "kind": "log",
+      "ref": "2491",
+      "why": "sync_inventory dead-letter at 09:01:41 from a ValueError on '11 boxes'; it is a worker-side data bug that predates the deploy and is not on the checkout path."
+     },
+     {
+      "kind": "log",
+      "ref": "4085",
+      "why": "Second sync_inventory dead-letter at 09:02:47 with the same cause; no further such errors appear after 09:02, so it does not explain the 09:10 outage."
+     }
+    ],
+    "fix": [
+     {
+      "new": "timeout_ms = 1500",
+      "old": "timeout_ms = 150",
+      "path": "shop/config.toml"
+     }
+    ],
+    "fix_rationale": "Restoring the payment timeout to 1500 ms, its value before 03e0c19, returns it above the provider's normal p95 of about 500 ms, so charges stop timing out and the 502s on POST /checkout should stop. A 150 ms timeout is below normal provider latency, so the fail-fast intent cannot work at that value. Any lower timeout needs to be chosen against measured provider latency, which is a human decision. The sync_inventory ValueError is a separate worker bug and is out of scope for this fix.",
+    "summary": "Deploy 03e0c19 (dana, 09:10:51, 'Fail fast on slow payment calls') changed shop/config.toml [payments] timeout_ms from 1500 to 150. The payment provider's normal latency is about 470-515 ms (payment_latency_p95 at 09:00-09:10), so nearly every charge now exceeds the 150 ms timeout. payment_calls outcome=timeout goes from 0 at 09:09 to 69 at 09:10 and 427-475 per minute afterwards. Each PaymentTimeout raised in shop/payments.py (called from shop/api.py:47) becomes a 502 on POST /checkout, and max_retries=1 doubles the attempts. The POST /checkout 5xx counter goes from 0 to 35 at 09:10 and then 208-235 per minute, which is the 92% ratio in the alert. The sync_inventory dead-letters at 09:01-09:02 (ValueError on '11 boxes') are unrelated: they predate the deploy, stop after 09:02, and run in the worker, not on the checkout path."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "df35c64e-69b7-4e48-96c0-805a970f2241",
+ "latency_ms": 18337.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12992,
+  "input_tokens": 2,
+  "output_tokens": 3985
+ }
+}

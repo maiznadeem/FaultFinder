@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the diagnosis with the required top-level fields (the previous call nested everything under unparsed_input and was rejected). The evidence already supports deploy a91b619 as the cause, so no further reads are needed.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.92,
+    "culprit_deploy": "a91b619",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "log",
+      "ref": "12876",
+      "why": "First ERROR in the window: POST /checkout 500 with KeyError: 3 at shop/api.py:48, at 09:08:48.903Z, the same moment as deploy a91b619."
+     },
+     {
+      "kind": "log",
+      "ref": "18832",
+      "why": "The same KeyError: 3 at shop/api.py:48 is still occurring at 09:12:59, so the failure is ongoing."
+     },
+     {
+      "kind": "deploy",
+      "ref": "a91b619",
+      "why": "Adds BUNDLE_DISCOUNT_PCT = {2: 5, 4: 10} and an unguarded lookup by len(items) for any cart with more than one item; there is no entry for 3."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "The dict lookup BUNDLE_DISCOUNT_PCT[len(items)] raises KeyError for 3-item carts."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "The discount table defines only keys 2 and 4, so key 3 is missing."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:09",
+      "why": "POST /checkout 5xx rises from 13 at 09:08 to 90 at 09:09, and 2xx drops to 146, which matches the start of the errors."
+     },
+     {
+      "kind": "log",
+      "ref": "11675",
+      "why": "Checkouts succeed before the deploy (checkout.completed at 09:08:00), so the baseline was healthy."
+     },
+     {
+      "kind": "deploy",
+      "ref": "6fedd01",
+      "why": "Ruled out: it changes only the receipt email subject in shop/worker.py, which is not on the checkout request path."
+     },
+     {
+      "kind": "deploy",
+      "ref": "a3b3656",
+      "why": "Ruled out: it adds only a comment in shop/config.toml."
+     }
+    ],
+    "fix": [
+     {
+      "new": "BUNDLE_DISCOUNT_PCT.get(len(items), 0)",
+      "old": "BUNDLE_DISCOUNT_PCT[len(items)]",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get(len(items), 0) removes the KeyError, so 3-item carts complete with no bundle discount instead of returning 500. The rate for 3-item carts is a product decision that the code does not contain, so the fix does not guess one. The alternative is to revert a91b619, which also restores the previous behaviour. A reviewer should confirm whether 3-item carts should get a discount and at what rate, and whether the customers whose 3-item checkouts failed (no order rows were created) need a retry or a notice.",
+    "summary": "Deploy a91b619 (marco, 'checkout: discount multi-product carts', 09:08:48) added a bundle discount at shop/api.py:48: total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100, guarded only by len(items) > 1. The table BUNDLE_DISCOUNT_PCT = {2: 5, 4: 10} (shop/api.py:12) has no key 3, so every checkout with exactly 3 items raises KeyError: 3 and returns HTTP 500. The failing line runs before db.create_order, so these carts create no order rows. The first failure (log 12876, 09:08:48.903Z) is in the same second the deploy shipped, and the error is still firing at 09:12:59 (log 18832). POST /checkout 5xx went 0 -> 13, 90, 81, 82, 73 per minute (09:08-09:12), while 2xx fell from about 220-270/min to about 146-173/min. Carts of other sizes still complete (checkout.completed continues, 4xx stays 0). All ERROR logs in the window are api request.failed with KeyError; there are no platform or worker errors. Worker deploy 6fedd01 and config deploy a3b3656 are ruled out. Caveat: the alert quotes 38% for the last minute. The 09:12 metric minute is about 30% (73 of 246), while 09:09 is 38%, so the alert window likely differs from the metric minute. That is a measurement difference, not a different cause."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c8232ace-8f55-4325-b31a-4c41fa37a15a",
+ "latency_ms": 17461.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18123,
+  "input_tokens": 2,
+  "output_tokens": 4013
+ }
+}

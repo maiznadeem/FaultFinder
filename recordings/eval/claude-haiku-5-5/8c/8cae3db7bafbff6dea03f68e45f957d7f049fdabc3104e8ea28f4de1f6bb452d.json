@@ -1,0 +1,65 @@
+{
+ "content": [
+  {
+   "text": "Working hypothesis: deploy 8f3765d removed the max_attempts check and the retry backoff, so poison job 2686 (sync_inventory, payload '39 boxes') is re-queued with available_ms=now and, as the lowest id, is re-claimed every second, starving the single worker. Next I'll confirm that no API request produced the '39 boxes' payload, find every code path that inserts into the jobs table (including outside shop/, e.g. a warehouse feed), and check platform logs for worker claim activity.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "39 boxes",
+    "service": "api",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_1",
+   "input": {
+    "path_glob": "*",
+    "pattern": "INSERT INTO jobs|sync_inventory|db\\.enqueue|warehouse"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_2",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "service": "platform",
+    "since": "09:08",
+    "until": "09:16"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_3",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "job",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:10"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "fc0383e6-49d7-4236-916a-27b43954f728",
+ "latency_ms": 21369.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 21770,
+  "cache_write_tokens": 23771,
+  "input_tokens": 4,
+  "output_tokens": 4180
+ }
+}

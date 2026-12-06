@@ -1,0 +1,35 @@
+{
+ "content": [
+  {
+   "text": "The mechanism is supported: deploy 583c5c7 removed the max_attempts dead-letter path, so poison job 3328 is retried in place every second and re-claimed first (ORDER BY id, available_ms = now), blocking the single worker. Before submitting, I still need to know where the sync_inventory jobs (and the '21 pcs' payload) come from, since enqueue in api.py only creates send_receipt jobs. I'll search for any other writer to the jobs table or a warehouse/feed producer, and read the jobs table schema.",
+   "type": "text"
+  },
+  {
+   "id": "cc9_0",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "INSERT INTO jobs|warehouse|feed|sync_inventory"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc9_1",
+   "input": {
+    "path": "shop/migrations/0001_schema.sql"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d4851afc-63f5-4331-bc80-3e347608c064",
+ "latency_ms": 8117.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18284,
+  "input_tokens": 2,
+  "output_tokens": 1380
+ }
+}

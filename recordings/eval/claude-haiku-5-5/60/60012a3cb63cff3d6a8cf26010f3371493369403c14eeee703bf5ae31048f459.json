@@ -1,0 +1,58 @@
+{
+ "content": [
+  {
+   "text": "Confirm the queue-depth timeline from 09:00 and check how claim_job orders due jobs and how retry_job sets due time. If failed jobs are re-claimed first with no backoff, a single failing job would block the queue. Also pull the first job.retrying lines to see whether one job is repeating.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "def claim_job|def retry_job|def finish_job|ORDER BY|run_at|due"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "path": "shop/db.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "job.retrying",
+    "service": "worker",
+    "since": "09:09",
+    "until": "09:15"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "1f676a72-e3dd-4351-aa86-31b52a0b3c8b",
+ "latency_ms": 5924.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 7586,
+  "input_tokens": 2,
+  "output_tokens": 1018
+ }
+}

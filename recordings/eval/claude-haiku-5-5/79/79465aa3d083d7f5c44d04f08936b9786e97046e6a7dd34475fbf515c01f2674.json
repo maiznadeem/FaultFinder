@@ -1,0 +1,49 @@
+{
+ "content": [
+  {
+   "text": "Rule out the background worker as a competing pool consumer: check worker error logs and queue depth over the window. Then read the worker's pool usage if it shares the same pool.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "group_by": "level",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:19"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:00",
+    "until": "09:19"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_2",
+   "input": {
+    "end_line": 60,
+    "path": "shop/worker.py",
+    "start_line": 15
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "900dd23e-2c91-44cf-a8dc-48511ad688aa",
+ "latency_ms": 12626.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14875,
+  "input_tokens": 2,
+  "output_tokens": 2345
+ }
+}
