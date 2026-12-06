@@ -1,0 +1,9 @@
+# Image for verifying proposed fixes in isolation: `docker build -f Dockerfile.verify -t faultfinder-verify .`
+# faultfinder.verify runs it with no network, a read-only root filesystem and resource limits.
+FROM python:3.13.15-slim-bookworm
+WORKDIR /app
+COPY pyproject.toml uv.lock README.md ./
+COPY src ./src
+RUN pip install --no-cache-dir . && rm -rf /app/src
+ENV FAULTFINDER_IN_CONTAINER=1 PYTHONDONTWRITEBYTECODE=1
+USER nobody
