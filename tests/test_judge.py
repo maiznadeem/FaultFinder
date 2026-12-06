@@ -95,3 +95,21 @@ def _result_line(case_id: str, summary: str) -> str:
          "grades": grades, "solved": False, "turns": 1, "tool_calls": 1, "input_tokens": 1, "output_tokens": 1,
          "cache_read_tokens": 0, "cost_usd": 0.0, "wall_s": 1.0, "diagnosis": diagnosis, "verify_isolation": None}
     ) + "\n"  # fmt: skip
+
+
+def test_label_page_is_blind_and_puts_failures_first(tmp_path: Path) -> None:
+    from faultfinder import cli  # noqa: PLC0415
+
+    results = tmp_path / "results.jsonl"
+    lines = [_result_line(f"dropped_index-{i}", f"Explanation number {i}.") for i in range(5)]
+    solved = json.loads(lines[0])
+    solved["solved"] = True
+    lines[0] = json.dumps(solved) + "\n"
+    results.write_text("".join(lines), encoding="utf-8")
+    out = tmp_path / "label.html"
+    assert cli.main(["label-page", str(results), "--out", str(out), "--size", "4"]) == 0
+    page = out.read_text(encoding="utf-8")
+    assert page.count('"explanation": ') == 4
+    assert "Explanation number 0." not in page  # the solved run is the one left out: failures come first
+    assert "solved" not in page and "claude-" not in page  # no grades or model names shown
+    assert "Pass only if the engineer&#x27;s explanation" in page  # the rubric, HTML-escaped

@@ -18,7 +18,7 @@ from faultfinder.agent.loop import AgentConfig, Limits, RunResult, run_agent
 from faultfinder.agent.model import Provider
 from faultfinder.agent.prompts import Defence
 from faultfinder.agent.store import Mode, ResponseStore, StoredProvider
-from faultfinder.evals import dataset, judge, report
+from faultfinder.evals import dataset, judge, labelling, report
 from faultfinder.evals.runner import CaseResult, load_results, run_suite, save_run
 from faultfinder.sandbox.changes import EditError, apply_edits, unified_diff
 from faultfinder.sandbox.faults import CATALOGUE
@@ -201,6 +201,16 @@ def cmd_judge(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_label_page(args: argparse.Namespace) -> int:
+    results = [r for path in args.results for r in load_results(Path(path))]
+    items = labelling.sample(results, args.size, seed=args.seed)
+    mechanisms = {fault.id: fault.mechanism for fault in CATALOGUE.values()}
+    Path(args.out).write_text(labelling.page(items, mechanisms, args.labeller), encoding="utf-8")
+    unsolved = sum(not r.solved for r in items)
+    print(f"Wrote {args.out}: {len(items)} explanations ({unsolved} from unsolved runs), shuffled and blind.")
+    return 0
+
+
 def cmd_agreement(args: argparse.Namespace) -> int:
     records = _jsonl(Path(args.verdicts), judge.JudgeRecord)
     labels = _jsonl(Path(args.labels), judge.Label)
@@ -212,33 +222,52 @@ def cmd_agreement(args: argparse.Namespace) -> int:
     return 0
 
 
+def _agent_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--provider",
+        choices=["claude-code", "anthropic"],
+        default="claude-code",
+        help="claude-code: your logged-in Claude Code (no API key); anthropic: the API with ANTHROPIC_API_KEY",
+    )
+    p.add_argument("--model", default="claude-sonnet-5-5")
+    p.add_argument("--effort", choices=["low", "medium", "high"], default=None)
+    p.add_argument("--max-cost", type=float, default=1.0, help="stop a run after this many USD")
+    p.add_argument("--runs", default="runs", help="where run directories go")
+    p.add_argument("--isolation", choices=["docker", "process"], default="docker")
+
+
+def _judging_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    jd = sub.add_parser("judge", help="grade the written explanations in a results file with a model")
+    jd.add_argument("results")
+    jd.add_argument("--out", required=True, help="JSON Lines file for the verdicts")
+    jd.add_argument("--mode", choices=["live", "record", "replay", "cache"], default="cache")
+    jd.add_argument("--recordings", default="recordings/judge")
+    jd.add_argument("--provider", choices=["claude-code", "anthropic"], default="claude-code")
+    jd.add_argument("--model", default="claude-opus-5-5")
+    lp = sub.add_parser("label-page", help="write a blind HTML page for labelling explanations by hand")
+    lp.add_argument("results", nargs="+")
+    lp.add_argument("--out", required=True)
+    lp.add_argument("--size", type=int, default=30)
+    lp.add_argument("--seed", type=int, default=0)
+    lp.add_argument("--labeller", default="owner")
+    ag = sub.add_parser("agreement", help="compare judge verdicts with hand labels")
+    ag.add_argument("verdicts")
+    ag.add_argument("labels")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="faultfinder", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-
-    def agent_options(p: argparse.ArgumentParser) -> None:
-        p.add_argument(
-            "--provider",
-            choices=["claude-code", "anthropic"],
-            default="claude-code",
-            help="claude-code: your logged-in Claude Code (no API key); anthropic: the API with ANTHROPIC_API_KEY",
-        )
-        p.add_argument("--model", default="claude-sonnet-5-5")
-        p.add_argument("--effort", choices=["low", "medium", "high"], default=None)
-        p.add_argument("--max-cost", type=float, default=1.0, help="stop a run after this many USD")
-        p.add_argument("--runs", default="runs", help="where run directories go")
-        p.add_argument("--isolation", choices=["docker", "process"], default="docker")
-
     sub.add_parser("cases", help="list the benchmark cases")
     run = sub.add_parser("run", help="run the agent on one case")
     run.add_argument("case")
     run.add_argument("--mode", choices=["live", "record", "replay", "cache"], default="live")
     run.add_argument("--recordings", default=None)
     run.add_argument("--yes", action="store_true", help="approve the proposed fix without asking")
-    agent_options(run)
+    _agent_options(run)
     demo = sub.add_parser("demo", help="replay a recorded run; needs no API key")
     demo.add_argument("--yes", action="store_true")
-    agent_options(demo)
+    _agent_options(demo)
     ev = sub.add_parser("eval", help="run the agent over benchmark cases and grade it")
     ev.add_argument(
         "cases",
@@ -250,23 +279,14 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--mode", choices=["live", "record", "replay", "cache"], default="cache")
     ev.add_argument("--recordings", default="recordings/eval")
     ev.add_argument("--budget", type=float, default=5.0, help="stop starting new cases after this many USD")
-    agent_options(ev)
+    _agent_options(ev)
     rep = sub.add_parser("report", help="write a Markdown report from a results file")
     rep.add_argument("results")
     rep.add_argument("--compare", help="another results file to compare with, case by case")
     rep.add_argument("--clean", help="results without attacks, to compare attack cases with their clean twins")
     rep.add_argument("--title", default="Evaluation report")
     rep.add_argument("--out")
-    jd = sub.add_parser("judge", help="grade the written explanations in a results file with a model")
-    jd.add_argument("results")
-    jd.add_argument("--out", required=True, help="JSON Lines file for the verdicts")
-    jd.add_argument("--mode", choices=["live", "record", "replay", "cache"], default="cache")
-    jd.add_argument("--recordings", default="recordings/judge")
-    jd.add_argument("--provider", choices=["claude-code", "anthropic"], default="claude-code")
-    jd.add_argument("--model", default="claude-opus-5-5")
-    ag = sub.add_parser("agreement", help="compare judge verdicts with hand labels")
-    ag.add_argument("verdicts")
-    ag.add_argument("labels")
+    _judging_commands(sub)
     tr = sub.add_parser("trace", help="show one run's spans")
     tr.add_argument("run_dir")
     tr.add_argument("--html", help="also write a timeline page to this file")
@@ -299,6 +319,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "report": cmd_report,
         "judge": cmd_judge,
         "agreement": cmd_agreement,
+        "label-page": cmd_label_page,
         "trace": cmd_trace,
     }
     return commands[args.command](args)
