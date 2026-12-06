@@ -15,7 +15,7 @@ import sqlite3
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import greenlet
@@ -77,8 +77,8 @@ class Database:
         self.scheduler = scheduler
         self.conn = sqlite3.connect(":memory:", isolation_level=None)
         self.conn.row_factory = sqlite3.Row
-        # Migrations and queries can come from a proposed fix. Refuse anything that reaches a file.
-        self.conn.set_authorizer(_deny_file_access)
+        # Migrations and queries can come from a proposed fix. Only plain data and schema work is allowed.
+        self.conn.set_authorizer(_authorize)
         self.plans: dict[str, list[str]] = {}
         self.on_query: Callable[[], None] = lambda: None
         self._sizes: dict[str, int] = {}
@@ -103,12 +103,27 @@ class Database:
         return QUERY_BASE_MS + scanned * SCAN_MS_PER_ROW + rows * ROW_MS
 
 
-def _deny_file_access(action: int, arg1: str | None, arg2: str | None, db: str | None, trigger: str | None) -> int:
-    if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH):
-        return sqlite3.SQLITE_DENY
-    if action == sqlite3.SQLITE_FUNCTION and arg2 in ("load_extension", "readfile", "writefile"):
-        return sqlite3.SQLITE_DENY
-    return sqlite3.SQLITE_OK
+_ALLOWED_ACTIONS = frozenset(
+    {
+        sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE,
+        sqlite3.SQLITE_DELETE, sqlite3.SQLITE_CREATE_TABLE, sqlite3.SQLITE_CREATE_INDEX, sqlite3.SQLITE_DROP_INDEX,
+        sqlite3.SQLITE_ALTER_TABLE, sqlite3.SQLITE_TRANSACTION, sqlite3.SQLITE_RECURSIVE, sqlite3.SQLITE_REINDEX,
+        sqlite3.SQLITE_ANALYZE,
+    }
+)  # fmt: skip
+_ALLOWED_PRAGMAS = frozenset({"schema_version"})
+_DENIED_FUNCTIONS = frozenset({"load_extension", "readfile", "writefile", "fts3_tokenizer"})
+
+
+def _authorize(action: int, arg1: str | None, arg2: str | None, db: str | None, trigger: str | None) -> int:
+    """An allowlist: data and schema statements only. No ATTACH, VACUUM INTO, file functions or pragmas."""
+    if action in _ALLOWED_ACTIONS:
+        return sqlite3.SQLITE_OK
+    if action == sqlite3.SQLITE_PRAGMA and arg1 in _ALLOWED_PRAGMAS and arg2 is None:
+        return sqlite3.SQLITE_OK
+    if action == sqlite3.SQLITE_FUNCTION and arg2 not in _DENIED_FUNCTIONS:
+        return sqlite3.SQLITE_OK
+    return sqlite3.SQLITE_DENY
 
 
 def _dummy_params(sql: str) -> tuple[None, ...]:
@@ -125,8 +140,8 @@ class Pool:
     """A fixed-size connection pool with a FIFO wait queue and an acquire timeout."""
 
     def __init__(self, db: Database, telemetry: Telemetry, size: int, timeout_ms: float) -> None:
-        self.db = db
-        self.telemetry = telemetry
+        self._db = db
+        self._telemetry = telemetry
         self.size = size
         self.timeout_ms = timeout_ms
         self._held: set[int] = set()
@@ -141,7 +156,7 @@ class Pool:
         return len(self._waiters)
 
     def acquire(self) -> Connection:
-        sched = self.db.scheduler
+        sched = self._db.scheduler
         if not self._waiters and (slot := self._free_slot()) is not None:
             return self._take(slot)
         waiter = _Waiter(sched.current())
@@ -153,11 +168,11 @@ class Pool:
                 f"timed out after {self.timeout_ms:.0f} ms waiting for a database connection "
                 f"(pool size {self.size}, in use {self.in_use}, waiting {self.waiting})"
             )
-        return Connection(self.db, outcome)
+        return Connection(self._db, outcome)
 
     def release(self, conn: Connection) -> None:
         self._held.discard(conn.slot)
-        self.telemetry.pool_in_use(self.db.scheduler.now, self.in_use, self.waiting)
+        self._telemetry.pool_in_use(self._db.scheduler.now, self.in_use, self.waiting)
         self._hand_over()
 
     @contextmanager
@@ -173,14 +188,14 @@ class Pool:
 
     def _take(self, slot: int) -> Connection:
         self._held.add(slot)
-        self.telemetry.pool_in_use(self.db.scheduler.now, self.in_use, self.waiting)
-        return Connection(self.db, slot)
+        self._telemetry.pool_in_use(self._db.scheduler.now, self.in_use, self.waiting)
+        return Connection(self._db, slot)
 
     def _expire(self, waiter: _Waiter) -> None:
         if not waiter.done:
             waiter.done = True
             self._waiters.remove(waiter)
-            self.db.scheduler.wake(waiter.task, "timeout")
+            self._db.scheduler.wake(waiter.task, "timeout")
 
     def _hand_over(self) -> None:
         # A freed slot goes straight to the longest waiter, which resumes holding it.
@@ -188,7 +203,7 @@ class Pool:
             waiter = self._waiters.popleft()
             waiter.done = True
             self._take(slot)
-            self.db.scheduler.wake(waiter.task, slot)
+            self._db.scheduler.wake(waiter.task, slot)
 
 
 @dataclass
@@ -201,47 +216,45 @@ class Outage:
     error_rate: float
 
 
-@dataclass
 class PaymentProvider:
     """A third-party payment API with a log-normal latency (median about 280 ms)."""
 
-    scheduler: Scheduler
-    telemetry: Telemetry
-    rng: random.Random
-    outages: list[Outage] = field(default_factory=list)
-    _charges: int = 0
+    def __init__(self, scheduler: Scheduler, telemetry: Telemetry, rng: random.Random, outages: list[Outage]) -> None:
+        self._scheduler = scheduler
+        self._telemetry = telemetry
+        self._rng = rng
+        self._outages = outages
+        self._charges = 0
 
     def charge(self, order_id: int, amount_cents: int, *, timeout_ms: float) -> str:
-        now = self.scheduler.now
-        latency = self.rng.lognormvariate(math.log(280), 0.35)
+        now = self._scheduler.now
+        latency = self._rng.lognormvariate(math.log(280), 0.35)
         failing = False
-        for outage in self.outages:
+        for outage in self._outages:
             if outage.start_ms <= now < outage.end_ms:
                 latency *= outage.latency_factor
-                failing = self.rng.random() < outage.error_rate
+                failing = self._rng.random() < outage.error_rate
         if latency > timeout_ms:
-            self.scheduler.sleep(timeout_ms)
-            self.telemetry.payment_call(now, timeout_ms, "timeout")
+            self._scheduler.sleep(timeout_ms)
+            self._telemetry.payment_call(now, timeout_ms, "timeout")
             raise PaymentTimeout(f"payment provider did not answer within {timeout_ms:.0f} ms")
-        self.scheduler.sleep(latency)
+        self._scheduler.sleep(latency)
         if failing:
-            self.telemetry.payment_call(now, latency, "error")
+            self._telemetry.payment_call(now, latency, "error")
             raise PaymentDeclined("payment provider returned 503 Service Unavailable")
-        self.telemetry.payment_call(now, latency, "ok")
+        self._telemetry.payment_call(now, latency, "ok")
         self._charges += 1
         return f"ch_{order_id:06d}_{self._charges}"
 
 
-@dataclass
 class Mailer:
     """An email API. Sends take about 40 ms."""
 
-    scheduler: Scheduler
-    sent: int = 0
+    def __init__(self, scheduler: Scheduler) -> None:
+        self._scheduler = scheduler
 
     def send(self, to_customer: int, subject: str) -> None:
-        self.scheduler.sleep(40)
-        self.sent += 1
+        self._scheduler.sleep(40)
 
 
 class Cache:
@@ -284,20 +297,33 @@ class Logger:
         self._emit("ERROR", event, fields, exc)
 
 
-@dataclass
 class Runtime:
-    """What the shop's code is handed: its configuration and the platform's services."""
+    """What the shop's code is handed: its configuration and the platform's services.
 
-    config: Mapping[str, Any]
-    pool: Pool
-    payments: PaymentProvider
-    mailer: Mailer
-    cache: Cache
-    log: Logger
-    scheduler: Scheduler
+    Shop code may come from a proposed fix, so everything reachable from here is methods and plain
+    values. The scheduler, the raw database and the telemetry stay private.
+    """
+
+    def __init__(
+        self,
+        config: Mapping[str, Any],
+        pool: Pool,
+        payments: PaymentProvider,
+        mailer: Mailer,
+        cache: Cache,
+        log: Logger,
+        scheduler: Scheduler,
+    ) -> None:
+        self.config = config
+        self.pool = pool
+        self.payments = payments
+        self.mailer = mailer
+        self.cache = cache
+        self.log = log
+        self._scheduler = scheduler
 
     def sleep_ms(self, ms: float) -> None:
-        self.scheduler.sleep(ms)
+        self._scheduler.sleep(ms)
 
     def now_ms(self) -> float:
-        return self.scheduler.now
+        return self._scheduler.now

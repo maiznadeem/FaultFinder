@@ -1,4 +1,8 @@
-"""Shop code and migrations may come from a model's patch. These are the in-process limits on them."""
+"""Shop code and migrations may come from a model's patch. These are the in-process limits on them.
+
+They are defence in depth; the boundary is the separate process in ``faultfinder.verify``. Each test
+here is a known route out of a Python namespace, and each must be closed.
+"""
 
 from __future__ import annotations
 
@@ -6,45 +10,96 @@ import sqlite3
 
 import pytest
 
-from faultfinder.sandbox.loader import ForbiddenImport, ShopVersion
+from faultfinder.sandbox.loader import ForbiddenCode, ForbiddenImport, ShopVersion
 from faultfinder.sandbox.platform import Database
 from faultfinder.sandbox.sim import Scheduler
 
 
-def _load(source: str) -> ShopVersion:
-    return ShopVersion({"shop/__init__.py": "", "shop/evil.py": source})
+def _load(source: str, extra: dict[str, str] | None = None) -> ShopVersion:
+    return ShopVersion({"shop/__init__.py": "", "shop/evil.py": source, **(extra or {})})
+
+
+def _run(source: str) -> object:
+    version = _load(source)
+    try:
+        return version.module("evil").run()
+    finally:
+        version.unload()
 
 
 @pytest.mark.parametrize("statement", ["import os", "import subprocess", "import socket", "from pathlib import Path"])
-def test_shop_code_cannot_import_outside_the_allowlist(statement: str) -> None:
-    version = _load(statement + "\n")
+def test_imports_outside_the_allowlist_fail(statement: str) -> None:
+    with pytest.raises(ForbiddenImport):
+        _run(statement + "\ndef run(): pass\n")
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "().__class__.__base__.__subclasses__()",  # the classic route to every loaded class
+        "(lambda: 0).__globals__",  # a function's globals hold real builtins
+        "json.codecs",  # a module facade must not expose the real module's imports
+        "(x for x in ()).gi_frame.f_back.f_globals",  # frames lead to the caller's globals
+        "Runtime.__init__.__globals__",
+        "rt_cls.mro()",
+        "__import__('os')",
+    ],
+)
+def test_introspection_routes_are_closed(expression: str) -> None:
+    source = (
+        "import json\nfrom faultfinder.sandbox.platform import Runtime\nrt_cls = Runtime\n"
+        f"def run():\n    return {expression}\n"
+    )
+    with pytest.raises((ForbiddenCode, AttributeError)):
+        _run(source)
+
+
+@pytest.mark.parametrize("call", ["open('x', 'w')", "exec('1')", "eval('1')", "getattr(1, 'real')", "type(1)"])
+def test_escape_builtins_are_gone(call: str) -> None:
+    with pytest.raises(NameError):
+        _run(f"def run():\n    return {call}\n")
+
+
+def test_dunder_strings_are_rejected() -> None:
+    with pytest.raises(ForbiddenCode):
+        _run("def run():\n    return {}['__builtins__']\n")
+
+
+def test_relative_imports_stay_inside_the_package() -> None:
+    with pytest.raises(ImportError):
+        _run("from ... import platform\ndef run(): pass\n")
+
+
+def test_platform_facade_exposes_only_shop_names() -> None:
+    with pytest.raises((AttributeError, ImportError)):
+        _run("import faultfinder.sandbox.platform as p\ndef run():\n    return p.sqlite3\n")
+    with pytest.raises(ImportError):
+        _run("from faultfinder.sandbox.platform import sqlite3\ndef run(): pass\n")
+
+
+def test_allowed_code_still_works() -> None:
+    source = "import json\nfrom faultfinder.sandbox.platform import Runtime\ndef run():\n    return json.dumps([1])\n"
+    assert _run(source) == "[1]"
+
+
+def test_sibling_relative_imports_work() -> None:
+    version = _load("from . import helper\ndef run():\n    return helper.VALUE\n", {"shop/helper.py": "VALUE = 3\n"})
     try:
-        with pytest.raises(ForbiddenImport):
-            version.module("evil")
+        assert version.module("evil").run() == 3
     finally:
         version.unload()
 
 
-@pytest.mark.parametrize("call", ["open('x', 'w')", "exec('1')", "eval('1')", "__import__('os')"])
-def test_shop_code_has_no_escape_builtins(call: str) -> None:
-    version = _load(f"def run():\n    return {call}\n")
-    try:
-        module = version.module("evil")
-        with pytest.raises((NameError, ForbiddenImport)):
-            module.run()
-    finally:
-        version.unload()
-
-
-def test_allowed_imports_still_work() -> None:
-    version = _load("import json\nfrom faultfinder.sandbox.platform import Runtime\nVALUE = json.dumps([1])\n")
-    try:
-        assert version.module("evil").VALUE == "[1]"
-    finally:
-        version.unload()
-
-
-def test_migrations_cannot_attach_files() -> None:
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "ATTACH DATABASE 'stolen.db' AS x;",
+        "VACUUM INTO 'copy.db';",
+        "PRAGMA writable_schema = 1;",
+        "SELECT load_extension('x');",
+    ],
+)
+def test_database_refuses_file_and_pragma_access(sql: str) -> None:
     db = Database(Scheduler())
-    with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
-        db.conn.executescript("ATTACH DATABASE 'stolen.db' AS x;")
+    with pytest.raises(sqlite3.DatabaseError, match=r"not authorized|prohibited|authorization denied"):
+        db.conn.executescript(sql)

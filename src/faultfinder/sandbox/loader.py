@@ -1,83 +1,169 @@
-"""Import one version of the shop's source tree from memory.
+"""Import one version of the shop's source tree from memory, with limits on what it can reach.
 
-Each deploy in a scenario is a full file tree (path -> text). To run a version, its Python
-files are compiled under their repository paths (``shop/api.py``), so tracebacks in the
-logs point at the same paths and line numbers the agent can read with its code tools.
+Each deploy in a scenario is a full file tree (path -> text). To run a version, its Python files are
+compiled under their repository paths (``shop/api.py``), so tracebacks in the logs point at the same
+paths and line numbers the agent can read with its code tools.
 
-Shop code may come from a model's proposed fix, so it runs with a short list of allowed
-imports and without the builtins that reach outside the process (``open``, ``exec``, ...).
-This is one layer, not a sandbox: Python cannot fully contain hostile code in-process, which
-is why fix verification also runs in a separate, scrubbed process (see ``faultfinder.verify``).
+Shop code may come from a model's proposed fix, so before it runs it must pass four limits:
+
+1. A syntax check rejects access to private or introspection attributes (``x._db``, ``__class__``,
+   ``gi_frame``, ``f_globals``, ...) and dunder string keys, the usual routes out of a namespace.
+2. Imports are limited to a few modules, and each one is a facade holding only the names the shop
+   needs, so ``json.codecs`` or ``typing.sys`` are not there to reach.
+3. Builtins that reach outside the process or around the syntax check (``open``, ``exec``,
+   ``getattr``, ``type``, ...) are removed.
+4. Relative imports resolve only inside this version's own package.
+
+These limits are defence in depth, not a security boundary: in-process Python cannot be made safe
+against hostile code. The boundary is ``faultfinder.verify``, which runs proposed fixes in a separate
+process (a network-less container when Docker is available) with no secrets in its environment.
 """
 
 from __future__ import annotations
 
+import ast
 import builtins
+import collections.abc
+import dataclasses
 import importlib.abc
 import importlib.machinery
+import importlib.util
 import itertools
+import json
 import linecache
+import math
 import sys
 import types
-from collections.abc import Mapping, Sequence
+import typing
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 _PACKAGE = "shop"
 _counter = itertools.count()
 
-ALLOWED_IMPORTS = frozenset(
+_INTROSPECTION_ATTRS = frozenset(
     {
-        "__future__",
-        "collections",
-        "collections.abc",
-        "dataclasses",
-        "json",
-        "math",
-        "typing",
-        "faultfinder.sandbox.platform",
+        "gi_frame", "gi_code", "gi_yieldfrom", "cr_frame", "cr_code", "cr_await", "ag_frame", "ag_code",
+        "f_back", "f_globals", "f_locals", "f_builtins", "f_code", "tb_frame", "tb_next", "mro", "gr_frame",
+        "gr_context", "gr_parent",
     }
-)
-_BLOCKED_BUILTINS = ("open", "exec", "eval", "compile", "input", "breakpoint", "__import__", "globals", "vars")
+)  # fmt: skip
+_REMOVED_BUILTINS = frozenset(
+    {
+        "open", "exec", "eval", "compile", "input", "breakpoint", "help", "exit", "quit", "globals", "locals",
+        "vars", "dir", "getattr", "setattr", "delattr", "type", "object", "super", "memoryview", "classmethod",
+        "staticmethod", "property", "__loader__", "__spec__",
+    }
+)  # fmt: skip
+
+
+def _facade(name: str, module: types.ModuleType, names: Sequence[str]) -> types.ModuleType:
+    facade = types.ModuleType(name)
+    for attr in names:
+        setattr(facade, attr, getattr(module, attr))
+    return facade
+
+
+def _platform_facade() -> types.ModuleType:
+    from faultfinder.sandbox import platform  # noqa: PLC0415  (platform imports this module's users)
+
+    exported = (
+        "Connection",
+        "Row",
+        "Runtime",
+        "PoolTimeout",
+        "PaymentTimeout",
+        "PaymentDeclined",
+        "NotFound",
+        "BadRequest",
+    )
+    return _facade("faultfinder.sandbox.platform", platform, exported)
+
+
+_FACADES: dict[str, Callable[[], types.ModuleType]] = {
+    "__future__": lambda: _facade("__future__", __import__("__future__"), ["annotations"]),
+    "json": lambda: _facade("json", json, ["dumps", "loads", "JSONDecodeError"]),
+    "math": lambda: _facade("math", math, ["ceil", "floor", "inf", "isfinite", "log", "sqrt"]),
+    "typing": lambda: _facade("typing", typing, ["Any", "Literal", "TypedDict", "cast"]),
+    "collections.abc": lambda: _facade(
+        "collections.abc", collections.abc, ["Callable", "Iterable", "Mapping", "Sequence"]
+    ),
+    "dataclasses": lambda: _facade("dataclasses", dataclasses, ["dataclass", "field"]),
+    "faultfinder.sandbox.platform": _platform_facade,
+}
+ALLOWED_IMPORTS = frozenset(_FACADES)
 
 
 class ForbiddenImport(ImportError):
     """Shop code tried to import a module outside the allowed list."""
 
 
-def _guarded_import(
-    name: str,
-    globals_: Mapping[str, object] | None = None,
-    locals_: Mapping[str, object] | None = None,
-    fromlist: Sequence[str] = (),
-    level: int = 0,
-) -> Any:
-    if level == 0 and name not in ALLOWED_IMPORTS:
-        raise ForbiddenImport(f"shop code may not import {name!r}")
-    return builtins.__import__(name, globals_, locals_, fromlist, level)
+class ForbiddenCode(SyntaxError):
+    """Shop code uses a construct the loader does not allow."""
 
 
-_SAFE_BUILTINS: dict[str, object] = {k: v for k, v in vars(builtins).items() if k not in _BLOCKED_BUILTINS} | {
-    "__import__": _guarded_import
-}
+def check_source(path: str, source: str) -> None:
+    """Reject private and introspection attribute access before the code is compiled."""
+    tree = ast.parse(source, filename=path)
+    for node in ast.walk(tree):
+        bad: str | None = None
+        if isinstance(node, ast.Attribute) and (node.attr.startswith("_") or node.attr in _INTROSPECTION_ATTRS):
+            bad = f"attribute {node.attr!r}"
+        elif isinstance(node, ast.Name) and node.id.startswith("__"):
+            bad = f"name {node.id!r}"
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.startswith("__"):
+            bad = f"string {node.value!r}"
+        if bad:
+            raise ForbiddenCode(f"{path}:{getattr(node, 'lineno', '?')}: shop code may not use {bad}")
+
+
+def _import_guard(package: str) -> Callable[..., Any]:
+    facades: dict[str, types.ModuleType] = {}
+
+    def guarded_import(
+        name: str,
+        globals_: Mapping[str, object] | None = None,
+        locals_: Mapping[str, object] | None = None,
+        fromlist: Sequence[str] = (),
+        level: int = 0,
+    ) -> Any:
+        if level == 0:
+            if name not in _FACADES:
+                raise ForbiddenImport(f"shop code may not import {name!r}")
+            if name not in facades:
+                facades[name] = _FACADES[name]()
+            return facades[name]
+        target = importlib.util.resolve_name("." * level + name, package)
+        if target != package and not target.startswith(package + "."):
+            raise ForbiddenImport(f"relative import {name!r} leaves the shop package")
+        return builtins.__import__(name, {"__package__": package, "__name__": package}, None, fromlist, level)
+
+    return guarded_import
 
 
 class _SourceLoader(importlib.abc.Loader):
-    def __init__(self, path: str, source: str) -> None:
+    def __init__(self, path: str, source: str, safe_builtins: dict[str, object]) -> None:
         self.path = path
         self.source = source
+        self.safe_builtins = safe_builtins
 
     def create_module(self, spec: importlib.machinery.ModuleSpec) -> None:
         return None
 
     def exec_module(self, module: types.ModuleType) -> None:
-        module.__dict__["__builtins__"] = _SAFE_BUILTINS
-        exec(compile(self.source, self.path, "exec"), module.__dict__)
+        check_source(self.path, self.source)
+        namespace = module.__dict__
+        for key in ("__loader__", "__spec__", "__file__", "__cached__"):
+            namespace.pop(key, None)
+        namespace["__builtins__"] = self.safe_builtins
+        exec(compile(self.source, self.path, "exec"), namespace)
 
 
 class _TreeFinder(importlib.abc.MetaPathFinder):
-    def __init__(self, root: str, files: Mapping[str, str]) -> None:
+    def __init__(self, root: str, files: Mapping[str, str], safe_builtins: dict[str, object]) -> None:
         self.root = root
         self.files = files
+        self.safe_builtins = safe_builtins
 
     def find_spec(
         self, fullname: str, path: object = None, target: object = None
@@ -88,7 +174,8 @@ class _TreeFinder(importlib.abc.MetaPathFinder):
         file = f"{_PACKAGE}/{rel}.py"
         if file not in self.files:
             return None
-        return importlib.machinery.ModuleSpec(fullname, _SourceLoader(file, self.files[file]), origin=file)
+        loader = _SourceLoader(file, self.files[file], self.safe_builtins)
+        return importlib.machinery.ModuleSpec(fullname, loader, origin=file)
 
 
 class ShopVersion:
@@ -97,11 +184,13 @@ class ShopVersion:
     def __init__(self, files: Mapping[str, str]) -> None:
         self.files = dict(files)
         self.package = f"_shop_v{next(_counter)}"
+        safe_builtins = {k: v for k, v in vars(builtins).items() if k not in _REMOVED_BUILTINS}
+        safe_builtins["__import__"] = _import_guard(self.package)
         package = types.ModuleType(self.package)
         package.__path__ = []
         package.__package__ = self.package
         sys.modules[self.package] = package
-        self._finder = _TreeFinder(self.package, self.files)
+        self._finder = _TreeFinder(self.package, self.files, safe_builtins)
         sys.meta_path.insert(0, self._finder)
 
     def module(self, name: str) -> types.ModuleType:
