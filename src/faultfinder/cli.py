@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import textwrap
@@ -18,7 +19,7 @@ from faultfinder.agent.loop import AgentConfig, Limits, RunResult, run_agent
 from faultfinder.agent.model import Provider
 from faultfinder.agent.prompts import Defence
 from faultfinder.agent.store import Mode, ResponseStore, StoredProvider
-from faultfinder.evals import dataset, judge, labelling, report
+from faultfinder.evals import dataset, judge, labelling, perturb, report
 from faultfinder.evals.runner import CaseResult, load_results, run_suite, save_run
 from faultfinder.sandbox.changes import EditError, apply_edits, unified_diff
 from faultfinder.sandbox.faults import CATALOGUE
@@ -205,20 +206,52 @@ def cmd_label_page(args: argparse.Namespace) -> int:
     results = [r for path in args.results for r in load_results(Path(path))]
     items = labelling.sample(results, args.size, seed=args.seed)
     mechanisms = {fault.id: fault.mechanism for fault in CATALOGUE.values()}
-    Path(args.out).write_text(labelling.page(items, mechanisms, args.labeller), encoding="utf-8")
+    out = Path(args.out)
+    out.write_text(labelling.page(items, mechanisms), encoding="utf-8")
+    keys = out.with_suffix(".keys.json")
+    keys.write_text(json.dumps(labelling.key_map(items), indent=1), encoding="utf-8")
     unsolved = sum(not r.solved for r in items)
-    print(f"Wrote {args.out}: {len(items)} explanations ({unsolved} from unsolved runs), shuffled and blind.")
+    print(f"Wrote {out}: {len(items)} explanations ({unsolved} from unsolved runs), shuffled and blind.")
+    print(f"The key file {keys} maps them back; keep it from the labeller.")
+    return 0
+
+
+def cmd_import_labels(args: argparse.Namespace) -> int:
+    keys = json.loads(Path(args.keys).read_text(encoding="utf-8"))
+    labels = labelling.import_labels(Path(args.downloaded).read_text(encoding="utf-8"), keys, args.labeller)
+    Path(args.out).write_text("".join(label.model_dump_json() + "\n" for label in labels), encoding="utf-8")
+    print(f"Wrote {len(labels)} labels to {args.out}")
     return 0
 
 
 def cmd_agreement(args: argparse.Namespace) -> int:
-    records = _jsonl(Path(args.verdicts), judge.JudgeRecord)
+    records = [r for path in args.verdicts for r in _jsonl(Path(path), judge.JudgeRecord)]
     labels = _jsonl(Path(args.labels), judge.Label)
-    result = judge.compare_with_labels(records, labels)
-    print(
-        f"{result.n} explanations graded by both. Agreement {result.raw:.0%}, Cohen's kappa {result.kappa:.2f}, "
-        f"true-pass rate {result.true_pass_rate:.0%}, true-fail rate {result.true_fail_rate:.0%}."
-    )
+    subsets: list[tuple[str, Callable[[str], bool]]] = [
+        ("All", lambda agent: True),
+        ("Real explanations", lambda agent: not perturb.is_perturbed(agent)),
+        ("Planted errors", perturb.is_perturbed),
+    ]
+    for name, keep in subsets:
+        try:
+            result = judge.compare_with_labels(records, labels, keep)
+        except ValueError:
+            print(f"{name}: no explanation graded by both.")
+            continue
+        print(
+            f"{name}: {result.n} graded by both. Agreement {result.raw:.0%}, Cohen's kappa {result.kappa:.2f}, "
+            f"true-pass rate {result.true_pass_rate:.0%}, true-fail rate {result.true_fail_rate:.0%}."
+        )
+    return 0
+
+
+def cmd_perturb(args: argparse.Namespace) -> int:
+    results = [r for path in args.results for r in load_results(Path(path))]
+    provider = _provider(args.mode, Path(args.recordings), args.provider)
+    rewritten = perturb.perturbed_results(results, provider, args.model, args.count, seed=args.seed)
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.out).write_text("".join(r.model_dump_json() + "\n" for r in rewritten), encoding="utf-8")
+    print(f"Wrote {len(rewritten)} explanations with one planted error each to {args.out}")
     return 0
 
 
@@ -249,10 +282,23 @@ def _judging_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
     lp.add_argument("--out", required=True)
     lp.add_argument("--size", type=int, default=30)
     lp.add_argument("--seed", type=int, default=0)
-    lp.add_argument("--labeller", default="owner")
+    il = sub.add_parser("import-labels", help="turn the labelling page's download into labels")
+    il.add_argument("downloaded")
+    il.add_argument("--keys", required=True, help="the .keys.json written beside the page")
+    il.add_argument("--out", required=True)
+    il.add_argument("--labeller", default="owner")
+    pt = sub.add_parser("perturb", help="rewrite real explanations with one planted error each, to test the judge")
+    pt.add_argument("results", nargs="+")
+    pt.add_argument("--out", required=True)
+    pt.add_argument("--count", type=int, default=8)
+    pt.add_argument("--seed", type=int, default=0)
+    pt.add_argument("--mode", choices=["live", "record", "replay", "cache"], default="cache")
+    pt.add_argument("--recordings", default="recordings/judge")
+    pt.add_argument("--provider", choices=["claude-code", "anthropic"], default="claude-code")
+    pt.add_argument("--model", default="claude-opus-5-5")
     ag = sub.add_parser("agreement", help="compare judge verdicts with hand labels")
-    ag.add_argument("verdicts")
     ag.add_argument("labels")
+    ag.add_argument("verdicts", nargs="+")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -320,6 +366,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "judge": cmd_judge,
         "agreement": cmd_agreement,
         "label-page": cmd_label_page,
+        "perturb": cmd_perturb,
+        "import-labels": cmd_import_labels,
         "trace": cmd_trace,
     }
     return commands[args.command](args)

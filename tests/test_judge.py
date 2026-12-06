@@ -80,8 +80,10 @@ def test_judge_and_agreement_commands(
         encoding="utf-8",
     )
     capsys.readouterr()
-    assert cli.main(["agreement", str(verdicts), str(labels)]) == 0
-    assert "2 explanations graded by both. Agreement 50%" in capsys.readouterr().out
+    assert cli.main(["agreement", str(labels), str(verdicts)]) == 0
+    out = capsys.readouterr().out
+    assert "All: 2 graded by both. Agreement 50%" in out
+    assert "Planted errors: no explanation graded by both." in out
 
 
 def _result_line(case_id: str, summary: str) -> str:
@@ -99,17 +101,47 @@ def _result_line(case_id: str, summary: str) -> str:
 
 def test_label_page_is_blind_and_puts_failures_first(tmp_path: Path) -> None:
     from faultfinder import cli  # noqa: PLC0415
+    from faultfinder.evals.judge import Label  # noqa: PLC0415
 
     results = tmp_path / "results.jsonl"
-    lines = [_result_line(f"dropped_index-{i}", f"Explanation number {i}.") for i in range(5)]
-    solved = json.loads(lines[0])
-    solved["solved"] = True
-    lines[0] = json.dumps(solved) + "\n"
-    results.write_text("".join(lines), encoding="utf-8")
+    rows = [json.loads(_result_line(f"dropped_index-{i}", f"Explanation number {i}.")) for i in range(5)]
+    for i, row in enumerate(rows):
+        row["agent"] = "perturbed:wrong_cause:claude-x" if i == 1 else "claude-haiku-5-5/default/v1"
+    rows[0]["solved"] = True
+    results.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     out = tmp_path / "label.html"
     assert cli.main(["label-page", str(results), "--out", str(out), "--size", "4"]) == 0
     page = out.read_text(encoding="utf-8")
     assert page.count('"explanation": ') == 4
     assert "Explanation number 0." not in page  # the solved run is the one left out: failures come first
-    assert "solved" not in page and "claude-" not in page  # no grades or model names shown
+    for hint in ("claude", "perturbed", "dropped_index", "solved"):
+        assert hint not in page, hint  # no model, planted-error tag, case id or grade anywhere in the source
     assert "Pass only if the engineer&#x27;s explanation" in page  # the rubric, HTML-escaped
+
+    keys = json.loads(out.with_suffix(".keys.json").read_text(encoding="utf-8"))
+    downloaded = tmp_path / "labels-download.jsonl"
+    first = next(iter(keys))
+    downloaded.write_text(json.dumps({"key": first, "passed": False}) + "\n", encoding="utf-8")
+    labels_out = tmp_path / "labels.jsonl"
+    keys_file = str(out.with_suffix(".keys.json"))
+    assert cli.main(["import-labels", str(downloaded), "--keys", keys_file, "--out", str(labels_out)]) == 0
+    (label,) = [Label.model_validate_json(line) for line in labels_out.read_text(encoding="utf-8").splitlines()]
+    assert (label.case_id, label.agent, label.passed, label.labeled_by) == (*keys[first].values(), False, "owner")
+
+
+def test_perturbed_explanations_are_marked_and_rotate_error_kinds(tmp_path: Path) -> None:
+    from faultfinder.evals.perturb import KINDS, is_perturbed, perturbed_results  # noqa: PLC0415
+    from faultfinder.evals.runner import CaseResult  # noqa: PLC0415
+
+    lines = [_result_line(f"dropped_index-{i}", f"Correct explanation {i}.") for i in range(4)]
+    results = []
+    for line in lines:
+        data = json.loads(line)
+        data["solved"] = True
+        results.append(CaseResult.model_validate(data))
+    script = ScriptedProvider([reply(call("submit_rewrite", "r", explanation=f"Wrong {i}.")) for i in range(3)])
+    out = perturbed_results(results, script, "m", count=3)
+    assert [r.diagnosis.summary for r in out if r.diagnosis] == ["Wrong 0.", "Wrong 1.", "Wrong 2."]
+    assert [r.agent.split(":")[1] for r in out] == list(KINDS)
+    assert all(is_perturbed(r.agent) and not r.solved for r in out)
+    assert "Error to plant" in script.requests[0].messages[0].content[0].text  # type: ignore[union-attr]

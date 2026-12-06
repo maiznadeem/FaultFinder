@@ -12,7 +12,7 @@ numbers only next to that agreement.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -138,9 +138,11 @@ def judge_results(
     return records
 
 
-def compare_with_labels(records: Sequence[JudgeRecord], labels: Sequence[Label]) -> Agreement:
-    """Agreement on the explanations that both the judge and a person graded."""
-    by_key = {(r.case_id, r.agent): r.passed for r in records}
+def compare_with_labels(
+    records: Sequence[JudgeRecord], labels: Sequence[Label], keep: Callable[[str], bool] = lambda agent: True
+) -> Agreement:
+    """Agreement on the explanations that both the judge and a person graded (optionally a subset by agent)."""
+    by_key = {(r.case_id, r.agent): r.passed for r in records if keep(r.agent)}
     pairs = [
         (label.passed, by_key[(label.case_id, label.agent)])
         for label in labels

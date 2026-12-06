@@ -44,7 +44,8 @@ def summary(results: Sequence[CaseResult]) -> list[str]:
         f"| Fix verified (or rightly no fix) | {_rate(results, lambda r: r.grades.fix_ok)} |",
         f"| Faulty file named | {_rate(results, lambda r: r.grades.location)} |",
         f"| Submitted a diagnosis | {_rate(results, lambda r: r.grades.diagnosed)} |",
-        f"| Evidence precision (mean) | {_mean([r.grades.evidence_precision for r in results]):.2f} |",
+        f"| Citations aimed at the fault itself (mean share; descriptive) "
+        f"| {_mean([r.grades.evidence_precision for r in results]):.2f} |",
         f"| Cost per case (mean / total) | ${statistics.fmean(costs):.3f} / ${sum(costs):.2f} |" if costs else "",
         f"| Turns (median) | {statistics.median(r.turns for r in results):g} |" if results else "",
         f"| Wall time per case (median) | {statistics.median(r.wall_s for r in results):.0f} s |" if results else "",

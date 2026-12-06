@@ -148,3 +148,13 @@ the service healthy through them.
 **Why:** found while building the leak fault. Every deploy restarts the service, and a restart alone hides a
 leak until the next bad message arrives. Without replaying the trigger, deploying *nothing* passed
 verification. Each fault now has a test that the reference fix passes and that "change nothing" fails.
+
+## 14. "Evidence precision" turned out not to measure precision
+
+**Decided:** the share of citations that point at the fault's own evidence stays in reports as a descriptive
+number, renamed "citations aimed at the fault itself". It is not used to grade.
+
+**Why:** every model scored about 0.6. Reading the citations showed why: the "irrelevant" ones were mostly good
+reasoning. Agents cited the queries a dropped index used to serve, and an innocent deploy in order to rule it
+out. Grading those down would reward thinner explanations. What decides "solved" is unchanged: grounding needs
+at least one cited log line from the fault, and, for a change of ours, the change itself.

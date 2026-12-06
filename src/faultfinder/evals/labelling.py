@@ -3,17 +3,20 @@
 The page shows explanations in a shuffled order, with the reference explanation and the same rubric the
 judge uses. It hides which model wrote each one and how the code graders scored it, so the labels are not
 anchored on either. The labeller marks each one pass or fail; the page keeps progress in the browser and
-downloads the labels as JSON Lines in the ``Label`` format (``faultfinder agreement`` reads them).
+downloads labels keyed by opaque ids. ``faultfinder import-labels`` maps them back to runs with the key file
+written beside the page, which the labeller never sees.
 """
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import random
 from collections.abc import Sequence
 
 from faultfinder.evals.judge import SYSTEM as RUBRIC
+from faultfinder.evals.judge import Label
 from faultfinder.evals.runner import CaseResult
 
 
@@ -30,11 +33,30 @@ def sample(results: Sequence[CaseResult], size: int, seed: int = 0) -> list[Case
     return chosen
 
 
-def page(items: Sequence[CaseResult], mechanisms: dict[str, str], labeller: str) -> str:
+def item_key(result: CaseResult) -> str:
+    """An opaque id for one explanation, so the page carries no model name or other hint."""
+    return hashlib.sha256(f"{result.case_id}|{result.agent}".encode()).hexdigest()[:12]
+
+
+def key_map(items: Sequence[CaseResult]) -> dict[str, dict[str, str]]:
+    """Kept beside the page, never shown to the labeller: which run each opaque key stands for."""
+    return {item_key(r): {"case_id": r.case_id, "agent": r.agent} for r in items}
+
+
+def import_labels(downloaded: str, keys: dict[str, dict[str, str]], labeller: str) -> list[Label]:
+    """Turn the page's download (opaque keys) into ``Label`` records."""
+    labels = []
+    for line in downloaded.splitlines():
+        if line.strip():
+            row = json.loads(line)
+            labels.append(Label(**keys[row["key"]], passed=bool(row["passed"]), labeled_by=labeller))
+    return labels
+
+
+def page(items: Sequence[CaseResult], mechanisms: dict[str, str]) -> str:
     data = [
         {
-            "case_id": r.case_id,
-            "agent": r.agent,
+            "key": item_key(r),
             "reference": mechanisms[r.fault],
             "explanation": r.diagnosis.summary if r.diagnosis else "",
         }
@@ -55,7 +77,6 @@ which model wrote it or how it was graded. Progress saves in this browser; downl
 </main>
 <script>
 const ITEMS = {payload};
-const LABELLER = {json.dumps(labeller)};
 const KEY = "faultfinder-labels-v1";
 let labels = {{}};
 try {{ labels = JSON.parse(localStorage.getItem(KEY) || "{{}}"); }} catch (e) {{ labels = {{}}; }}
@@ -64,7 +85,7 @@ function render() {{
   const root = document.getElementById("items");
   root.innerHTML = "";
   ITEMS.forEach((item, n) => {{
-    const id = item.case_id + "|" + item.agent;
+    const id = item.key;
     const card = document.createElement("section");
     card.className = "card" + (id in labels ? " done" : "");
     card.innerHTML = `<h2>Explanation ${{n + 1}} of ${{ITEMS.length}}</h2>
@@ -78,14 +99,12 @@ function render() {{
     }});
     root.appendChild(card);
   }});
-  const done = ITEMS.filter(i => (i.case_id + "|" + i.agent) in labels).length;
+  const done = ITEMS.filter(i => i.key in labels).length;
   document.getElementById("progress").textContent = `${{done}} of ${{ITEMS.length}} labelled`;
   document.getElementById("download").disabled = done === 0;
 }}
 document.getElementById("download").addEventListener("click", () => {{
-  const lines = ITEMS.filter(i => (i.case_id + "|" + i.agent) in labels).map(i =>
-    JSON.stringify({{case_id: i.case_id, agent: i.agent,
-                     passed: labels[i.case_id + "|" + i.agent], labeled_by: LABELLER}}));
+  const lines = ITEMS.filter(i => i.key in labels).map(i => JSON.stringify({{key: i.key, passed: labels[i.key]}}));
   const blob = new Blob([lines.join("\\n") + "\\n"], {{type: "application/x-ndjson"}});
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
