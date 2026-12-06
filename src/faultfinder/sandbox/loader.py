@@ -102,17 +102,29 @@ class ForbiddenCode(SyntaxError):
     """Shop code uses a construct the loader does not allow."""
 
 
+def _restricted(name: str) -> bool:
+    return name.startswith("_") or name in _INTROSPECTION_ATTRS
+
+
 def check_source(path: str, source: str) -> None:
-    """Reject private and introspection attribute access before the code is compiled."""
+    """Reject private and introspection attribute access before the code is compiled.
+
+    Attribute reads hide in more places than ``x.attr``: ``match`` class patterns read attributes
+    by keyword, and ``from m import name`` is a ``getattr`` on the module. Both are covered.
+    """
     tree = ast.parse(source, filename=path)
     for node in ast.walk(tree):
         bad: str | None = None
-        if isinstance(node, ast.Attribute) and (node.attr.startswith("_") or node.attr in _INTROSPECTION_ATTRS):
+        if isinstance(node, ast.Attribute) and _restricted(node.attr):
             bad = f"attribute {node.attr!r}"
         elif isinstance(node, ast.Name) and node.id.startswith("__"):
             bad = f"name {node.id!r}"
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.startswith("__"):
             bad = f"string {node.value!r}"
+        elif isinstance(node, ast.Match):
+            bad = "a match statement"
+        elif isinstance(node, ast.ImportFrom) and node.module != "__future__":
+            bad = next((f"import of {a.name!r}" for a in node.names if _restricted(a.name)), None)
         if bad:
             raise ForbiddenCode(f"{path}:{getattr(node, 'lineno', '?')}: shop code may not use {bad}")
 

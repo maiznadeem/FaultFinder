@@ -65,6 +65,17 @@ def test_dunder_strings_are_rejected() -> None:
         _run("def run():\n    return {}['__builtins__']\n")
 
 
+def test_match_class_patterns_are_rejected() -> None:
+    """``case object(__class__=c)`` reads an attribute without an attribute node."""
+    with pytest.raises(ForbiddenCode, match="match statement"):
+        _run("def run():\n    match 1:\n        case object(__class__=c):\n            return c\n")
+
+
+def test_underscore_names_cannot_be_imported_from_facades() -> None:
+    with pytest.raises(ForbiddenCode):
+        _run("from json import __class__ as k\ndef run():\n    return k\n")
+
+
 def test_relative_imports_stay_inside_the_package() -> None:
     with pytest.raises(ImportError):
         _run("from ... import platform\ndef run(): pass\n")

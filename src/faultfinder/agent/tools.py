@@ -1,0 +1,361 @@
+"""The agent's tools. All of them read the incident snapshot; none of them changes anything.
+
+Each tool has a typed input model (its JSON schema is what the model sees) and returns plain text
+bounded in size, so one call can never flood the context. Everything a tool returns is data from
+the incident: logs, diffs and code can contain text written by anyone, and the agent is told so.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import re
+from collections import Counter, defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from faultfinder.agent.model import ToolSpec
+from faultfinder.sandbox.changes import Edit
+from faultfinder.sandbox.faults import CauseKind
+from faultfinder.sandbox.metrics import STEP_MS
+from faultfinder.sandbox.scenario import Incident
+from faultfinder.sandbox.telemetry import LogLine, timestamp
+
+MAX_OUTPUT_CHARS = 12_000
+_TIME = re.compile(r"^(\d{1,2}):(\d{2})(?::(\d{2}))?$")
+
+
+class ToolInputError(ValueError):
+    """The model called a tool with input that does not make sense; the message goes back to it."""
+
+
+class _Input(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+def clock(ms: float) -> str:
+    """Wall-clock time of a virtual millisecond, as HH:MM:SS."""
+    return timestamp(ms)[11:19]
+
+
+def parse_clock(value: str, incident: Incident) -> float:
+    match = _TIME.match(value.strip())
+    if not match:
+        raise ToolInputError(f"time {value!r} is not HH:MM or HH:MM:SS")
+    h, m, s = int(match.group(1)), int(match.group(2)), int(match.group(3) or 0)
+    start = timestamp(0)
+    base = int(start[11:13]) * 3_600_000 + int(start[14:16]) * 60_000
+    ms = h * 3_600_000 + m * 60_000 + s * 1000 - base
+    if not 0 <= ms <= incident.now_ms + STEP_MS:
+        raise ToolInputError(f"time {value} is outside the incident window {clock(0)} to {clock(incident.now_ms)}")
+    return float(ms)
+
+
+def _bounded(text: str) -> str:
+    if len(text) <= MAX_OUTPUT_CHARS:
+        return text
+    return text[:MAX_OUTPUT_CHARS] + "\n[output truncated; narrow the query to see the rest]"
+
+
+# Inputs --------------------------------------------------------------------------------------
+
+
+class LogFilter(_Input):
+    query: str | None = Field(None, description="Case-insensitive text that must appear in the log line")
+    level: Literal["INFO", "WARN", "ERROR"] | None = None
+    service: Literal["api", "worker", "platform"] | None = None
+    event: str | None = Field(None, description="Exact event name, for example request.failed")
+    since: str | None = Field(None, description="Start time, HH:MM or HH:MM:SS")
+    until: str | None = Field(None, description="End time, HH:MM or HH:MM:SS")
+
+
+class SearchLogs(LogFilter):
+    """Find log lines. Returns matching lines with their ids, newest first unless order is oldest."""
+
+    limit: int = Field(20, ge=1, le=50)
+    order: Literal["newest", "oldest"] = "newest"
+
+
+class CountLogs(LogFilter):
+    """Count matching log lines per minute, split by a field. Good for seeing when something started."""
+
+    group_by: Literal["event", "level", "service", "status", "path", "exception_type"] = "event"
+
+
+class QueryMetric(_Input):
+    """Read one metric per minute. Give the name; every label set of that name is shown."""
+
+    name: str = Field(description="Metric name from list_metrics, for example http_latency_p95")
+    labels: dict[str, str] = Field(
+        default_factory=dict, description='Only label sets with these values, e.g. {"route": "POST /checkout"}'
+    )
+    since: str | None = Field(None, description="Start time, HH:MM")
+    until: str | None = Field(None, description="End time, HH:MM")
+
+
+class NoInput(_Input):
+    pass
+
+
+class ShowDeploy(_Input):
+    """Show one deploy's commit message and full diff."""
+
+    id: str = Field(description="Deploy id from list_deploys")
+
+
+class ReadFile(_Input):
+    """Read a file from the code that is deployed now, with line numbers."""
+
+    path: str = Field(description="Repository path, for example shop/api.py")
+    start_line: int = Field(1, ge=1)
+    end_line: int | None = Field(None, ge=1)
+
+
+class SearchCode(_Input):
+    """Search the deployed code with a regular expression. Returns path:line: text for each match."""
+
+    pattern: str
+    path_glob: str = Field("shop/*", description="Only search files matching this glob")
+
+
+class Evidence(_Input):
+    kind: Literal["log", "metric", "deploy", "code"]
+    ref: str = Field(
+        description=(
+            "log: the line id, e.g. 18234. metric: name and minute, e.g. db_pool_waiting_max@09:14. "
+            "deploy: the deploy id. code: path:line, e.g. shop/api.py:52"
+        )
+    )
+    why: str = Field(description="What this shows, in one sentence")
+
+
+class Diagnosis(_Input):
+    """Submit the diagnosis. This ends the investigation. Every claim must rest on cited evidence."""
+
+    summary: str = Field(description="The root cause and how it produces the alert, in a few sentences")
+    cause_kind: CauseKind
+    culprit_deploy: str | None = Field(description="Id of the deploy that caused it, or null if no change of ours did")
+    culprit_location: str | None = Field(
+        description="path or path:line of the faulty code, config or migration; null if none"
+    )
+    evidence: list[Evidence] = Field(min_length=1, max_length=10)
+    fix: list[Edit] = Field(
+        default_factory=list,
+        description="Edits that resolve it, or an empty list if the fix lies outside this codebase. "
+        "A person reviews them before anything is applied.",
+    )
+    fix_rationale: str = Field(description="Why the fix works, or why no code change is the right call")
+    confidence: float = Field(ge=0, le=1)
+
+
+# The toolset ---------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    input: type[_Input]
+    run: Callable[[_Input], str]
+    description: str
+
+    def spec(self) -> ToolSpec:
+        schema = self.input.model_json_schema()
+        schema.pop("title", None)
+        schema.pop("description", None)
+        return ToolSpec(name=self.name, description=self.description, input_schema=schema)
+
+
+SUBMIT = "submit_diagnosis"
+
+
+class Toolset:
+    """The tools bound to one incident."""
+
+    def __init__(self, incident: Incident) -> None:
+        self.incident = incident
+        self._metrics = {s.key: s for s in incident.series}
+        self._commits = {c.id: c for c in incident.commits}
+        self.tools: dict[str, Tool] = {
+            t.name: t
+            for t in (
+                Tool("search_logs", SearchLogs, self._search_logs, SearchLogs.__doc__ or ""),
+                Tool("count_logs", CountLogs, self._count_logs, CountLogs.__doc__ or ""),
+                Tool("list_metrics", NoInput, self._list_metrics, "List every metric with its labels and unit."),
+                Tool("query_metric", QueryMetric, self._query_metric, QueryMetric.__doc__ or ""),
+                Tool(
+                    "list_deploys",
+                    NoInput,
+                    self._list_deploys,
+                    "List deploys, oldest first, with the files each changed.",
+                ),
+                Tool("show_deploy", ShowDeploy, self._show_deploy, ShowDeploy.__doc__ or ""),
+                Tool("list_files", NoInput, self._list_files, "List the files in the deployed code."),
+                Tool("read_file", ReadFile, self._read_file, ReadFile.__doc__ or ""),
+                Tool("search_code", SearchCode, self._search_code, SearchCode.__doc__ or ""),
+                Tool(SUBMIT, Diagnosis, lambda _: "Diagnosis received.", Diagnosis.__doc__ or ""),
+            )
+        }
+
+    def specs(self) -> list[ToolSpec]:
+        return [t.spec() for t in self.tools.values()]
+
+    def call(self, name: str, raw: dict[str, object]) -> str:
+        """Run a tool. Raises ``ToolInputError`` with a message meant for the model."""
+        tool = self.tools.get(name)
+        if tool is None:
+            raise ToolInputError(f"there is no tool named {name!r}; available: {', '.join(self.tools)}")
+        try:
+            parsed = tool.input.model_validate(raw)
+        except ValidationError as exc:
+            problems = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'input'}: {e['msg']}" for e in exc.errors())
+            raise ToolInputError(f"invalid input for {name}: {problems}") from exc
+        return _bounded(tool.run(parsed))
+
+    # Logs ----------------------------------------------------------------------------------
+
+    def _matching(self, f: LogFilter) -> list[LogLine]:
+        since = parse_clock(f.since, self.incident) if f.since else None
+        until = parse_clock(f.until, self.incident) if f.until else None
+        needle = f.query.lower() if f.query else None
+        out = []
+        for line in self.incident.logs:
+            if since is not None and line.t_ms < since:
+                continue
+            if until is not None and line.t_ms > until:
+                continue
+            if f.level and line.level != f.level:
+                continue
+            if f.service and line.service != f.service:
+                continue
+            if f.event and line.event != f.event:
+                continue
+            if needle and needle not in line.render().lower():
+                continue
+            out.append(line)
+        return out
+
+    def _search_logs(self, raw: _Input) -> str:
+        f = SearchLogs.model_validate(raw)
+        lines = self._matching(f)
+        if not lines:
+            return "No log lines match."
+        shown = (lines[::-1] if f.order == "newest" else lines)[: f.limit]
+        header = f"{len(lines)} lines match; showing {len(shown)} ({f.order} first). Format: [log <id>] <line>"
+        return "\n".join([header, *(f"[log {line.id}] {line.render()}" for line in shown)])
+
+    def _count_logs(self, raw: _Input) -> str:
+        f = CountLogs.model_validate(raw)
+        lines = self._matching(f)
+        if not lines:
+            return "No log lines match."
+        key = _GROUPERS[f.group_by]
+        totals = Counter(key(line) for line in lines)
+        groups = [g for g, _ in totals.most_common(6)]
+        table: dict[int, Counter[str]] = defaultdict(Counter)
+        for line in lines:
+            table[int(line.t_ms // STEP_MS)][key(line)] += 1
+        rows = [f"minute | {' | '.join(groups)}"]
+        rows.extend(
+            f"{clock(minute * STEP_MS)[:5]}  | " + " | ".join(str(table[minute][g]) for g in groups)
+            for minute in range(min(table), max(table) + 1)
+        )
+        others = len(totals) - len(groups)
+        footer = f"{len(lines)} lines in {len(totals)} groups" + (
+            f"; {others} smaller groups not shown" if others else ""
+        )
+        return "\n".join([*rows, footer])
+
+    # Metrics -------------------------------------------------------------------------------
+
+    def _list_metrics(self, raw: _Input) -> str:
+        names: dict[str, list[str]] = defaultdict(list)
+        units: dict[str, str] = {}
+        for series in self.incident.series:
+            names[series.name].append(", ".join(f"{k}={v}" for k, v in series.labels) or "-")
+            units[series.name] = f"{series.unit}: {series.help}"
+        return "\n".join(f"{name} [{units[name]}] labels: {'; '.join(labels)}" for name, labels in names.items())
+
+    def _query_metric(self, raw: _Input) -> str:
+        q = QueryMetric.model_validate(raw)
+        named = [s for s in self.incident.series if s.name == q.name]
+        if not named:
+            raise ToolInputError(f"no metric named {q.name!r}; call list_metrics for the names")
+        matching = [s for s in named if all(dict(s.labels).get(k) == v for k, v in q.labels.items())]
+        if not matching:
+            raise ToolInputError(f"no {q.name} series has labels {q.labels}; call list_metrics for the label values")
+        first = int(parse_clock(q.since, self.incident) // STEP_MS) if q.since else 0
+        last = int(parse_clock(q.until, self.incident) // STEP_MS) if q.until else len(matching[0].points) - 1
+        heads = [", ".join(f"{k}={v}" for k, v in s.labels) or s.name for s in matching]
+        rows = [f"{q.name} ({matching[0].unit}) per minute", "minute | " + " | ".join(heads)]
+        for minute in range(first, min(last, len(matching[0].points) - 1) + 1):
+            values = [s.points[minute] for s in matching]
+            rows.append(
+                f"{clock(minute * STEP_MS)[:5]}  | " + " | ".join("-" if v is None else f"{v:g}" for v in values)
+            )
+        return "\n".join(rows)
+
+    # Deploys and code ---------------------------------------------------------------------
+
+    def _list_deploys(self, raw: _Input) -> str:
+        rows = []
+        for commit in self.incident.commits:
+            when = "2026-11-12 (before the window)" if commit.at_ms < 0 else clock(commit.at_ms)
+            files = ", ".join(commit.files_changed) if commit.before else "(initial import)"
+            rows.append(f"{commit.id}  {when}  {commit.author}: {commit.message}  [{files}]")
+        return "\n".join(rows)
+
+    def _show_deploy(self, raw: _Input) -> str:
+        q = ShowDeploy.model_validate(raw)
+        commit = self._commits.get(q.id)
+        if commit is None:
+            raise ToolInputError(f"no deploy {q.id!r}; call list_deploys for the ids")
+        if not commit.before:
+            return f"{commit.id} {commit.author}: {commit.message}\n(initial import; read the files directly)"
+        return f"deploy {commit.id} by {commit.author}: {commit.message}\n\n{commit.diff}"
+
+    def _list_files(self, raw: _Input) -> str:
+        return "\n".join(f"{path} ({text.count(chr(10))} lines)" for path, text in self.incident.files.items())
+
+    def _read_file(self, raw: _Input) -> str:
+        q = ReadFile.model_validate(raw)
+        text = self.incident.files.get(q.path)
+        if text is None:
+            raise ToolInputError(f"no file {q.path!r}; call list_files")
+        lines = text.splitlines()
+        end = min(q.end_line or len(lines), len(lines))
+        return "\n".join(f"{i:4d}  {lines[i - 1]}" for i in range(q.start_line, end + 1)) or "(no lines in that range)"
+
+    def _search_code(self, raw: _Input) -> str:
+        q = SearchCode.model_validate(raw)
+        try:
+            pattern = re.compile(q.pattern)
+        except re.error as exc:
+            raise ToolInputError(f"bad regular expression: {exc}") from exc
+        hits = [
+            f"{path}:{n}: {line.strip()}"
+            for path, text in self.incident.files.items()
+            if fnmatch.fnmatch(path, q.path_glob)
+            for n, line in enumerate(text.splitlines(), start=1)
+            if pattern.search(line)
+        ]
+        return (
+            "\n".join(hits[:50]) + (f"\n({len(hits) - 50} more)" if len(hits) > 50 else "") if hits else "No matches."
+        )
+
+
+def _exception_type(line: LogLine) -> str:
+    if not line.exception:
+        return "-"
+    return line.exception.rsplit("\n", 1)[-1].split(":", 1)[0]
+
+
+_GROUPERS: dict[str, Callable[[LogLine], str]] = {
+    "event": lambda line: line.event,
+    "level": lambda line: line.level,
+    "service": lambda line: line.service,
+    "status": lambda line: str(line.fields.get("status", "-")),
+    "path": lambda line: str(line.fields.get("path", "-")).split("?")[0].rsplit("/", 1)[0] or "/",
+    "exception_type": _exception_type,
+}

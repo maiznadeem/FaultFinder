@@ -23,6 +23,9 @@ dev = [
     "ruff>=0.17.6",
 ]
 
+[project.optional-dependencies]
+otlp = ["opentelemetry-exporter-otlp-proto-http>=1.46.1"]
+
 [project.scripts]
 faultfinder = "faultfinder.cli:main"
 
