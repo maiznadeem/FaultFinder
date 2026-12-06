@@ -18,10 +18,11 @@ from faultfinder.evals.runner import CaseResult, load_results, run_suite, save_r
 from faultfinder.sandbox.changes import EditError, apply_edits, unified_diff
 from faultfinder.sandbox.scenario import Case, build
 from faultfinder.tracing import RunTracer
-from faultfinder.verify import Isolation, IsolationUnavailable, verify_isolated
+from faultfinder.verify import IsolationUnavailable, verify_isolated
 from faultfinder.viewer import view
 
-DEMO_RECORDINGS = Path("recordings/demo")
+# Shipped inside the package, so the demo never reads recordings from whatever directory it runs in.
+DEMO_RECORDINGS = Path(__file__).parent / "demo_recordings"
 
 
 def _provider(mode: Mode, recordings: Path | None) -> StoredProvider:
@@ -210,8 +211,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "run":
         return cmd_run(args, args.case, args.mode, Path(args.recordings) if args.recordings else None)
     if args.command == "demo":
-        if args.isolation == "docker":
-            args.isolation = _demo_isolation()
         args.model = "claude-sonnet-5-5"
         return cmd_run(args, dataset.DEMO_CASE, "replay", DEMO_RECORDINGS)
     if args.command == "eval":
@@ -220,13 +219,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return cmd_report(args)
     print(view(Path(args.run_dir), Path(args.html) if args.html else None))
     return 0
-
-
-def _demo_isolation() -> Isolation:
-    """The demo's fix is the recorded one, committed in the repo for anyone to read before approving."""
-    from faultfinder.verify import docker_available  # noqa: PLC0415
-
-    return "docker" if docker_available() else "process"
 
 
 if __name__ == "__main__":

@@ -106,3 +106,16 @@ def test_replay_without_a_recording_fails_cleanly(tmp_path: Path, capsys: pytest
     code = main(["run", CASE, "--mode", "replay", "--recordings", str(tmp_path / "none"), "--runs", str(tmp_path)])
     assert code == 1
     assert "no recorded response" in capsys.readouterr().out
+
+
+def test_isolation_is_never_downgraded(recordings: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without Docker, an approved fix is not verified unless --isolation process is chosen explicitly."""
+    monkeypatch.setattr("faultfinder.verify.docker_available", lambda: False)
+    with pytest.raises(SystemExit, match="--isolation process"):
+        main(["run", CASE, "--mode", "replay", "--recordings", str(recordings), "--yes", "--runs", str(tmp_path)])
+
+
+def test_demo_recordings_ship_inside_the_package() -> None:
+    from faultfinder import cli  # noqa: PLC0415
+
+    assert cli.DEMO_RECORDINGS.is_relative_to(Path(cli.__file__).parent)

@@ -85,7 +85,10 @@ def verify_isolated(case: Case, edits: Sequence[Edit], isolation: Isolation) -> 
     Docker raises ``IsolationUnavailable``.
     """
     if isolation == "docker" and not docker_available():
-        raise IsolationUnavailable(f"Docker or the {IMAGE} image is not available; build it or choose 'process'")
+        raise IsolationUnavailable(
+            f"Docker or the {IMAGE} image is not available. Build it (docker build -f Dockerfile.verify "
+            f"-t {IMAGE} .) or pass --isolation process to accept a weaker, scrubbed-subprocess sandbox."
+        )
     nonce = secrets.token_hex(16)
     name = f"faultfinder-verify-{nonce[:12]}"
     job = _Job(case=asdict(case), edits=list(edits), nonce=nonce).model_dump_json()
