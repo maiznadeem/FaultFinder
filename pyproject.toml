@@ -1,0 +1,53 @@
+[project]
+name = "faultfinder"
+version = "0.1.0"
+description = "An incident-diagnosis agent with a fault-injection benchmark, evaluation suite and tracing"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "anthropic>=2.17.0",
+    "greenlet>=3.5.6",
+    "opentelemetry-api>=1.46.1",
+    "opentelemetry-sdk>=1.46.1",
+    "pydantic>=2.14.4",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[project.scripts]
+faultfinder = "faultfinder.cli:main"
+
+[tool.uv.build-backend]
+source-include = ["src/faultfinder/sandbox/shop/**/*.sql", "src/faultfinder/sandbox/shop/**/*.toml"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PTH", "N", "C4", "PL", "TRY", "PERF"]
+# PLE1205/TRY400 assume stdlib logging; the shop's logger is structured (event name plus fields).
+# N818: exception names follow the domain (PoolTimeout, NotFound), as HTTP frameworks do.
+ignore = ["PLR0913", "PLR0917", "PLR2004", "TRY003", "PLR0911", "PLR0912", "PLE1205", "TRY400", "N818"]
+
+[tool.mypy]
+strict = true
+python_version = "3.13"
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["greenlet", "greenlet.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"

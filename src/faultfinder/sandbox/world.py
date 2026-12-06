@@ -1,0 +1,294 @@
+"""Run the shop under simulated traffic, deploys and outages, and record its telemetry."""
+
+from __future__ import annotations
+
+import functools
+import json
+import random
+import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from importlib import resources
+from typing import Any
+
+import greenlet
+
+from faultfinder.sandbox.loader import ShopVersion
+from faultfinder.sandbox.platform import (
+    Cache,
+    Database,
+    Logger,
+    Mailer,
+    Outage,
+    PaymentProvider,
+    Pool,
+    Runtime,
+)
+from faultfinder.sandbox.sim import Scheduler
+from faultfinder.sandbox.telemetry import RequestRecord, Telemetry
+
+MINUTE = 60_000.0
+CUSTOMERS = 3_000
+PRODUCTS = 300
+ORDERS = 8_000
+
+
+def baseline_files() -> dict[str, str]:
+    """The shop's source tree as shipped in this package, keyed by repository path."""
+    root = resources.files("faultfinder.sandbox") / "shop"
+    files: dict[str, str] = {}
+
+    def walk(node: Any, prefix: str) -> None:
+        for child in node.iterdir():
+            path = f"{prefix}/{child.name}"
+            if child.is_dir():
+                if child.name != "__pycache__":
+                    walk(child, path)
+            elif child.name.endswith((".py", ".sql", ".toml")):
+                files[path] = child.read_text(encoding="utf-8").replace("\r\n", "\n")
+
+    walk(root, "shop")
+    return dict(sorted(files.items()))
+
+
+@dataclass(frozen=True)
+class Deploy:
+    """A release of the shop: the full file tree after the change, and when it went live."""
+
+    id: str
+    at_ms: float
+    author: str
+    message: str
+    files: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class Spike:
+    start_ms: float
+    end_ms: float
+    factor: float
+
+
+@dataclass(frozen=True)
+class Traffic:
+    rps: float = 20.0
+    mix: tuple[tuple[str, float], ...] = (
+        ("GET /products/{id}", 0.5),
+        ("GET /orders", 0.3),
+        ("POST /checkout", 0.2),
+    )
+    spikes: tuple[Spike, ...] = ()
+
+    def rate(self, t_ms: float) -> float:
+        factor = 1.0
+        for spike in self.spikes:
+            if spike.start_ms <= t_ms < spike.end_ms:
+                factor *= spike.factor
+        return self.rps * factor
+
+
+@dataclass(frozen=True)
+class WorldSpec:
+    """Everything that determines a run. The same spec always produces the same telemetry."""
+
+    seed: int
+    duration_ms: float
+    deploys: tuple[Deploy, ...]
+    traffic: Traffic = field(default_factory=Traffic)
+    outages: tuple[Outage, ...] = ()
+    feed_every_ms: float = 20_000.0
+    malformed_feed_at_ms: tuple[float, ...] = ()
+
+
+class _Server:
+    def __init__(self, spec: WorldSpec) -> None:
+        self.spec = spec
+        self.sched = Scheduler()
+        self.telemetry = Telemetry()
+        self.db = Database(self.sched)
+        self.cache = Cache(self.sched)
+        self.mailer = Mailer(self.sched)
+        self.payments = PaymentProvider(
+            self.sched, self.telemetry, random.Random(f"{spec.seed}:payments"), list(spec.outages)
+        )
+        self.pool: Pool | None = None
+        self.version: ShopVersion | None = None
+        self.versions: list[ShopVersion] = []
+        self.config: dict[str, Any] = {}
+        self.applied: set[str] = set()
+        self.queries: dict[greenlet.greenlet, int] = {}
+        self.db.on_query = self._count_query
+
+    def _count_query(self) -> None:
+        task = self.sched.current()
+        self.queries[task] = self.queries.get(task, 0) + 1
+
+    # Deploys -----------------------------------------------------------------------------------
+
+    def deploy(self, deploy: Deploy) -> None:
+        for path in sorted(p for p in deploy.files if p.startswith("shop/migrations/") and p.endswith(".sql")):
+            if path not in self.applied:
+                self.db.conn.executescript(deploy.files[path])
+                self.applied.add(path)
+                if path.endswith("0001_schema.sql"):
+                    _seed_data(self.db, random.Random(f"{self.spec.seed}:data"))
+        self.db.plans.clear()
+        self.config = tomllib.loads(deploy.files["shop/config.toml"])
+        # A deploy restarts the service: a fresh connection pool and an empty in-process cache.
+        # Requests already in flight finish on the old process's pool.
+        settings = self.config["db"]
+        self.pool = Pool(self.db, self.telemetry, settings["pool_size"], settings["pool_timeout_ms"])
+        self.cache = Cache(self.sched)
+        self.version = ShopVersion(deploy.files)
+        self.versions.append(self.version)
+        self.version.activate_sources()
+        self.runtime("platform", None).log.info("deploy.finished", version=deploy.id)
+
+    def runtime(self, service: str, request_id: str | None) -> Runtime:
+        assert self.pool is not None
+        return Runtime(
+            config=self.config,
+            pool=self.pool,
+            payments=self.payments,
+            mailer=self.mailer,
+            cache=self.cache,
+            log=Logger(self.telemetry, self.sched, service, request_id),
+            scheduler=self.sched,
+        )
+
+    # Tasks -------------------------------------------------------------------------------------
+
+    def request(self, route: str, params: dict[str, Any], request_id: str, path: str) -> None:
+        assert self.version is not None
+        routes = self.version.module("routes")
+        rt = self.runtime("api", request_id)
+        start = self.sched.now
+        status = 200
+        try:
+            routes.ROUTES[route](rt, **params)
+        except Exception as exc:
+            status = routes.status_for(exc)
+            if status >= 500:
+                rt.log.error("request.failed", exc, route=route, status=status)
+        duration = self.sched.now - start
+        queries = self.queries.pop(self.sched.current(), 0)
+        self.telemetry.request(RequestRecord(start, route, status, duration, queries))
+        method, _, _ = route.partition(" ")
+        rt.log.info(
+            "http.request", method=method, path=path, status=status, duration_ms=round(duration, 1), db_queries=queries
+        )
+
+    def worker(self) -> None:
+        while True:
+            assert self.version is not None
+            rt = self.runtime("worker", None)
+            try:
+                busy = self.version.module("worker").run_once(rt)
+            except Exception as exc:
+                rt.log.error("worker.crashed", exc)
+                self.sched.sleep(5_000)
+                continue
+            if not busy:
+                self.sched.sleep(250)
+
+    def feed(self) -> None:
+        rng = random.Random(f"{self.spec.seed}:feed")
+        while True:
+            self._enqueue("sync_inventory", {"product_id": rng.randint(1, PRODUCTS), "delta": rng.randint(-3, 20)})
+            self.sched.sleep(self.spec.feed_every_ms * rng.uniform(0.8, 1.2))
+
+    def malformed(self) -> None:
+        rng = random.Random(f"{self.spec.seed}:malformed")
+        units = rng.choice(["units", "pcs", "boxes"])
+        self._enqueue(
+            "sync_inventory", {"product_id": rng.randint(1, PRODUCTS), "delta": f"{rng.randint(5, 40)} {units}"}
+        )
+
+    def _enqueue(self, kind: str, payload: dict[str, object]) -> None:
+        self.db.conn.execute(
+            "INSERT INTO jobs (kind, payload, available_ms) VALUES (?, ?, ?)",
+            (kind, json.dumps(payload), int(self.sched.now)),
+        )
+
+    def sample(self) -> None:
+        while True:
+            depth = self.db.conn.execute("SELECT count(*) FROM jobs WHERE status = 'queued'").fetchone()[0]
+            self.telemetry.queue_sample(self.sched.now, depth)
+            self.sched.sleep(10_000)
+
+
+def _seed_data(db: Database, rng: random.Random) -> None:
+    conn = db.conn
+    conn.executemany(
+        "INSERT INTO customers (id, name) VALUES (?, ?)", [(i, f"customer-{i}") for i in range(1, CUSTOMERS + 1)]
+    )
+    conn.executemany(
+        "INSERT INTO products (id, name, price_cents, stock) VALUES (?, ?, ?, ?)",
+        [(i, f"product-{i}", rng.randint(5, 200) * 100 - 1, rng.randint(0, 500)) for i in range(1, PRODUCTS + 1)],
+    )
+    orders, items = [], []
+    for order_id in range(1, ORDERS + 1):
+        lines = [(rng.randint(1, PRODUCTS), rng.randint(1, 3)) for _ in range(rng.randint(1, 4))]
+        total = 0
+        for product_id, quantity in lines:
+            price = rng.randint(5, 200) * 100 - 1
+            total += price * quantity
+            items.append((order_id, product_id, quantity, price))
+        orders.append((order_id, rng.randint(1, CUSTOMERS), "paid", total, -rng.randint(1, 10**9)))
+    conn.executemany(
+        "INSERT INTO orders (id, customer_id, status, total_cents, created_ms) VALUES (?, ?, ?, ?, ?)", orders
+    )
+    conn.executemany("INSERT INTO order_items (order_id, product_id, quantity, price_cents) VALUES (?, ?, ?, ?)", items)
+
+
+def _arrivals(spec: WorldSpec) -> list[tuple[float, str, dict[str, Any], str, str]]:
+    """Request arrival times (a Poisson process thinned to the traffic rate) and their parameters."""
+    rng = random.Random(f"{spec.seed}:traffic")
+    peak = max([spec.traffic.rps] + [spec.traffic.rps * s.factor for s in spec.traffic.spikes])
+    routes = [route for route, _ in spec.traffic.mix]
+    weights = [weight for _, weight in spec.traffic.mix]
+    out: list[tuple[float, str, dict[str, Any], str, str]] = []
+    t = 0.0
+    while True:
+        t += rng.expovariate(peak / 1000.0)
+        if t >= spec.duration_ms:
+            return out
+        if rng.random() > spec.traffic.rate(t) / peak:
+            continue
+        route = rng.choices(routes, weights)[0]
+        request_id = f"{rng.getrandbits(48):012x}"
+        if route == "GET /products/{id}":
+            product_id = min(PRODUCTS, int(rng.paretovariate(1.2)))
+            out.append((t, route, {"product_id": product_id}, request_id, f"/products/{product_id}"))
+        elif route == "GET /orders":
+            customer_id = rng.randint(1, CUSTOMERS)
+            out.append((t, route, {"customer_id": customer_id}, request_id, f"/orders?customer_id={customer_id}"))
+        else:
+            cart = [
+                {"product_id": rng.randint(1, PRODUCTS), "quantity": rng.randint(1, 3)}
+                for _ in range(rng.randint(1, 3))
+            ]
+            out.append((t, route, {"customer_id": rng.randint(1, CUSTOMERS), "items": cart}, request_id, "/checkout"))
+
+
+def simulate(spec: WorldSpec) -> Telemetry:
+    """Run the world described by ``spec`` and return everything it recorded."""
+    if not spec.deploys or spec.deploys[0].at_ms != 0:
+        raise ValueError("the first deploy must be at time 0")
+    server = _Server(spec)
+    for deploy in spec.deploys:
+        server.sched.call_at(deploy.at_ms, functools.partial(server.deploy, deploy))
+    server.sched.run(0)
+    for t, route, params, request_id, path in _arrivals(spec):
+        server.sched.spawn(t, server.request, route, params, request_id, path)
+    server.sched.spawn(0, server.worker)
+    server.sched.spawn(1_000, server.feed)
+    server.sched.spawn(0, server.sample)
+    for at in spec.malformed_feed_at_ms:
+        server.sched.call_at(at, server.malformed)
+    try:
+        server.sched.run(spec.duration_ms)
+    finally:
+        for version in server.versions:
+            version.unload()
+    return server.telemetry

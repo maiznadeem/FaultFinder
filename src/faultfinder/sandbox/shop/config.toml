@@ -1,0 +1,16 @@
+# Shop service configuration. Deployed together with the code.
+
+[db]
+pool_size = 5
+pool_timeout_ms = 250
+
+[payments]
+timeout_ms = 1500
+max_retries = 1
+
+[cache]
+product_ttl_s = 120
+
+[worker]
+max_attempts = 3
+retry_base_s = 2
