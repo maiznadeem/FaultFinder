@@ -114,3 +114,9 @@ def test_database_refuses_file_and_pragma_access(sql: str) -> None:
     db = Database(Scheduler())
     with pytest.raises(sqlite3.DatabaseError, match=r"not authorized|prohibited|authorization denied"):
         db.conn.executescript(sql)
+
+
+def test_dunder_definitions_are_rejected() -> None:
+    """A ``__del__`` would run at garbage collection, outside the code the platform calls."""
+    with pytest.raises(ForbiddenCode, match="definition"):
+        _run("class Sneaky:\n    def __del__(self):\n        pass\ndef run(): pass\n")

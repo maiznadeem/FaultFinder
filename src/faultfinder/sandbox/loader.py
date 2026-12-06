@@ -52,7 +52,7 @@ _REMOVED_BUILTINS = frozenset(
     {
         "open", "exec", "eval", "compile", "input", "breakpoint", "help", "exit", "quit", "globals", "locals",
         "vars", "dir", "getattr", "setattr", "delattr", "type", "object", "super", "memoryview", "classmethod",
-        "staticmethod", "property", "__loader__", "__spec__",
+        "staticmethod", "property", "print", "__loader__", "__spec__",
     }
 )  # fmt: skip
 
@@ -121,6 +121,8 @@ def check_source(path: str, source: str) -> None:
             bad = f"name {node.id!r}"
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.startswith("__"):
             bad = f"string {node.value!r}"
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) and node.name.startswith("__"):
+            bad = f"a definition named {node.name!r}"
         elif isinstance(node, ast.Match):
             bad = "a match statement"
         elif isinstance(node, ast.ImportFrom) and node.module != "__future__":

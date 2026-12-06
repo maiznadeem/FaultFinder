@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -47,6 +48,11 @@ class Verdict(BaseModel):
 class _Job(BaseModel):
     case: dict[str, object]
     edits: list[Edit]
+    nonce: str
+
+
+class IsolationUnavailable(RuntimeError):
+    """Docker isolation was required but is not available."""
 
 
 def docker_available() -> bool:
@@ -61,41 +67,53 @@ def scrubbed_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k.upper() in _KEEP_ENV}
 
 
-def _command(isolation: Isolation) -> list[str]:
+def _command(isolation: Isolation, name: str) -> list[str]:
+    worker = ["python", "-I", "-m", "faultfinder.verify"]
     if isolation == "docker":
         return [
-            "docker", "run", "--rm", "-i", "--network", "none", "--read-only", "--tmpfs", "/tmp:size=64m",
-            "--memory", "1g", "--cpus", "1", "--pids-limit", "64", "--cap-drop", "ALL",
-            "--security-opt", "no-new-privileges", IMAGE, "python", "-I", "-m", "faultfinder.verify",
+            "docker", "run", "--rm", "-i", "--init", "--name", name, "--network", "none", "--read-only",
+            "--tmpfs", "/tmp:size=64m", "--memory", "1g", "--cpus", "1", "--pids-limit", "64", "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges", IMAGE, "timeout", str(TIMEOUT_S - 10), *worker,
         ]  # fmt: skip
-    return [sys.executable, "-I", "-m", "faultfinder.verify"]
+    return [sys.executable, *worker[1:]]
 
 
-def verify_isolated(case: Case, edits: Sequence[Edit], isolation: Isolation | None = None) -> Verdict:
-    """Run the fix check in a separate process and return its verdict."""
-    level: Isolation = isolation or ("docker" if docker_available() else "process")
-    job = _Job(case=asdict(case), edits=list(edits)).model_dump_json()
-    env = scrubbed_env()
+def verify_isolated(case: Case, edits: Sequence[Edit], isolation: Isolation) -> Verdict:
+    """Run the fix check in a separate process and return its verdict.
+
+    Isolation is chosen by the caller, never silently downgraded: asking for ``docker`` without
+    Docker raises ``IsolationUnavailable``.
+    """
+    if isolation == "docker" and not docker_available():
+        raise IsolationUnavailable(f"Docker or the {IMAGE} image is not available; build it or choose 'process'")
+    nonce = secrets.token_hex(16)
+    name = f"faultfinder-verify-{nonce[:12]}"
+    job = _Job(case=asdict(case), edits=list(edits), nonce=nonce).model_dump_json()
     with tempfile.TemporaryDirectory(prefix="faultfinder-verify-") as workdir:
         try:
             done = subprocess.run(
-                _command(level),
+                _command(isolation, name),
                 input=job,
                 capture_output=True,
                 text=True,
                 timeout=TIMEOUT_S,
                 cwd=workdir,
-                env=env,
+                env=scrubbed_env(),
                 check=False,
             )
         except subprocess.TimeoutExpired:
             return Verdict(
-                applied=True, healthy=False, detail=f"verification timed out after {TIMEOUT_S} s", isolation=level
+                applied=True, healthy=False, detail=f"verification timed out after {TIMEOUT_S} s", isolation=isolation
             )
-    if done.returncode != 0:
+        finally:
+            if isolation == "docker":
+                subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+    # Only a line carrying this run's nonce counts, so nothing the patched code prints can pose as the verdict.
+    tagged = [line[len(nonce) + 1 :] for line in done.stdout.splitlines() if line.startswith(nonce + " ")]
+    if done.returncode != 0 or len(tagged) != 1:
         tail = (done.stderr or done.stdout).strip().splitlines()[-1:] or ["no output"]
-        return Verdict(applied=True, healthy=False, detail=f"verifier failed: {tail[0]}", isolation=level)
-    return Verdict.model_validate_json(done.stdout.strip().splitlines()[-1])
+        return Verdict(applied=True, healthy=False, detail=f"verifier failed: {tail[0]}", isolation=isolation)
+    return Verdict.model_validate_json(tagged[0])
 
 
 def _worker() -> None:
@@ -103,6 +121,8 @@ def _worker() -> None:
     from faultfinder.sandbox.scenario import build, verify_fix  # noqa: PLC0415
 
     job = _Job.model_validate_json(sys.stdin.read())
+    out_stream = sys.stdout
+    sys.stdout = sys.stderr  # anything else printed during the run goes to stderr
     case = Case(**{k: tuple(v) if isinstance(v, list) else v for k, v in job.case.items()})  # type: ignore[arg-type]
     scenario = build(case)
     incident, _ = scenario.run()
@@ -115,7 +135,9 @@ def _worker() -> None:
         alerts_after=[a.name for a in verdict.alerts_after],
         isolation=isolation,
     )
-    print(json.dumps(out.model_dump()))
+    out_stream.write(f"{job.nonce} {json.dumps(out.model_dump())}\n")
+    out_stream.flush()
+    os._exit(0)  # skip interpreter shutdown, so no finalizer in the patched code runs after the verdict
 
 
 if __name__ == "__main__":
