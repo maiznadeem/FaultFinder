@@ -1,0 +1,108 @@
+"""The command line end to end, on a recording made with a scripted model (no key, no network)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from conftest import ScriptedProvider, call, reply
+
+from faultfinder.agent.loop import AgentConfig, run_agent
+from faultfinder.agent.store import ResponseStore, StoredProvider
+from faultfinder.cli import main
+from faultfinder.evals import dataset
+from faultfinder.sandbox.scenario import build
+from faultfinder.tracing import RunTracer
+
+CASE = dataset.DEMO_CASE
+
+
+@pytest.fixture(scope="module")
+def recordings(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Record a scripted investigation of the demo case, as `record` mode would with a real model."""
+    root = tmp_path_factory.mktemp("rec")
+    incident, truth = build(dataset.by_id()[CASE]).run()
+    log_id = min(truth.evidence_log_ids)
+    diagnosis = {
+        "summary": "The bundle discount table has no entry for some cart sizes, so checkout raises KeyError.",
+        "cause_kind": "code_change",
+        "culprit_deploy": truth.deploy_id,
+        "culprit_location": "shop/api.py:48",
+        "evidence": [
+            {"kind": "log", "ref": str(log_id), "why": "KeyError in checkout"},
+            {"kind": "deploy", "ref": truth.deploy_id, "why": "added the lookup"},
+        ],
+        "fix": [
+            {
+                "path": "shop/api.py",
+                "old": "BUNDLE_DISCOUNT_PCT[len(items)]",
+                "new": "BUNDLE_DISCOUNT_PCT.get(len(items), 0)",
+            }
+        ],
+        "fix_rationale": "Sizes without a discount get none instead of failing.",
+        "confidence": 0.9,
+    }
+    script = ScriptedProvider(
+        [
+            reply(call("count_logs", "t1", level="ERROR", group_by="exception_type")),
+            reply(call("show_deploy", "t2", id=truth.deploy_id)),
+            reply(call("submit_diagnosis", "t3", **diagnosis)),
+        ]
+    )
+    tracer = RunTracer(None, run_id="record")
+    result = run_agent(incident, StoredProvider("record", ResponseStore(root), script), AgentConfig(), tracer)
+    tracer.close()
+    assert result.status == "diagnosed"
+    return root
+
+
+def test_run_replays_approves_and_verifies(
+    recordings: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(["run", CASE, "--mode", "replay", "--recordings", str(recordings), "--yes",
+                 "--isolation", "process", "--runs", str(tmp_path)])  # fmt: skip
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "- count_logs(group_by='exception_type', level='ERROR')" in out
+    assert "- submit_diagnosis(...)" in out
+    assert "-            total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100" in out
+    assert "+            total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100" in out
+    assert "RESOLVED: no alerts" in out
+
+    (run_dir,) = tmp_path.iterdir()
+    page = tmp_path / "trace.html"
+    assert main(["trace", str(run_dir), "--html", str(page)]) == 0
+    tree = capsys.readouterr().out
+    assert tree.splitlines()[0].startswith("invoke_agent faultfinder")
+    assert "  execute_tool show_deploy" in tree
+    assert "<title>Run bundle_discount_keyerror-3 (diagnosed)</title>" in page.read_text(encoding="utf-8")
+
+
+def test_unapproved_fixes_are_not_verified(
+    recordings: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["run", CASE, "--mode", "replay", "--recordings", str(recordings), "--isolation", "process",
+          "--runs", str(tmp_path)])  # fmt: skip
+    out = capsys.readouterr().out
+    assert "not approved" in out
+    assert "RESOLVED" not in out
+
+
+def test_eval_then_report(recordings: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    results = tmp_path / "results.jsonl"
+    args = ["eval", CASE, "--mode", "replay", "--recordings", str(recordings), "--results", str(results),
+            "--isolation", "process", "--runs", str(tmp_path / "runs")]  # fmt: skip
+    assert main(args) == 0
+    assert main(args) == 0  # resumable: the second run skips the finished case
+    assert len(results.read_text(encoding="utf-8").splitlines()) == 1
+    capsys.readouterr()
+    out = tmp_path / "report.md"
+    assert main(["report", str(results), "--out", str(out)]) == 0
+    text = out.read_text(encoding="utf-8")
+    assert "| **Solved** (right cause, grounded, working fix) | 1/1 (100%, 95% CI 21%-100%) |" in text
+
+
+def test_replay_without_a_recording_fails_cleanly(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code = main(["run", CASE, "--mode", "replay", "--recordings", str(tmp_path / "none"), "--runs", str(tmp_path)])
+    assert code == 1
+    assert "no recorded response" in capsys.readouterr().out

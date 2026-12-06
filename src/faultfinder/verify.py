@@ -24,7 +24,7 @@ import sys
 import tempfile
 from collections.abc import Sequence
 from dataclasses import asdict
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -46,7 +46,7 @@ class Verdict(BaseModel):
 
 
 class _Job(BaseModel):
-    case: dict[str, object]
+    case: dict[str, Any]
     edits: list[Edit]
     nonce: str
 
@@ -123,7 +123,7 @@ def _worker() -> None:
     job = _Job.model_validate_json(sys.stdin.read())
     out_stream = sys.stdout
     sys.stdout = sys.stderr  # anything else printed during the run goes to stderr
-    case = Case(**{k: tuple(v) if isinstance(v, list) else v for k, v in job.case.items()})  # type: ignore[arg-type]
+    case = Case.from_dict(job.case)
     scenario = build(case)
     incident, _ = scenario.run()
     verdict = verify_fix(scenario, incident, job.edits)

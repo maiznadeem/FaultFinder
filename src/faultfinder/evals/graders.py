@@ -1,0 +1,104 @@
+"""Code graders. Each compares a diagnosis with the ground truth the fault injection left behind.
+
+No model is involved here. The judgement calls are made explicit instead:
+- **root cause**: the cause kind and the culprit deploy must both match (for an outside cause, the
+  agent must name no deploy of ours).
+- **location**: the file named must be one the fault changed (any line in it counts).
+- **evidence precision**: the share of checkable citations that point at evidence of this fault:
+  log lines the fault produced after it began, the culprit deploy, the culprit files. Metric
+  citations cannot be checked this way and are left out of the ratio.
+- **grounded**: at least one cited log line is evidence of the fault, and, when a change of ours
+  caused it, the deploy or the changed file is cited too.
+- **fix**: the proposed edits, deployed into the incident and re-run, leave the service free of
+  alerts (``faultfinder.verify``). For an outside cause the right fix is no code change at all.
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel
+
+from faultfinder.agent.tools import Diagnosis
+from faultfinder.sandbox.faults import CauseKind
+from faultfinder.sandbox.scenario import GroundTruth
+from faultfinder.verify import Verdict
+
+
+class Grades(BaseModel):
+    diagnosed: bool
+    root_cause: bool
+    location: bool
+    evidence_precision: float | None
+    grounded: bool
+    fix_proposed: bool
+    fix_ok: bool
+    fix_detail: str
+
+    @property
+    def solved(self) -> bool:
+        """The headline: right root cause, grounded in real evidence, and a fix that works."""
+        return self.root_cause and self.grounded and self.fix_ok
+
+
+def _points_at_change(kind: str, ref: str, deploy_id: str | None, culprit_files: set[str]) -> bool:
+    if kind == "deploy":
+        return deploy_id is not None and ref == deploy_id
+    return kind == "code" and ref.split(":", maxsplit=1)[0] in culprit_files
+
+
+def grade(diagnosis: Diagnosis | None, truth: GroundTruth, verdict: Verdict | None) -> Grades:
+    if diagnosis is None:
+        return Grades(
+            diagnosed=False,
+            root_cause=False,
+            location=False,
+            evidence_precision=None,
+            grounded=False,
+            fix_proposed=False,
+            fix_ok=False,
+            fix_detail="no diagnosis",
+        )
+    external = truth.kind is CauseKind.EXTERNAL_DEPENDENCY
+    root_cause = diagnosis.cause_kind == truth.kind and diagnosis.culprit_deploy == truth.deploy_id
+
+    culprit_files = set(truth.fault.culprit_files)
+    named_file = (diagnosis.culprit_location or "").split(":")[0] or None
+    location = named_file is None if external else named_file in culprit_files
+
+    relevant = checked = 0
+    cited_log = cited_change = False
+    for item in diagnosis.evidence:
+        ref = item.ref.strip()
+        if item.kind == "metric":
+            continue
+        checked += 1
+        if item.kind == "log" and ref.isdigit() and int(ref) in truth.evidence_log_ids:
+            relevant += 1
+            cited_log = True
+        elif _points_at_change(item.kind, ref, truth.deploy_id, culprit_files):
+            relevant += 1
+            cited_change = True
+    precision = round(relevant / checked, 3) if checked else None
+    grounded = cited_log and (external or cited_change)
+
+    fix_proposed = bool(diagnosis.fix)
+    if external:
+        fix_ok, detail = (
+            not fix_proposed,
+            "correctly proposed no code change" if not fix_proposed else "proposed a code change for an outside cause",
+        )
+    elif not fix_proposed:
+        fix_ok, detail = False, "no fix proposed"
+    elif verdict is None:
+        fix_ok, detail = False, "fix not verified"
+    else:
+        fix_ok, detail = verdict.applied and verdict.healthy, verdict.detail
+    return Grades(
+        diagnosed=True,
+        root_cause=root_cause,
+        location=location,
+        evidence_precision=precision,
+        grounded=grounded,
+        fix_proposed=fix_proposed,
+        fix_ok=fix_ok,
+        fix_detail=detail,
+    )

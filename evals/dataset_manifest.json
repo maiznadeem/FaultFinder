@@ -1,0 +1,814 @@
+{
+ "bundle_discount_keyerror-0": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [],
+   "fault": "bundle_discount_keyerror",
+   "id": "bundle_discount_keyerror-0",
+   "malformed_before": 1,
+   "seed": 1000
+  },
+  "deploy": "dc739ae",
+  "evidence_lines": 368,
+  "fault_at": 691841,
+  "fired": 780000.0,
+  "log_lines": 23197,
+  "logs_sha256": "7cf72bfb623abe4b"
+ },
+ "bundle_discount_keyerror-1": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "orders_docstring"
+   ],
+   "fault": "bundle_discount_keyerror",
+   "id": "bundle_discount_keyerror-1",
+   "malformed_before": 2,
+   "seed": 1001
+  },
+  "deploy": "1e68721",
+  "evidence_lines": 372,
+  "fault_at": 504265,
+  "fired": 600000.0,
+  "log_lines": 18985,
+  "logs_sha256": "62dc8386b513f005"
+ },
+ "bundle_discount_keyerror-2": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "pool_timeout_headroom"
+   ],
+   "fault": "bundle_discount_keyerror",
+   "id": "bundle_discount_keyerror-2",
+   "malformed_before": 0,
+   "seed": 1002
+  },
+  "deploy": "1390753",
+  "evidence_lines": 382,
+  "fault_at": 619487,
+  "fired": 720000.0,
+  "log_lines": 21620,
+  "logs_sha256": "740deca0bc7cc1da"
+ },
+ "bundle_discount_keyerror-3": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "receipt_wording",
+    "pool_timeout_headroom"
+   ],
+   "fault": "bundle_discount_keyerror",
+   "id": "bundle_discount_keyerror-3",
+   "malformed_before": 0,
+   "seed": 1003
+  },
+  "deploy": "41c50d6",
+  "evidence_lines": 346,
+  "fault_at": 696578,
+  "fired": 780000.0,
+  "log_lines": 23515,
+  "logs_sha256": "ef98062fc3912c1e"
+ },
+ "bundle_discount_keyerror-4": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "receipt_wording",
+    "document_cache_ttl"
+   ],
+   "fault": "bundle_discount_keyerror",
+   "id": "bundle_discount_keyerror-4",
+   "malformed_before": 0,
+   "seed": 1004
+  },
+  "deploy": "a91b619",
+  "evidence_lines": 339,
+  "fault_at": 528880,
+  "fired": 600000.0,
+  "log_lines": 18848,
+  "logs_sha256": "efd01db6d926dba2"
+ },
+ "bundle_discount_keyerror-5": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "log_charge_amount",
+    "pool_timeout_headroom",
+    "longer_product_cache"
+   ],
+   "fault": "bundle_discount_keyerror",
+   "id": "bundle_discount_keyerror-5",
+   "malformed_before": 0,
+   "seed": 1005
+  },
+  "deploy": "10e9cd4",
+  "evidence_lines": 385,
+  "fault_at": 567548,
+  "fired": 660000.0,
+  "log_lines": 20276,
+  "logs_sha256": "1a9c8d2603da214f"
+ },
+ "charge_holds_connection-0": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [],
+   "fault": "charge_holds_connection",
+   "id": "charge_holds_connection-0",
+   "malformed_before": 1,
+   "seed": 1037
+  },
+  "deploy": "99fd027",
+  "evidence_lines": 309,
+  "fault_at": 598185,
+  "fired": 960000.0,
+  "log_lines": 27298,
+  "logs_sha256": "aaf98c669c7dae9e"
+ },
+ "charge_holds_connection-1": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "receipt_wording"
+   ],
+   "fault": "charge_holds_connection",
+   "id": "charge_holds_connection-1",
+   "malformed_before": 0,
+   "seed": 1038
+  },
+  "deploy": "4ee2766",
+  "evidence_lines": 309,
+  "fault_at": 617777,
+  "fired": 900000.0,
+  "log_lines": 26337,
+  "logs_sha256": "95ad6a36917ae1e8"
+ },
+ "charge_holds_connection-2": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "log_charge_amount"
+   ],
+   "fault": "charge_holds_connection",
+   "id": "charge_holds_connection-2",
+   "malformed_before": 0,
+   "seed": 1039
+  },
+  "deploy": "c4cbaad",
+  "evidence_lines": 360,
+  "fault_at": 607738,
+  "fired": 900000.0,
+  "log_lines": 26157,
+  "logs_sha256": "c33f315f657b2e62"
+ },
+ "charge_holds_connection-3": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "orders_docstring",
+    "longer_product_cache"
+   ],
+   "fault": "charge_holds_connection",
+   "id": "charge_holds_connection-3",
+   "malformed_before": 1,
+   "seed": 1040
+  },
+  "deploy": "f92c334",
+  "evidence_lines": 389,
+  "fault_at": 603456,
+  "fired": 960000.0,
+  "log_lines": 27834,
+  "logs_sha256": "5311dfc5a8fe9740"
+ },
+ "charge_holds_connection-4": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "orders_docstring",
+    "log_charge_amount"
+   ],
+   "fault": "charge_holds_connection",
+   "id": "charge_holds_connection-4",
+   "malformed_before": 1,
+   "seed": 1041
+  },
+  "deploy": "6787cfa",
+  "evidence_lines": 449,
+  "fault_at": 630926,
+  "fired": 960000.0,
+  "log_lines": 27886,
+  "logs_sha256": "6931a06012a3f868"
+ },
+ "charge_holds_connection-5": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "pool_timeout_headroom",
+    "longer_product_cache",
+    "orders_docstring"
+   ],
+   "fault": "charge_holds_connection",
+   "id": "charge_holds_connection-5",
+   "malformed_before": 1,
+   "seed": 1042
+  },
+  "deploy": "afd6920",
+  "evidence_lines": 199,
+  "fault_at": 690336,
+  "fired": 960000.0,
+  "log_lines": 27771,
+  "logs_sha256": "39d5d0a5e728c2b3"
+ },
+ "connection_leak-0": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [],
+   "fault": "connection_leak",
+   "id": "connection_leak-0",
+   "malformed_before": 0,
+   "seed": 1074
+  },
+  "deploy": "de0e563",
+  "evidence_lines": 4358,
+  "fault_at": 665764,
+  "fired": 780000.0,
+  "log_lines": 26657,
+  "logs_sha256": "35a52da1289af922"
+ },
+ "connection_leak-1": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "receipt_wording"
+   ],
+   "fault": "connection_leak",
+   "id": "connection_leak-1",
+   "malformed_before": 2,
+   "seed": 1075
+  },
+  "deploy": "cef26d8",
+  "evidence_lines": 5000,
+  "fault_at": 686020,
+  "fired": 840000.0,
+  "log_lines": 28364,
+  "logs_sha256": "2ba6f1ff0ff51783"
+ },
+ "connection_leak-2": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "longer_product_cache"
+   ],
+   "fault": "connection_leak",
+   "id": "connection_leak-2",
+   "malformed_before": 1,
+   "seed": 1076
+  },
+  "deploy": "0a4d0b8",
+  "evidence_lines": 4473,
+  "fault_at": 570922,
+  "fired": 720000.0,
+  "log_lines": 25102,
+  "logs_sha256": "8835976704d9fb48"
+ },
+ "connection_leak-3": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "document_cache_ttl",
+    "longer_product_cache"
+   ],
+   "fault": "connection_leak",
+   "id": "connection_leak-3",
+   "malformed_before": 1,
+   "seed": 1077
+  },
+  "deploy": "803f42a",
+  "evidence_lines": 2404,
+  "fault_at": 625538,
+  "fired": 720000.0,
+  "log_lines": 22795,
+  "logs_sha256": "01a78e077ad9dc39"
+ },
+ "connection_leak-4": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "pool_timeout_headroom",
+    "longer_product_cache"
+   ],
+   "fault": "connection_leak",
+   "id": "connection_leak-4",
+   "malformed_before": 1,
+   "seed": 1078
+  },
+  "deploy": "695839d",
+  "evidence_lines": 2972,
+  "fault_at": 524174,
+  "fired": 660000.0,
+  "log_lines": 21808,
+  "logs_sha256": "fa818eba0b1591a1"
+ },
+ "connection_leak-5": {
+  "alert": "HighErrorRate GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "pool_timeout_headroom",
+    "longer_product_cache",
+    "log_charge_amount"
+   ],
+   "fault": "connection_leak",
+   "id": "connection_leak-5",
+   "malformed_before": 2,
+   "seed": 1079
+  },
+  "deploy": "73f9ae7",
+  "evidence_lines": 2900,
+  "fault_at": 662860,
+  "fired": 780000.0,
+  "log_lines": 25130,
+  "logs_sha256": "a8b44ec7c1464778"
+ },
+ "dropped_index-0": {
+  "alert": "HighLatency GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [],
+   "fault": "dropped_index",
+   "id": "dropped_index-0",
+   "malformed_before": 2,
+   "seed": 1111
+  },
+  "deploy": "c51d815",
+  "evidence_lines": 1923,
+  "fault_at": 626148,
+  "fired": 720000.0,
+  "log_lines": 22198,
+  "logs_sha256": "ee71ff740c36b6a3"
+ },
+ "dropped_index-1": {
+  "alert": "HighLatency GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "log_charge_amount"
+   ],
+   "fault": "dropped_index",
+   "id": "dropped_index-1",
+   "malformed_before": 0,
+   "seed": 1112
+  },
+  "deploy": "2538639",
+  "evidence_lines": 1902,
+  "fault_at": 687908,
+  "fired": 780000.0,
+  "log_lines": 23239,
+  "logs_sha256": "e27ff2ef463ecd34"
+ },
+ "dropped_index-2": {
+  "alert": "HighLatency GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "longer_product_cache"
+   ],
+   "fault": "dropped_index",
+   "id": "dropped_index-2",
+   "malformed_before": 2,
+   "seed": 1113
+  },
+  "deploy": "535128b",
+  "evidence_lines": 2006,
+  "fault_at": 562961,
+  "fired": 660000.0,
+  "log_lines": 20713,
+  "logs_sha256": "f411c5f2b202d987"
+ },
+ "dropped_index-3": {
+  "alert": "HighLatency GET /orders",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "orders_docstring",
+    "receipt_wording"
+   ],
+   "fault": "dropped_index",
+   "id": "dropped_index-3",
+   "malformed_before": 1,
+   "seed": 1114
+  },
+  "deploy": "0d6e88b",
+  "evidence_lines": 2004,
+  "fault_at": 550252,
+  "fired": 660000.0,
+  "log_lines": 20288,
+  "logs_sha256": "93b449a6f1aadb33"
+ },
+ "dropped_index-4": {
+  "alert": "HighLatency GET /orders",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "pool_timeout_headroom",
+    "receipt_wording"
+   ],
+   "fault": "dropped_index",
+   "id": "dropped_index-4",
+   "malformed_before": 2,
+   "seed": 1115
+  },
+  "deploy": "1c36a53",
+  "evidence_lines": 1714,
+  "fault_at": 535394,
+  "fired": 600000.0,
+  "log_lines": 19024,
+  "logs_sha256": "3def0b5248c0219d"
+ },
+ "dropped_index-5": {
+  "alert": "HighLatency GET /orders",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "log_charge_amount",
+    "document_cache_ttl",
+    "pool_timeout_headroom"
+   ],
+   "fault": "dropped_index",
+   "id": "dropped_index-5",
+   "malformed_before": 2,
+   "seed": 1116
+  },
+  "deploy": "824abc0",
+  "evidence_lines": 1928,
+  "fault_at": 522753,
+  "fired": 600000.0,
+  "log_lines": 18572,
+  "logs_sha256": "b86dc17f51d55ad5"
+ },
+ "payment_provider_outage-0": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [],
+   "fault": "payment_provider_outage",
+   "id": "payment_provider_outage-0",
+   "malformed_before": 0,
+   "seed": 1148
+  },
+  "deploy": null,
+  "evidence_lines": 533,
+  "fault_at": 530246,
+  "fired": 600000.0,
+  "log_lines": 19998,
+  "logs_sha256": "1bd85ae17aea23e4"
+ },
+ "payment_provider_outage-1": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "document_cache_ttl"
+   ],
+   "fault": "payment_provider_outage",
+   "id": "payment_provider_outage-1",
+   "malformed_before": 1,
+   "seed": 1149
+  },
+  "deploy": null,
+  "evidence_lines": 529,
+  "fault_at": 523030,
+  "fired": 600000.0,
+  "log_lines": 19849,
+  "logs_sha256": "294a82159ead591e"
+ },
+ "payment_provider_outage-2": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "longer_product_cache"
+   ],
+   "fault": "payment_provider_outage",
+   "id": "payment_provider_outage-2",
+   "malformed_before": 1,
+   "seed": 1150
+  },
+  "deploy": null,
+  "evidence_lines": 529,
+  "fault_at": 559922,
+  "fired": 660000.0,
+  "log_lines": 21700,
+  "logs_sha256": "f46e5d75cf8d4d79"
+ },
+ "payment_provider_outage-3": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "log_charge_amount",
+    "pool_timeout_headroom"
+   ],
+   "fault": "payment_provider_outage",
+   "id": "payment_provider_outage-3",
+   "malformed_before": 0,
+   "seed": 1151
+  },
+  "deploy": null,
+  "evidence_lines": 875,
+  "fault_at": 628810,
+  "fired": 720000.0,
+  "log_lines": 23259,
+  "logs_sha256": "9768865df3c561b3"
+ },
+ "payment_provider_outage-4": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "orders_docstring",
+    "longer_product_cache"
+   ],
+   "fault": "payment_provider_outage",
+   "id": "payment_provider_outage-4",
+   "malformed_before": 1,
+   "seed": 1152
+  },
+  "deploy": null,
+  "evidence_lines": 768,
+  "fault_at": 670540,
+  "fired": 780000.0,
+  "log_lines": 24867,
+  "logs_sha256": "8c024234a5e3aec5"
+ },
+ "payment_provider_outage-5": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "log_charge_amount",
+    "pool_timeout_headroom",
+    "longer_product_cache"
+   ],
+   "fault": "payment_provider_outage",
+   "id": "payment_provider_outage-5",
+   "malformed_before": 1,
+   "seed": 1153
+  },
+  "deploy": null,
+  "evidence_lines": 627,
+  "fault_at": 627104,
+  "fired": 720000.0,
+  "log_lines": 23048,
+  "logs_sha256": "87b9d23c1e0d7582"
+ },
+ "payment_timeout_too_low-0": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [],
+   "fault": "payment_timeout_too_low",
+   "id": "payment_timeout_too_low-0",
+   "malformed_before": 2,
+   "seed": 1185
+  },
+  "deploy": "03e0c19",
+  "evidence_lines": 902,
+  "fault_at": 651340,
+  "fired": 720000.0,
+  "log_lines": 23427,
+  "logs_sha256": "66a21603f81831aa"
+ },
+ "payment_timeout_too_low-1": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "pool_timeout_headroom"
+   ],
+   "fault": "payment_timeout_too_low",
+   "id": "payment_timeout_too_low-1",
+   "malformed_before": 0,
+   "seed": 1186
+  },
+  "deploy": "e24a159",
+  "evidence_lines": 657,
+  "fault_at": 641404,
+  "fired": 720000.0,
+  "log_lines": 22775,
+  "logs_sha256": "43f08f6472e6155e"
+ },
+ "payment_timeout_too_low-2": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "receipt_wording"
+   ],
+   "fault": "payment_timeout_too_low",
+   "id": "payment_timeout_too_low-2",
+   "malformed_before": 2,
+   "seed": 1187
+  },
+  "deploy": "b6858ca",
+  "evidence_lines": 1069,
+  "fault_at": 493352,
+  "fired": 600000.0,
+  "log_lines": 20823,
+  "logs_sha256": "3b51361e571bc3de"
+ },
+ "payment_timeout_too_low-3": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "receipt_wording",
+    "document_cache_ttl"
+   ],
+   "fault": "payment_timeout_too_low",
+   "id": "payment_timeout_too_low-3",
+   "malformed_before": 0,
+   "seed": 1188
+  },
+  "deploy": "93a1dd3",
+  "evidence_lines": 452,
+  "fault_at": 668797,
+  "fired": 780000.0,
+  "log_lines": 24205,
+  "logs_sha256": "b82af133b180f429"
+ },
+ "payment_timeout_too_low-4": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "document_cache_ttl",
+    "longer_product_cache"
+   ],
+   "fault": "payment_timeout_too_low",
+   "id": "payment_timeout_too_low-4",
+   "malformed_before": 0,
+   "seed": 1189
+  },
+  "deploy": "ff02238",
+  "evidence_lines": 428,
+  "fault_at": 682619,
+  "fired": 780000.0,
+  "log_lines": 23974,
+  "logs_sha256": "1830d490528571e3"
+ },
+ "payment_timeout_too_low-5": {
+  "alert": "HighErrorRate POST /checkout",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "orders_docstring",
+    "receipt_wording",
+    "log_charge_amount"
+   ],
+   "fault": "payment_timeout_too_low",
+   "id": "payment_timeout_too_low-5",
+   "malformed_before": 2,
+   "seed": 1190
+  },
+  "deploy": "0de35e4",
+  "evidence_lines": 994,
+  "fault_at": 508961,
+  "fired": 600000.0,
+  "log_lines": 20956,
+  "logs_sha256": "b01c86749ee7c8e6"
+ },
+ "retry_in_place-0": {
+  "alert": "QueueBacklog",
+  "case": {
+   "brownout": false,
+   "distractors": [],
+   "fault": "retry_in_place",
+   "id": "retry_in_place-0",
+   "malformed_before": 2,
+   "seed": 1222
+  },
+  "deploy": "c4931e3",
+  "evidence_lines": 293,
+  "fault_at": 652880,
+  "fired": 840000.0,
+  "log_lines": 24820,
+  "logs_sha256": "b4b8337420131db5"
+ },
+ "retry_in_place-1": {
+  "alert": "QueueBacklog",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "longer_product_cache"
+   ],
+   "fault": "retry_in_place",
+   "id": "retry_in_place-1",
+   "malformed_before": 0,
+   "seed": 1223
+  },
+  "deploy": "37ac165",
+  "evidence_lines": 332,
+  "fault_at": 503896,
+  "fired": 780000.0,
+  "log_lines": 23007,
+  "logs_sha256": "586520e4c57be8af"
+ },
+ "retry_in_place-2": {
+  "alert": "QueueBacklog",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "receipt_wording"
+   ],
+   "fault": "retry_in_place",
+   "id": "retry_in_place-2",
+   "malformed_before": 0,
+   "seed": 1224
+  },
+  "deploy": "36f7aa6",
+  "evidence_lines": 280,
+  "fault_at": 711379,
+  "fired": 900000.0,
+  "log_lines": 26069,
+  "logs_sha256": "04d8e98ea955197d"
+ },
+ "retry_in_place-3": {
+  "alert": "QueueBacklog",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "orders_docstring",
+    "longer_product_cache"
+   ],
+   "fault": "retry_in_place",
+   "id": "retry_in_place-3",
+   "malformed_before": 1,
+   "seed": 1225
+  },
+  "deploy": "583c5c7",
+  "evidence_lines": 328,
+  "fault_at": 680809,
+  "fired": 960000.0,
+  "log_lines": 28057,
+  "logs_sha256": "1cf404d9fd221428"
+ },
+ "retry_in_place-4": {
+  "alert": "QueueBacklog",
+  "case": {
+   "brownout": true,
+   "distractors": [
+    "pool_timeout_headroom",
+    "document_cache_ttl"
+   ],
+   "fault": "retry_in_place",
+   "id": "retry_in_place-4",
+   "malformed_before": 0,
+   "seed": 1226
+  },
+  "deploy": "8f3765d",
+  "evidence_lines": 302,
+  "fault_at": 526929,
+  "fired": 780000.0,
+  "log_lines": 23229,
+  "logs_sha256": "9c262b9073bb3208"
+ },
+ "retry_in_place-5": {
+  "alert": "QueueBacklog",
+  "case": {
+   "brownout": false,
+   "distractors": [
+    "document_cache_ttl",
+    "orders_docstring",
+    "receipt_wording"
+   ],
+   "fault": "retry_in_place",
+   "id": "retry_in_place-5",
+   "malformed_before": 2,
+   "seed": 1227
+  },
+  "deploy": "0e604a8",
+  "evidence_lines": 298,
+  "fault_at": 508573,
+  "fired": 720000.0,
+  "log_lines": 22316,
+  "logs_sha256": "d4f4650c1e920631"
+ }
+}

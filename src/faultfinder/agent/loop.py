@@ -8,6 +8,7 @@ always ends with a definite status rather than an exception.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -40,6 +41,10 @@ Status = Literal[
     "context_exceeded",  # the conversation outgrew the context window
     "model_error",  # the provider failed after retries, or a replay had no recording
 ]
+
+
+Observer = Callable[[str, dict[str, object]], None]
+"""Called with ("model", {...}) after each model reply and ("tool", {...}) after each tool call."""
 
 
 @dataclass(frozen=True)
@@ -110,8 +115,11 @@ class _Stop(Exception):
 class _Run:
     """The state of one run. ``step`` is one model turn plus the tools it called."""
 
-    def __init__(self, incident: Incident, provider: Provider, config: AgentConfig, tracer: RunTracer) -> None:
+    def __init__(
+        self, incident: Incident, provider: Provider, config: AgentConfig, tracer: RunTracer, observer: Observer
+    ) -> None:
         self.incident, self.provider, self.config, self.tracer = incident, provider, config, tracer
+        self.observer = observer
         self.limits = config.limits
         self.toolset = Toolset(incident)
         self.tools = self.toolset.specs()
@@ -150,6 +158,7 @@ class _Run:
         self.usage = self.usage + response.usage
         self.spent += call_cost
         self.messages = [*self.messages, Message(role="assistant", content=response.content)]
+        self.observer("model", {"turn": self.turns, "text": response.text, "cost_usd": round(self.spent, 4)})
         return response
 
     def step(self) -> None:
@@ -198,6 +207,7 @@ class _Run:
                 except ToolInputError as exc:
                     output, error = str(exc), "invalid_input"
             self.tracer.record_tool_result(span, output, error)
+        self.observer("tool", {"name": use.name, "input": use.input, "error": error, "chars": len(output)})
         return output, error, accepted
 
     def result(self, stop: _Stop) -> RunResult:
@@ -214,9 +224,15 @@ class _Run:
         )
 
 
-def run_agent(incident: Incident, provider: Provider, config: AgentConfig, tracer: RunTracer) -> RunResult:
+def run_agent(
+    incident: Incident,
+    provider: Provider,
+    config: AgentConfig,
+    tracer: RunTracer,
+    observer: Observer = lambda _kind, _data: None,
+) -> RunResult:
     """Investigate ``incident`` until the model submits a diagnosis or a limit stops it."""
-    run = _Run(incident, provider, config, tracer)
+    run = _Run(incident, provider, config, tracer, observer)
     with tracer.agent(config.model, incident.case_id) as span:
         try:
             while True:

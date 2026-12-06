@@ -6,6 +6,7 @@ import random
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
+from typing import Any
 
 from faultfinder.sandbox.changes import Edit, EditError, apply_edits, changed_files, commit_id, unified_diff
 from faultfinder.sandbox.faults import CATALOGUE, CauseKind, Fault, FaultPlan
@@ -19,18 +20,14 @@ FIX_SETTLE_MS = 2 * MINUTE  # time a fix gets to take effect before it is judged
 FIX_WINDOW_MS = 8 * MINUTE  # how long a fix must keep the service healthy
 
 # Harmless commits that land near the fault, so "the most recent deploy" is not always the answer.
-_DISTRACTORS: dict[str, tuple[str, str, Edit]] = {
+DISTRACTORS: dict[str, tuple[str, str, Edit]] = {
     "document_cache_ttl": (
         "tom",
         "Document the product cache TTL",
         Edit(
             path="shop/config.toml",
-            old="[cache]\nproduct_ttl_s = 120",
-            new=(
-                "[cache]\n"
-                "# Product pages change rarely; two minutes keeps stock counts fresh enough.\n"
-                "product_ttl_s = 120"
-            ),
+            old="[cache]\n",
+            new="[cache]\n# Product pages change rarely; a couple of minutes keeps stock counts fresh enough.\n",
         ),
     ),
     "receipt_wording": (
@@ -86,6 +83,11 @@ class Case:
     distractors: tuple[str, ...] = ()
     brownout: bool = False
     malformed_before: int = 1
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Case:
+        """Rebuild a case from its JSON form (lists become tuples again)."""
+        return cls(**{**data, "distractors": tuple(data.get("distractors", ()))})
 
 
 @dataclass(frozen=True)
@@ -182,7 +184,7 @@ def build(case: Case) -> Scenario:
     if plan.commit is not None:
         events.append((t0, plan.commit.author, plan.commit.message, plan.commit.edits))
     for i, name in enumerate(case.distractors):
-        author, message, edit = _DISTRACTORS[name]
+        author, message, edit = DISTRACTORS[name]
         offset = rng.uniform(1.5, 6) * MINUTE * (-1 if i % 2 == 0 else 0.4)
         events.append((round(t0 + offset), author, message, (edit,)))
     events.sort(key=lambda e: e[0])
