@@ -128,3 +128,33 @@ def test_failures_become_model_errors(stdout: str, message: str) -> None:
 
 def test_refusals_are_reported_as_refusals() -> None:
     assert parse_result(_result(None, stop_reason="refusal"), "", turn=1).stop_reason == "refusal"
+
+
+def test_transient_failures_are_retried(provider: ClaudeCodeProvider, monkeypatch: pytest.MonkeyPatch) -> None:
+    outputs = iter(
+        ["", _result(None, is_error=True, subtype="error", api_error_status=529), _result({"plan": "p", "calls": []})]
+    )
+    monkeypatch.setattr(provider, "_call", lambda request: parse_result(next(outputs), "", turn=1))
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    request = ModelRequest(model="m", system="s", messages=[], tools=TOOLS)
+    assert provider.complete(request).stop_reason == "end_turn"
+
+
+def test_persistent_failures_surface(provider: ClaudeCodeProvider, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(provider, "_call", lambda request: parse_result("", "", turn=1, exit_code=1))
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    with pytest.raises(ModelError, match="exit 1"):
+        provider.complete(ModelRequest(model="m", system="s", messages=[], tools=TOOLS))
+
+
+def test_non_transient_errors_are_not_retried(provider: ClaudeCodeProvider, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+
+    def once(request: ModelRequest) -> object:
+        calls.append(1)
+        return parse_result(_result(None, is_error=True, subtype="error", api_error_status=400), "", turn=1)
+
+    monkeypatch.setattr(provider, "_call", once)
+    with pytest.raises(ModelError):
+        provider.complete(ModelRequest(model="m", system="s", messages=[], tools=TOOLS))
+    assert len(calls) == 1

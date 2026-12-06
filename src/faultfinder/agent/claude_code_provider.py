@@ -23,6 +23,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 from typing import Any
 
 from faultfinder.agent.model import (
@@ -40,6 +41,12 @@ from faultfinder.agent.model import (
 
 TIMEOUT_S = 600
 MAX_CALLS_PER_TURN = 6
+RETRY_DELAYS_S = (5.0, 20.0)  # waits before the second and third attempt at a call that failed transiently
+_TRANSIENT_STATUS = frozenset({429, 500, 502, 503, 529})
+
+
+class TransientModelError(ModelError):
+    """The CLI failed in a way worth retrying: no output, unreadable output, or an overload or server error."""
 
 
 class ClaudeCodeUnavailable(RuntimeError):
@@ -132,6 +139,17 @@ class ClaudeCodeProvider:
         return cmd
 
     def complete(self, request: ModelRequest) -> ModelResponse:
+        """One call, retried on transient failures. A failure that persists becomes a ``ModelError``."""
+        for delay in (*RETRY_DELAYS_S, None):
+            try:
+                return self._call(request)
+            except TransientModelError:
+                if delay is None:
+                    raise
+                time.sleep(delay)
+        raise AssertionError("unreachable")
+
+    def _call(self, request: ModelRequest) -> ModelResponse:
         with tempfile.TemporaryDirectory(prefix="faultfinder-cc-") as cwd:
             try:
                 done = subprocess.run(
@@ -145,19 +163,22 @@ class ClaudeCodeProvider:
                     check=False,
                 )
             except subprocess.TimeoutExpired as exc:
-                raise ModelError(f"claude -p did not answer within {TIMEOUT_S} s") from exc
-        return parse_result(done.stdout, done.stderr, turn=len(request.messages) // 2 + 1)
+                raise TransientModelError(f"claude -p did not answer within {TIMEOUT_S} s") from exc
+        return parse_result(done.stdout, done.stderr, turn=len(request.messages) // 2 + 1, exit_code=done.returncode)
 
 
-def parse_result(stdout: str, stderr: str, *, turn: int) -> ModelResponse:
+def parse_result(stdout: str, stderr: str, *, turn: int, exit_code: int = 0) -> ModelResponse:
     """Turn the CLI's JSON result into a ``ModelResponse``. Tool-call ids are stable per turn."""
     try:
         result = json.loads(stdout)
     except json.JSONDecodeError as exc:
         tail = (stderr or stdout).strip().splitlines()[-1:] or ["no output"]
-        raise ModelError(f"claude -p failed: {tail[0]}") from exc
+        raise TransientModelError(f"claude -p failed (exit {exit_code}): {tail[0]}") from exc
     if result.get("is_error") or result.get("subtype") != "success":
-        raise ModelError(f"claude -p failed: {result.get('subtype')}: {str(result.get('result', ''))[:300]}")
+        message = f"claude -p failed: {result.get('subtype')}: {str(result.get('result', ''))[:300]}"
+        if result.get("api_error_status") in _TRANSIENT_STATUS:
+            raise TransientModelError(message)
+        raise ModelError(message)
     if result.get("stop_reason") == "refusal":
         return ModelResponse(
             id=str(result.get("session_id", "")), model="", content=[], stop_reason="refusal", usage=Usage()
