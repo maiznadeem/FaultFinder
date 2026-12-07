@@ -1,0 +1,26 @@
+{
+ "content": [
+  {
+   "text": "Change one specific number in the explanation (the 09:13 queue_depth reading) and keep cause, mechanism, length and tone the same, then submit.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "explanation": "Deploy 36f7aa6 (marco, 09:11:51, 'worker: retry failed jobs in place') changed the exception path in shop/worker.py run_once. Before it, a failed job was retried with exponential backoff and dead-lettered once it reached worker.max_attempts. Now it is rescheduled due immediately (rt.now_ms()) after a 1 s sleep, with no attempt limit. At 09:13:20 sync_inventory job 3231 arrived with a bad payload (delta '18 pcs', so int() raises ValueError). That will never succeed, so the worker retries it about once a second (attempts 1 to 280 so far) and stays stuck on it. Normal jobs pile up behind it: queue_depth went from 0 at 09:12 to 214 at 09:13 and 1046 at 09:17, which fired QueueBacklog. Deploy 6fedd01 only changed the receipt subject string and is not related."
+   },
+   "name": "submit_rewrite",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d01c1374-72a0-4557-97b3-3373a7f6fd5f",
+ "latency_ms": 6635.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 615,
+  "cache_write_tokens": 1203,
+  "input_tokens": 2,
+  "output_tokens": 667
+ }
+}

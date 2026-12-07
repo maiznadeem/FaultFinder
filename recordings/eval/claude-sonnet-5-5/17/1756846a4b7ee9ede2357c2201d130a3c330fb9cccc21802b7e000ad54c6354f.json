@@ -1,0 +1,59 @@
+{
+ "content": [
+  {
+   "text": "Check when errors started, what exceptions occur, and what deploys happened around then.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "status",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 10,
+    "order": "oldest"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "1e320a13-848f-4348-b417-3b654e17341a",
+ "latency_ms": 2985.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4389,
+  "input_tokens": 2,
+  "output_tokens": 312
+ }
+}

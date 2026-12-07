@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "The evidence is sufficient: every POST /checkout 500 is KeyError: 3 at shop/api.py:48, starting one second after deploy dca93bd. I'm submitting the diagnosis with a guarded-lookup fix for human review.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.9,
+    "culprit_deploy": "dca93bd",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "log",
+      "ref": "17015",
+      "why": "First POST /checkout 500 at 09:11:38.102: KeyError: 3 at shop/api.py line 48, the new BUNDLE_DISCOUNT_PCT lookup."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout 5xx rises from 0 to 26 in 09:11, then 70-83 per minute from 09:12 to 09:15, matching the KeyError count per minute."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:14",
+      "why": "70 POST /checkout 5xx in 09:14 alongside 151 successful, a failure ratio of about 32%, close to the alert's 34%."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:12",
+      "why": "Payment calls fall from about 230-260 to 148 ok with zero timeouts or errors, consistent with failures happening before payment is charged."
+     },
+     {
+      "kind": "deploy",
+      "ref": "dca93bd",
+      "why": "Adds `if len(items) > 1: total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100`, which has no entry for 3-item carts; deployed at 09:11:37, one second before the first failure."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12} has no key 3, so cart size 3 raises KeyError."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "The unguarded dict index that raises KeyError: 3 for 3-item carts."
+     },
+     {
+      "kind": "deploy",
+      "ref": "5af8fd0",
+      "why": "Adds only a docstring to db.recent_orders; it cannot raise on checkout and is ruled out."
+     },
+     {
+      "kind": "log",
+      "ref": "2089",
+      "why": "Worker dead letter from a sync_inventory ValueError ('11 boxes') at 09:01, a separate issue that does not recur and is not on the checkout path."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:11",
+      "why": "Checkout traffic falls from about 240 to 203 at 09:11 and then to about 145, consistent with 3-item carts failing and not a payment-provider problem."
+     }
+    ],
+    "fix": [
+     {
+      "new": "total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get with a default of 0 means cart sizes without a configured tier (3, 4, 6+) get no bundle discount instead of raising KeyError and returning 500. This stops the failures immediately and keeps the 2- and 5-item discounts unchanged. Whether 3-item carts should get a discount, and at what percentage, is a pricing decision for the author and product owner, and this fix does not make it. Reverting dca93bd would also clear the incident. Checkouts for 3-item carts will be charged full price until that decision is made.",
+    "summary": "Deploy dca93bd (marco, 09:11:37, 'checkout: discount multi-product carts') added `total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100` in checkout() for every cart with more than one product. The table `BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12}` has no key 3, so every checkout with a 3-item cart raises KeyError: 3 before create_order and payment run, and the API returns 500. The first failure is at 09:11:38.102, about one second after the deploy, and every POST /checkout 500 in the window is this same KeyError (KeyError count per minute matches the 5xx count: 26, 76, 83, 70, 72 for 09:11 to 09:15). Successful checkouts fell from about 240/min to about 145-150/min, and payment calls fell in step with no timeouts or errors, consistent with only 3-item carts failing. The two worker dead letters (sync_inventory ValueError '11 boxes' at 09:01 and 09:02) are a separate bad warehouse-feed payload, do not recur, and are not on the checkout path. Deploy 5af8fd0 only adds a docstring and is ruled out."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "7fecfdff-9f08-4a66-9669-894ad732e3e6",
+ "latency_ms": 26995.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 22429,
+  "input_tokens": 2,
+  "output_tokens": 5900
+ }
+}

@@ -1,0 +1,68 @@
+{
+ "content": [
+  {
+   "text": "Verify deploy c4931e3's diff, how retry_job behaves (insert vs reschedule), the job 2961 failures and count, the pre-deploy dead-letter logs, and queue_depth values.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "c4931e3"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "pattern": "def retry_job|def dead_letter|INSERT|UPDATE"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "limit": 10,
+    "query": "2961",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "group_by": "event",
+    "query": "2961",
+    "service": "worker"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "name": "queue_depth"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "698a5e14-d7ae-4023-a672-efa56ada7402",
+ "latency_ms": 5788.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3643,
+  "input_tokens": 2,
+  "output_tokens": 545
+ }
+}

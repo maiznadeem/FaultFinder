@@ -1,0 +1,78 @@
+{
+ "content": [
+  {
+   "text": "Confirm the mechanism: check whether pool occupancy and query latency rise at 09:10 when the indexes are dropped, and whether payment latency is flat (ruling out the provider). Then read shop/db.py to see which queries depended on the dropped indexes.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "path": "shop/db.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_5",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "order_items|idx_|customer_id|JOIN|ORDER BY"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "28e55b03-fee3-4991-b4a8-3d43dc73b015",
+ "latency_ms": 8180.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12048,
+  "input_tokens": 2,
+  "output_tokens": 1527
+ }
+}

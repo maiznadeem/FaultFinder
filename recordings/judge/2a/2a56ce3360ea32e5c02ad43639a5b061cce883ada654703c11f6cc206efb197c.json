@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Check the pool-in-use and queue-depth metrics, look up job 3834, check which routes return 5xx, and search the code for acquire/release.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "name": "db_pool_in_use_max"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "queue_depth"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "limit": 10,
+    "query": "3834",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "labels": {
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "pattern": "def (acquire|release|connection)"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "level": "ERROR",
+    "limit": 6,
+    "order": "newest",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "32bd2132-f0d1-40b0-959e-0266f0849f83",
+ "latency_ms": 5653.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 10913,
+  "input_tokens": 2,
+  "output_tokens": 577
+ }
+}

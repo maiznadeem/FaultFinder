@@ -1,0 +1,45 @@
+{
+ "content": [
+  {
+   "text": "Confirm the worker runs jobs serially, so one hot-looping job blocks the queue, and find where sync_inventory jobs (including 3012 with payload delta '15 boxes') are enqueued to see whether the bad data came from upstream. Listing files and searching for the worker loop and enqueue sites.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {},
+   "name": "list_files",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "run_once|enqueue|sync_inventory|while True"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_2",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "sync_inventory",
+    "since": "09:00",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "e331380a-7a0b-4213-a819-6273b4338f7a",
+ "latency_ms": 7540.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 13765,
+  "input_tokens": 2,
+  "output_tokens": 1264
+ }
+}

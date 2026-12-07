@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "The evidence is consistent, so I'm submitting now: deploy ec727f7 dropped the indexes behind the orders and order_items queries, GET /orders slowed about 900x, and the 5-connection pool ran out. The fix is a new migration that adds the two indexes back.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.93,
+    "culprit_deploy": "ec727f7",
+    "culprit_location": "shop/migrations/0003_drop_unused_indexes.sql",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "ec727f7",
+      "why": "Deployed at 09:10:33 and drops idx_orders_customer and idx_order_items_order."
+     },
+     {
+      "kind": "log",
+      "ref": "15338",
+      "why": "The first checkout 503 is at 09:10:33.825, the same second as the deploy: PoolTimeout with pool size 5, in use 5."
+     },
+     {
+      "kind": "log",
+      "ref": "15345",
+      "why": "The worker also crashes with PoolTimeout, so the cause is pool exhaustion shared by everything, not a checkout-specific bug."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:10",
+      "why": "GET /orders p95 jumps from 1.5 ms (09:09) to 1250 ms, which fits full table scans on orders/order_items."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "Pool waiters go from 0 to 11, and db_pool_in_use_max hits the cap of 5 from 09:10 onward."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:12",
+      "why": "Payment provider latency stays normal (about 450-540 ms), which rules out an external cause."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:13",
+      "why": "recent_orders filters orders by customer_id, which is the column idx_orders_customer indexed."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts filters order_items by order_id, which is the column idx_order_items_order indexed."
+     },
+     {
+      "kind": "deploy",
+      "ref": "4625336",
+      "why": "Only adds a field to a warning log and deployed at 09:11:01, after errors had already started, so it is unrelated."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- Restore indexes dropped in 0003; they back recent_orders and item_counts (shop/db.py).\nCREATE INDEX IF NOT EXISTS idx_orders_customer ON orders (customer_id);\nCREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_indexes.sql"
+     }
+    ],
+    "fix_rationale": "Adding the two indexes back makes the orders and order_items lookups indexed again. GET /orders latency returns to about 1 ms, connections are freed quickly, and the pool timeouts that fail checkout stop. A new forward migration is safer than editing 0003, which has already been applied. If bulk-import speed is a concern, drop and recreate the indexes inside the import job instead of leaving them dropped in production.",
+    "summary": "Deploy ec727f7 (migration 0003_drop_unused_indexes.sql) dropped idx_orders_customer and idx_order_items_order. Its commit message calls them unused, but they back recent_orders (orders WHERE customer_id = ?) and item_counts (order_items WHERE order_id IN (...)). Without them those queries scan whole tables. GET /orders p95 went from about 1.4 ms to about 1250 ms at 09:10, and those requests hold DB connections far longer. The 5-connection pool filled up (in_use 5, waiting up to 11), so every pool checkout, including POST /checkout, products and the worker, hits PoolTimeout after 250 ms and returns 503. That pushed checkout's 5xx ratio to about 50%."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "969d5830-c138-4c59-98b7-25536d31dcb3",
+ "latency_ms": 17712.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10706,
+  "input_tokens": 2,
+  "output_tokens": 2002
+ }
+}

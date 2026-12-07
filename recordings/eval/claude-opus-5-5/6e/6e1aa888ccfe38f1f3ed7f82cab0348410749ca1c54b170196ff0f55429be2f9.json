@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: deploy f544cae leaks a pool connection on every failed sync_inventory job. Restore the context manager to fix it.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.9,
+    "culprit_deploy": "f544cae",
+    "culprit_location": "shop/worker.py:21",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "f544cae",
+      "why": "Replaces the context manager with acquire()/release() and acquires before the int() parse that can raise, so the connection is never released on error."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:21",
+      "why": "conn = rt.pool.acquire() runs before delta = int(...) on line 22, and there is no try/finally around the release on line 24."
+     },
+     {
+      "kind": "log",
+      "ref": "16324",
+      "why": "At 09:11 job 2734 fails in sync_inventory line 22 with ValueError '14 pcs' after 3 attempts, and each attempt leaks a connection."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:11",
+      "why": "Pool use goes from a baseline of 2-3 to 4 in the same minute as the first sync_inventory ValueErrors."
+     },
+     {
+      "kind": "log",
+      "ref": "22344",
+      "why": "At 09:15 job 3764 dead-letters with the same ValueError, which means more leaked connections."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:15",
+      "why": "The pool hits its limit of 5 and db_pool_waiting_max becomes 1, right after the 09:15 failures."
+     },
+     {
+      "kind": "log",
+      "ref": "22897",
+      "why": "At 09:16:00 the worker itself crashes with PoolTimeout (in use 5, waiting 0). The pool is full with no load behind it, which points to leaked connections."
+     },
+     {
+      "kind": "log",
+      "ref": "34156",
+      "why": "GET /orders returns 503 with PoolTimeout at shop/api.py:26 (pool size 5, in use 5), which is the alert's symptom."
+     },
+     {
+      "kind": "deploy",
+      "ref": "3faee0d",
+      "why": "This only raises pool_timeout_ms from 250 to 300, and nothing changes in pool use at 09:13, so it isn't the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    delta = int(payload[\"delta\"])\n    with rt.pool.connection() as conn:\n        conn.execute(\"UPDATE products SET stock = stock + ? WHERE id = ?\", (delta, payload[\"product_id\"]))",
+      "old": "    conn = rt.pool.acquire()\n    delta = int(payload[\"delta\"])\n    conn.execute(\"UPDATE products SET stock = stock + ? WHERE id = ?\", (delta, payload[\"product_id\"]))\n    rt.pool.release(conn)",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "This restores the context manager, which releases the connection even when an exception is raised, and parses the delta before taking a connection. A bad payload then fails without holding a pool slot, so the leak stops. The API processes will still need a restart to free the connections already leaked.",
+    "summary": "Deploy f544cae replaced the `with rt.pool.connection()` block in shop/worker.py sync_inventory with a manual rt.pool.acquire()/release(), and moved the acquire above `int(payload[\"delta\"])`. When the warehouse feed sends a bad delta ('14 pcs'), int() raises ValueError after the connection is taken, so release() never runs and the connection leaks. Each failed attempt (3 per job before dead-lettering) leaks one connection. Leaks at 09:11 (job 2734) and 09:15 (jobs 3764, 3866) filled the 5-connection pool by about 09:16. After that every API request, including GET /orders, and the worker itself time out with PoolTimeout and the API returns 503. The 09:13 config change (pool_timeout_ms 250->300) only lengthens the wait and doesn't explain the exhaustion."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "9ffe6968-8676-4fc3-81ce-4a2af04dffdb",
+ "latency_ms": 20289.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 13448,
+  "input_tokens": 2,
+  "output_tokens": 2372
+ }
+}

@@ -1,0 +1,66 @@
+{
+ "content": [
+  {
+   "text": "GET /orders latency jumped at 09:09, matching errors starting 09:09 and the 09:09:10 deploy that drops an index on order_items. I'll read that deploy's diff, check the error logs, and check the db_queries metric.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "0d6e88b"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "level": "ERROR",
+    "limit": 10,
+    "order": "oldest",
+    "since": "09:09"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "group_by": "path",
+    "level": "ERROR",
+    "since": "09:09"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "db_queries_per_request"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "pattern": "order_items"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "ffdc2d92-a98d-4c67-a596-bfb5274795c5",
+ "latency_ms": 4062.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 5861,
+  "input_tokens": 2,
+  "output_tokens": 415
+ }
+}

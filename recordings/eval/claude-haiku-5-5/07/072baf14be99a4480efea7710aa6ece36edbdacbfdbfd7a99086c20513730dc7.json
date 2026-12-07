@@ -1,0 +1,51 @@
+{
+ "content": [
+  {
+   "text": "The worker-level picture fits: since a8f88f5 at 09:11, job 3012 retries about once a second, and retries rose from 0 to about 60 per minute while queue_depth grew. Next I'll confirm rt.config is available for a revert, check whether the worker is a single loop that one stuck job can block, and see which worker events appear after 09:11.",
+   "type": "text"
+  },
+  {
+   "id": "cc10_0",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "rt\\.config|run_once|Thread|concurren|while True"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc10_1",
+   "input": {
+    "group_by": "event",
+    "service": "worker",
+    "since": "09:11",
+    "until": "09:18"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc10_2",
+   "input": {
+    "event": "job.retrying",
+    "limit": 3,
+    "order": "oldest",
+    "query": "3012",
+    "since": "09:11",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d8169dd0-20e8-4178-aff5-431ba1d72fd7",
+ "latency_ms": 13809.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 19435,
+  "input_tokens": 2,
+  "output_tokens": 2797
+ }
+}

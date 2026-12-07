@@ -1,0 +1,42 @@
+{
+ "content": [
+  {
+   "text": "The KeyError at shop/api.py:48 from deploy 10e9cd4 explains the 5xx onset and counts. Next I'll check the route-level 5xx metric for POST /checkout to corroborate the log counts, and the pool-in-use metric to confirm the pool is not saturated, before submitting the diagnosis.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:07",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:07",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "e1519a45-2f44-44cb-bbae-18bc19fc7e60",
+ "latency_ms": 7014.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 15782,
+  "input_tokens": 2,
+  "output_tokens": 1232
+ }
+}

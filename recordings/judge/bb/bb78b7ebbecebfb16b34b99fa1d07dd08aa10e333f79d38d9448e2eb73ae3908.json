@@ -1,0 +1,55 @@
+{
+ "content": [
+  {
+   "text": "Check the queue_depth metric against the 1 to 1288 claim, find max_attempts in the config and code, and look at worker events after 09:10:28 to test that no other job ran.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "name": "queue_depth"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "max_attempts|retry_base_s"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "group_by": "event",
+    "service": "worker"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "limit": 20,
+    "query": "job_id",
+    "service": "worker",
+    "since": "09:10:29"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "6ce1afd7-a1ea-4da1-b73e-7eddaa2630fc",
+ "latency_ms": 4419.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 6938,
+  "input_tokens": 2,
+  "output_tokens": 450
+ }
+}

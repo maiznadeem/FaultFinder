@@ -1,0 +1,49 @@
+{
+ "content": [
+  {
+   "text": "The 5xx spike starts at 09:10, when the 503s begin with PoolTimeout on rt.pool.acquire() in shop/api.py:26. The only deploy in that window is cef26d8 (lena, 09:10:17, shop/api.py), so I'll read its diff and the current api.py to see whether the new early return skips releasing the connection. I'll also check the pool metrics and search for acquire/release calls to confirm a leak.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "cef26d8"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "path": "shop/api.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "acquire|release|pool"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "01a04135-2061-4e3f-b189-1a8928af2daa",
+ "latency_ms": 5226.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 8859,
+  "input_tokens": 2,
+  "output_tokens": 807
+ }
+}

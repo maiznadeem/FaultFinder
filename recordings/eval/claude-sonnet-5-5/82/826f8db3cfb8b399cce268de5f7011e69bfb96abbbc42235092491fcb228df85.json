@@ -1,0 +1,70 @@
+{
+ "content": [
+  {
+   "text": "The diff and code confirm the cause, so I'm submitting the diagnosis. Deploy a91b619 added a bundle discount table with only 2 and 4 as keys, and checkout looks it up for any cart with more than one item.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.96,
+    "culprit_deploy": "a91b619",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "a91b619",
+      "why": "Adds BUNDLE_DISCOUNT_PCT = {2: 5, 4: 10} and an unguarded lookup by len(items) in checkout, deployed at 09:08:48, the minute the errors start."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "BUNDLE_DISCOUNT_PCT[len(items)] raises KeyError for any cart size other than 2 or 4, and the guard at line 47 only excludes 1."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "The discount table defines only the keys 2 and 4, so 3-item carts (and 5 or more) are missing."
+     },
+     {
+      "kind": "log",
+      "ref": "12876",
+      "why": "The first request.failed on POST /checkout (09:08:48.903) is a 500 with KeyError: 3 at shop/api.py line 48."
+     },
+     {
+      "kind": "log",
+      "ref": "13069",
+      "why": "A later failure with the identical KeyError: 3 traceback, showing the failures are repeated and not a one-off."
+     },
+     {
+      "kind": "metric",
+      "ref": "count_logs status 09:07 vs 09:08-09:12",
+      "why": "500s were 0 per minute through 09:07, then 13, 90, 81, 82 and 73 per minute from 09:08. The 339 ERROR lines are all KeyError, with no other exception type."
+     }
+    ],
+    "fix": [
+     {
+      "new": "total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get(len(items), 0) applies no discount to cart sizes missing from the table, so checkout stops raising KeyError and 2- and 4-item carts keep their discounts. This is the smallest change that removes the crash. Whether 3 items (and 5 or more) should get a discount is a product decision. If so, add those keys to BUNDLE_DISCOUNT_PCT. Reverting a91b619 would also stop the errors.",
+    "summary": "Deploy a91b619 (marco, 09:08:48) added a bundle discount to checkout. BUNDLE_DISCOUNT_PCT = {2: 5, 4: 10} has no entry for 3 items (or 5 or more), but checkout looks it up for every cart with len(items) > 1. Any such cart raises KeyError, so the request returns 500 before the order is created. The first 500 came at 09:08:48, the same minute as the deploy. After that about 73-90 per minute failed, and every one of the 339 ERROR lines is the same KeyError. Single-item carts and 2- or 4-item carts still succeed, so the 5xx ratio is partial (38% in the last minute) rather than total. The other deploys (6fedd01 worker.py subject line, a3b3656 config.toml documentation) touch neither the API nor checkout and don't explain the errors."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a95cb9f3-44df-4d32-a1b7-08596bca42f4",
+ "latency_ms": 12743.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9184,
+  "input_tokens": 2,
+  "output_tokens": 1668
+ }
+}

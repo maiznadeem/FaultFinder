@@ -1,0 +1,55 @@
+{
+ "content": [
+  {
+   "text": "The cc5_2 call failed because search_logs has no `route` parameter, so I'll retry with the route text in `query`. I'm also checking the worker.crashed events (about 9 to 10 per minute since 09:10) to see whether they are a separate failure or a symptom of pool pressure, and checking queue_depth for backlog.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "event": "worker.crashed",
+    "limit": 5,
+    "order": "oldest",
+    "service": "worker",
+    "since": "09:08:00",
+    "until": "09:15:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "level": "ERROR",
+    "limit": 5,
+    "order": "oldest",
+    "query": "GET /orders",
+    "service": "api",
+    "since": "09:08:00",
+    "until": "09:10:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "55bd6a1a-10f9-42d1-a074-89e82b60b648",
+ "latency_ms": 12415.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18544,
+  "input_tokens": 2,
+  "output_tokens": 2271
+ }
+}

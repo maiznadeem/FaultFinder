@@ -1,0 +1,84 @@
+{
+ "content": [
+  {
+   "text": "The previous submission was rejected because it listed 11 evidence items and the limit is 10. I'll resubmit the same external-dependency diagnosis with 10 items, dropping log 15772 because the 503s are already shown in the payment_calls error counts.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.85,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 latency went from about 480 ms before the incident to a pinned 1500 ms from 09:10 onward, while our code and config were unchanged."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:11",
+      "why": "Provider calls at 09:11 were 378 timeouts and 22 errors against 51 ok, versus 0 timeouts and 0 errors before 09:10."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:14",
+      "why": "The DB pool had no waiting requests in any minute, so the database is not the bottleneck."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout 5xx went from 0 at 09:09 to 186 at 09:11, matching the alert."
+     },
+     {
+      "kind": "log",
+      "ref": "15752",
+      "why": "A POST /checkout request at 09:11:00.444Z failed with status 502 and PaymentTimeout: payment provider did not answer within 1500 ms."
+     },
+     {
+      "kind": "log",
+      "ref": "15703",
+      "why": "At 09:10:58.744Z the first payments.charge_failed warning shows the provider timing out at 1500 ms, the first failure in the incident."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "The provider call uses timeout_ms from config, which is unchanged, so the 502s are the normal result of a slow provider, not a new code path."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "timeout_ms = 1500 and max_retries = 1 are the existing values, so the failure mode did not change with any deploy."
+     },
+     {
+      "kind": "deploy",
+      "ref": "5af8fd0",
+      "why": "This deploy only adds a docstring to recent_orders in shop/db.py and does not affect checkout or the payment provider."
+     },
+     {
+      "kind": "deploy",
+      "ref": "dfaff55",
+      "why": "This deploy only adds amount_cents to a warning log call in shop/payments.py:15 and does not change the timeout, retry, or charge behavior."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "The root cause is outside this codebase: the payment provider degraded at 09:10. No code or config change of ours explains the timeouts, so no code edit is proposed. The mitigation is operational: contact the payment provider, and consider a circuit breaker or fail-fast policy on checkout as a separate design change. That change is not a minimal fix and should be reviewed separately.",
+    "summary": "The payment provider slowed down at about 09:10. payment_latency_p95 went from about 480 ms (09:00-09:08) to 576 ms at 09:09 and a pinned 1500 ms from 09:10 onward. Timeouts and 503s started in the same minute: payment_calls outcome=timeout went from 0 to 23 at 09:10 and to 378 at 09:11, and outcome=error reached 22 per minute. Checkout calls payments.charge with the unchanged timeout_ms=1500 (shop/payments.py:13, shop/config.toml:8) and max_retries=1. Each request waits out the provider timeout, retries once, then raises, and the API returns 502. That moves POST /checkout 5xx from 0 at 09:09 to 186 per minute at 09:11, which is the roughly 78% ratio that fired the alert. The DB pool shows no waiting (db_pool_waiting_max is 0 through 09:14), so the database is not involved. The two deploys near 09:10 are harmless: 5af8fd0 adds a docstring in shop/db.py, and dfaff55 adds amount_cents to a log call in shop/payments.py:15. Neither touches the payment call path or the 1500 ms timeout, and config.toml has not changed since the initial import."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8d12932f-d2ff-44c9-aa65-122ea4c8146e",
+ "latency_ms": 11793.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 17403,
+  "input_tokens": 2,
+  "output_tokens": 2736
+ }
+}

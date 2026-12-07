@@ -1,0 +1,26 @@
+{
+ "content": [
+  {
+   "text": "Submit a rewrite whose only error is that the 09:07 job under the old code was dead-lettered after 5 attempts instead of 3. Cause, mechanism and length are unchanged.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "explanation": "Deploy 583c5c7 (marco, 09:11:20) changed the exception handler in worker.run_once. Before, a failed job got exponential backoff and was dead-lettered after max_attempts. Now it is retried in place forever: the worker sleeps 1s and calls retry_job with run_at = now, so the same job is due and claimed again immediately. At 09:13:32 a sync_inventory job (3328) arrived with a bad payload (delta '21 pcs') that can never succeed. The single worker has retried it about once a second ever since (attempts 1 to 328) and processes no other jobs. queue_depth rose from 0 to 85 at 09:13 and to 1329 by 09:18. The same kind of bad payload at 09:07 under the old code was retried with a delay and dead-lettered after 5 attempts with no backlog."
+   },
+   "name": "submit_rewrite",
+   "type": "tool_use"
+  }
+ ],
+ "id": "83eebb5a-7880-4829-a455-06c1dfe2c16c",
+ "latency_ms": 7226.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 615,
+  "cache_write_tokens": 1167,
+  "input_tokens": 2,
+  "output_tokens": 663
+ }
+}

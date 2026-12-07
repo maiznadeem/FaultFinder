@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Evidence is conclusive: submit the diagnosis and revert the retry logic in worker.py.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.97,
+    "culprit_deploy": "37ac165",
+    "culprit_location": "shop/worker.py:41-47",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "37ac165",
+      "why": "Diff removes the max_attempts/dead-letter/backoff logic and replaces it with an uncapped in-place retry with a 1s sleep, deployed at 09:08, two minutes before the backlog began."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:43",
+      "why": "The failure path logs job.retrying and calls retry_job with available_ms=now and the attempts counter is never compared to max_attempts (config.toml:15), so a failing job is retried forever."
+     },
+     {
+      "kind": "log",
+      "ref": "14888",
+      "why": "First job.retrying at 09:10:28 for job 2446 sync_inventory: ValueError invalid literal for int() '15 boxes' (bad payload, which fails deterministically)."
+     },
+     {
+      "kind": "log",
+      "ref": "23002",
+      "why": "At 09:15:59 the same job 2446 is on attempt 332 with the same error, so it is looping and never dead-lettered, although max_attempts is 3."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:10",
+      "why": "Queue depth jumps from 1 to 93 when the loop starts, then climbs to 594 at 09:12 (the alert value) and 1288 at 09:15."
+     },
+     {
+      "kind": "log",
+      "ref": "job.retrying count 09:11-09:15",
+      "why": "Exactly 60 job.retrying warnings per minute, all for job 2446, matching one retry per second with the 1000ms sleep, so the worker is blocked on a single job."
+     },
+     {
+      "kind": "deploy",
+      "ref": "e8a3f05",
+      "why": "Only changes cache product_ttl_s 120 to 180, which cannot cause worker queue stalls, so it is ruled out."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Reverting the failure handler to its pre-37ac165 form restores the attempt cap and backoff. Poison job 2446 is dead-lettered after 3 attempts and a failing job is rescheduled in the future instead of being re-claimed at once, so the worker keeps draining the queue. The 1s sleep and the immediate re-queue are removed. After deploying, job 2446 (payload '15 boxes') will be dead-lettered, so someone should review and fix or discard that warehouse feed message. The backlog of about 1300 jobs should then drain.",
+    "summary": "Deploy 37ac165 changed the worker's failure handling to retry in place. On an exception it now logs job.retrying, sleeps 1s, resets the job to available now, and returns True. The max_attempts check, dead-lettering and exponential backoff were all removed. Job 2446 (sync_inventory) has a malformed payload ('15 boxes' fails int()), so it fails on every attempt. It is re-claimed immediately and has now failed 332 times (about 60 per minute, one per second). The worker is effectively stuck on this one poison job, spending about 1s per loop. All other jobs queue behind it, so queue_depth grew from 1 to 1288 and fired QueueBacklog. The other deploy, e8a3f05, only raised the product cache TTL from 120s to 180s and is unrelated."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d6bf8850-edb7-408b-87a4-4055ce191e68",
+ "latency_ms": 15547.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9210,
+  "input_tokens": 2,
+  "output_tokens": 2270
+ }
+}

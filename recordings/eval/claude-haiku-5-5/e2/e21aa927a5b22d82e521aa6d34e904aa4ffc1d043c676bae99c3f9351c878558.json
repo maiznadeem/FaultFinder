@@ -1,0 +1,30 @@
+{
+ "content": [
+  {
+   "text": "Hold on: the StructuredOutput call above was a mistake in my plan. I'm continuing the investigation with read-only tools only; the submit step comes later.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "event": "request.failed",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:08",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "5c9217f9-b90b-4acc-b473-5e5194822e87",
+ "latency_ms": 14139.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 20442,
+  "input_tokens": 2,
+  "output_tokens": 2737
+ }
+}

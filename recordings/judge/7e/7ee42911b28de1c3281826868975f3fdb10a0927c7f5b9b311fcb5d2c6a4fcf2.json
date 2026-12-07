@@ -1,0 +1,46 @@
+{
+ "content": [
+  {
+   "text": "Check the deploy id and time and its diff, then the code for the pool config and payment retry/latency, and list the metrics so I can query the pool and payment series next.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "4ee2766"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "pattern": "pool_size|pool_timeout|sleep|uniform|attempt"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "323f9bd2-b485-4a03-bb42-3ebdacfd4bcf",
+ "latency_ms": 5273.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3643,
+  "input_tokens": 2,
+  "output_tokens": 455
+ }
+}

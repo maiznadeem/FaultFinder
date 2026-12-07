@@ -1,0 +1,53 @@
+{
+ "content": [
+  {
+   "text": "Retrying warnings began at 09:10, after deploy 37ac165 (09:08, worker.py). I'll read that diff, the retrying logs, and the queue_depth metric.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "37ac165"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "event": "job.retrying",
+    "limit": 5,
+    "order": "oldest"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "id": "e8a3f05"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3bd389f3-326a-4525-8212-e6c37ae3ef46",
+ "latency_ms": 3972.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 5482,
+  "input_tokens": 2,
+  "output_tokens": 317
+ }
+}

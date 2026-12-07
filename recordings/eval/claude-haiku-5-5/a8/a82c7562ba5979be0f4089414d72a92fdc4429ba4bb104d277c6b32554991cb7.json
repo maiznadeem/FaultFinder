@@ -1,0 +1,33 @@
+{
+ "content": [
+  {
+   "text": "Confirm the worker is a single serial loop by finding every caller of run_once across the whole deployed tree, and list the deployed files to check for other consumers of the queue. Job 2561 has not dead-lettered (no job.dead_lettered after 09:08), so the blocking is confirmed. I'm not citing the earlier job.done search because that event name is never logged.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "path_glob": "*",
+    "pattern": "run_once\\("
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {},
+   "name": "list_files",
+   "type": "tool_use"
+  }
+ ],
+ "id": "14c9b4c7-0653-45e2-b30d-f353d886e43c",
+ "latency_ms": 15220.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 23331,
+  "input_tokens": 2,
+  "output_tokens": 2908
+ }
+}

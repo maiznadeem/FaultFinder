@@ -44,8 +44,9 @@ Status = Literal[
 ]
 
 
-LOOP_VERSION = 2
-"""1: citations checked before a diagnosis is accepted. 2: the proposed fix must also apply to the deployed code."""
+LOOP_VERSION = 3
+"""1: citations checked before a diagnosis is accepted. 2: the proposed fix must also apply to the deployed code.
+3: count_logs grouped by status counts requests, not lines (a failed request writes two lines)."""
 
 Observer = Callable[[str, dict[str, object]], None]
 """Called with ("model", {...}) after each model reply and ("tool", {...}) after each tool call."""
@@ -130,7 +131,7 @@ class _Run:
         self.incident, self.provider, self.config, self.tracer = incident, provider, config, tracer
         self.observer = observer
         self.limits = config.limits
-        self.toolset = Toolset(incident)
+        self.toolset = Toolset(incident, requests_by_status=config.loop_version >= 3)
         self.tools = self.toolset.specs()
         self.messages = [Message(role="user", content=[TextBlock(text=prompts.briefing(incident))])]
         self.usage = Usage()

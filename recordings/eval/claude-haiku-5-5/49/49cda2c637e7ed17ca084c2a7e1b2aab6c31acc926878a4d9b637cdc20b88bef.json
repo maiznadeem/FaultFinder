@@ -1,0 +1,50 @@
+{
+ "content": [
+  {
+   "text": "The hypothesis is well supported: deploy a8f88f5 removed the max_attempts cap and dead-letter path, so job 3012 (sync_inventory, int('15 boxes')) retries about once a second without limit, and the 1s sleep in the worker's except path caps throughput. Next I'll rule out DB pool contention and check checkout latency for user impact, and search for any route in our code that produces sync_inventory jobs, to separate our regression from the upstream bad payload.",
+   "type": "text"
+  },
+  {
+   "id": "cc9_0",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc9_1",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc9_2",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "sync|inventory|stock|warehouse"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "48d94b3d-085e-43d4-b0c1-32f388e47698",
+ "latency_ms": 20783.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18387,
+  "input_tokens": 2,
+  "output_tokens": 4180
+ }
+}

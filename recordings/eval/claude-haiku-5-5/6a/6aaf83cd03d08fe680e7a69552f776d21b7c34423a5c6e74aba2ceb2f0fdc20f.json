@@ -1,0 +1,60 @@
+{
+ "content": [
+  {
+   "text": "Start from the alert: find when POST /checkout 5xx errors begin and what the error logs say, and list deploys to see what changed just before 09:12. Then read the suspect deploy's diff and check that it explains the errors.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "level": "ERROR",
+    "limit": 30,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_5xx_ratio",
+    "since": "08:50",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b24dbc0d-4443-4571-a4d9-2e1cfa80aa78",
+ "latency_ms": 3638.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4385,
+  "input_tokens": 2,
+  "output_tokens": 522
+ }
+}

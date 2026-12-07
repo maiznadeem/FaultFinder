@@ -1,0 +1,79 @@
+{
+ "content": [
+  {
+   "text": "The evidence shows an external payment-provider outage starting about 09:08 with no change of ours in the window, so I'm submitting the diagnosis now with no code fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.9,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:08",
+      "why": "Provider p95 latency jumps from about 480-530 ms (09:00-09:07) to exactly 1500 ms, our timeout cap, from 09:08 onward."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Outcomes go from all ok to 266 timeouts and 65 errors against 112 ok; before 09:08 there were zero timeouts or errors."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:09",
+      "why": "Checkout p95 rises to about 3200 ms, which is two 1500 ms attempts plus a 200 ms backoff, so requests are waiting on the provider."
+     },
+     {
+      "kind": "log",
+      "ref": "12795",
+      "why": "The first attempt failed with 'payment provider did not answer within 1500 ms' at 09:08:51."
+     },
+     {
+      "kind": "log",
+      "ref": "12821",
+      "why": "The retry for the same request returned '503 Service Unavailable' from the provider."
+     },
+     {
+      "kind": "log",
+      "ref": "12822",
+      "why": "The same request (11c8f3413b8d) then failed with a 502 raised from shop/payments.py:13 once retries ran out."
+     },
+     {
+      "kind": "log",
+      "ref": "1",
+      "why": "The only platform event is deploy 318b672 finishing at 09:00, and checkout stayed healthy for 8 minutes after it, so no deploy lines up with the 09:08 onset."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:09",
+      "why": "The DB pool shows 0 waiters throughout, which rules out database contention."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "Our charge path is a plain call with a 1500 ms timeout and 1 retry (config.toml:8-9). It worked fine before 09:08 and has not changed."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No change of ours caused this. The provider started timing out and returning 503s at 09:08 with the same code and config that were healthy just before. The remedy is outside this codebase: escalate to the payment provider and check their status page. Raising timeouts or retries would only make checkout slower and add load on a provider that is already struggling.",
+    "summary": "The payment provider began failing at about 09:08. Calls either hit our 1500 ms timeout (PaymentTimeout) or came back as 503 Service Unavailable (PaymentDeclined). shop/payments.py retries once, and when the retry also fails the exception reaches the checkout handler, which returns 502. The 5xx ratio on POST /checkout went from 0% to about 50-56%. Nothing on our side changed: the only deploy, 318b672 (the initial import), was live and healthy from 09:00 to 09:07, the config is unchanged, and the DB pool shows no contention. The cause is outside this codebase."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "60908f45-a956-4cf5-9dd1-18e236a65354",
+ "latency_ms": 14348.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10726,
+  "input_tokens": 2,
+  "output_tokens": 1556
+ }
+}

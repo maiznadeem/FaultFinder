@@ -1,0 +1,72 @@
+{
+ "content": [
+  {
+   "text": "The 09:09:58 deploy 99fd027 precedes the first 503s (09:13) and the errors are PoolTimeouts (pool size 5, all in use). I'll read that deploy's diff, the pool users in api.py and worker.py, and the metric list to find the right error-rate metric name.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "99fd027"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "end_line": 120,
+    "path": "shop/api.py",
+    "start_line": 1
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "end_line": 80,
+    "path": "shop/worker.py",
+    "start_line": 1
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "pool"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "group_by": "path",
+    "query": "PoolTimeout",
+    "since": "09:00",
+    "until": "09:19"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "44bf77bd-edeb-4ad5-8c3f-cd3f24bdb166",
+ "latency_ms": 5731.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10721,
+  "input_tokens": 2,
+  "output_tokens": 998
+ }
+}

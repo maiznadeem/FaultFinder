@@ -1,0 +1,70 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the diagnosis with metric refs in the name@minute format, based on the http_requests 5xx series.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.97,
+    "culprit_deploy": "41c50d6",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "41c50d6",
+      "why": "Deployed at 09:11:36, just before the first 500s. It adds BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12} and an unconditional index lookup for any cart with more than 1 item."
+     },
+     {
+      "kind": "log",
+      "ref": "17137",
+      "why": "The first error, at 09:11:37, is a 500 on POST /checkout with KeyError: 3 at shop/api.py line 48."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100 indexes a dict that only has keys 2 and 5, so carts of 3, 4 or 6+ items raise KeyError."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:10",
+      "why": "POST /checkout 5xx was 0 at 09:08, 09:09 and 09:10, before the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout 5xx jumped to 35 at 09:11, right after 41c50d6, then 71, 80, 69 and 91 in the following minutes. The error count per minute from count_logs by exception_type is identical (all KeyError, 346 total)."
+     },
+     {
+      "kind": "deploy",
+      "ref": "3abcf3b",
+      "why": "This only changes pool_timeout_ms from 250 to 300. It deployed at 09:12:40, after the errors had started, and cannot raise KeyError, so it is not the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get with a default of 0 applies no discount to cart sizes that have no defined tier, so those checkouts succeed again. Carts of 2 and 5 items keep their discounts. This is the smallest change that removes the crash. Product should confirm whether 3 and 4 items should get a discount, and add those tiers to the dict if so. Reverting 41c50d6 would also work.",
+    "summary": "Deploy 41c50d6 (marco, bundle discounts) added BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12} and looks it up with BUNDLE_DISCOUNT_PCT[len(items)] for every cart with more than one item. Carts with 3 or 4 distinct products (or 6 or more) have no entry, so the lookup raises KeyError (e.g. KeyError: 3) inside checkout. Each of those requests returns HTTP 500, which produced the 5xx ratio on POST /checkout. All 346 ERROR lines since 09:11 are this KeyError, and there were no 500s before the deploy. The pool timeout change in 3abcf3b is unrelated."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "554a23ec-9826-4316-a849-f5aacb49f0c4",
+ "latency_ms": 9895.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12381,
+  "input_tokens": 2,
+  "output_tokens": 1524
+ }
+}

@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "Check whether POST /checkout and GET /products/{id} also returned 5xx after 09:09, and pull sample PoolTimeout lines to see which paths and the worker logged them.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "labels": {
+     "route": "GET /products/{id}"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "limit": 20,
+    "query": "PoolTimeout",
+    "service": "api",
+    "since": "09:09",
+    "until": "09:14"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "limit": 5,
+    "query": "PoolTimeout",
+    "service": "worker",
+    "since": "09:09",
+    "until": "09:14"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "event": "http.request",
+    "group_by": "path",
+    "service": "api",
+    "since": "09:09",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "25db61c1-7fe4-4358-ab9a-a1b6d0fd1252",
+ "latency_ms": 8378.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 7341,
+  "input_tokens": 2,
+  "output_tokens": 885
+ }
+}

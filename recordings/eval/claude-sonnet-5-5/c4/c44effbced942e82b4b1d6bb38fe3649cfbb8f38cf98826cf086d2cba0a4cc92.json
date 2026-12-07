@@ -1,0 +1,49 @@
+{
+ "content": [
+  {
+   "text": "Check when errors began, the error types, and recent deploys.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "status",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "level": "ERROR",
+    "limit": 15,
+    "order": "oldest"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "040f3e3b-e163-4e65-9891-1e7834e5d8f4",
+ "latency_ms": 2820.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4386,
+  "input_tokens": 2,
+  "output_tokens": 245
+ }
+}

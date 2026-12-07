@@ -1,0 +1,41 @@
+{
+ "content": [
+  {
+   "text": "Job 3012 (sync_inventory, ValueError on '15 boxes') is retrying about once a second with no attempt cap since deploy a8f88f5 at 09:11, and it sits at the lowest id so claim_job keeps reclaiming it. Next I'll confirm no other job kind is failing, and read the live worker loop to confirm the exact text the fix would replace.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "event": "job.retrying",
+    "limit": 5,
+    "order": "oldest",
+    "query": "send_receipt",
+    "since": "09:11",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "end_line": 50,
+    "path": "shop/worker.py",
+    "start_line": 38
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "dc60680e-a184-4076-91ec-91547bf4c02b",
+ "latency_ms": 14144.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14114,
+  "input_tokens": 2,
+  "output_tokens": 2548
+ }
+}

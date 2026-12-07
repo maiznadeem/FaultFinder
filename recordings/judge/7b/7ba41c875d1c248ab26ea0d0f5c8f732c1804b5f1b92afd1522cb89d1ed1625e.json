@@ -1,0 +1,45 @@
+{
+ "content": [
+  {
+   "text": "Confirm that 6fedd01 only changes the receipt subject and 1a14cc2 only adds a docstring, and check that GET /orders 5xx requests start at 09:12 at about a 20% ratio.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "id": "6fedd01"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "id": "1a14cc2"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_requests"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8fd5b091-2e37-499c-9f72-9795d105647c",
+ "latency_ms": 7246.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 9937,
+  "input_tokens": 2,
+  "output_tokens": 691
+ }
+}

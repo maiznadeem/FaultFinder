@@ -1,0 +1,74 @@
+{
+ "content": [
+  {
+   "text": "Evidence separates an external provider outage from a config or code problem, so I'm submitting the diagnosis with no code fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.88,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:08",
+      "why": "Provider p95 latency jumped from about 500 ms to the 1500 ms timeout ceiling at 09:08 and stayed there."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Payment calls went from all ok (about 250/min) to 266 timeouts and 65 errors against 112 ok, so the provider side is failing."
+     },
+     {
+      "kind": "log",
+      "ref": "12822",
+      "why": "First 502 is PaymentDeclined: payment provider returned 503 Service Unavailable, an upstream error."
+     },
+     {
+      "kind": "log",
+      "ref": "12843",
+      "why": "PaymentTimeout: provider did not answer within 1500 ms, in the same minute as the 503s."
+     },
+     {
+      "kind": "deploy",
+      "ref": "318b672",
+      "why": "The only deploy is the initial import from 2026-11-12, before the window, so no change of ours coincides with onset."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "timeout_ms=1500 and max_retries=1 are unchanged since the initial import. They only bound how the failure shows up and did not start it."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:09",
+      "why": "DB pool waiting stayed at 0, so the database is not involved."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests{route=GET /orders}@09:10",
+      "why": "GET /orders had zero 5xx throughout, so the failure is isolated to the payment path."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No change in our code or config caused this, so a code edit would be invented. The remedy is outside this codebase: check the payment provider's status page, escalate to the provider, and wait for recovery. Optional follow-ups after recovery are a circuit breaker or fast-fail on checkout, and tuning the timeout and retries. Neither would fix the outage itself.",
+    "summary": "The payment provider degraded at about 09:08. Charge calls started timing out at the 1500 ms client limit or returning 503 Service Unavailable. POST /checkout turns each exhausted charge (1 retry) into a 502, which drives the 5xx ratio to about 56%. No deploy or config change of ours happened near the onset. The only deploy, 318b672 (initial import), predates the window. The config is unchanged, and other routes and the DB pool are healthy. The cause is external."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8a1c13cf-538a-4f6e-b2e8-35e4a2b2eb0e",
+ "latency_ms": 10849.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10581,
+  "input_tokens": 2,
+  "output_tokens": 1389
+ }
+}

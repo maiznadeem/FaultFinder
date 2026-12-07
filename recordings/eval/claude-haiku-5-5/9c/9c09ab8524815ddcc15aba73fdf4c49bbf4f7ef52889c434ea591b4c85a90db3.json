@@ -1,0 +1,57 @@
+{
+ "content": [
+  {
+   "text": "Read the diff of deploy 2aee4b0 (the deploy just before the first job.retrying line) and the queue-depth metric to see if the backlog tracks it. Also read the worker code to see what int() is parsing and how failed jobs are re-queued. The payment-timeout logs at 09:04 are a separate signal and I'll check them afterward.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "2aee4b0"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "path": "shop/worker.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "event": "job.retrying",
+    "limit": 3,
+    "order": "oldest",
+    "query": "sync_inventory",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "4e580933-5b54-4e10-b03b-5cd6c73b8c1f",
+ "latency_ms": 7044.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10611,
+  "input_tokens": 2,
+  "output_tokens": 1163
+ }
+}

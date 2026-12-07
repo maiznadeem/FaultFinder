@@ -24,6 +24,8 @@ from faultfinder.sandbox.scenario import Incident
 from faultfinder.sandbox.telemetry import LogLine, timestamp
 
 MAX_OUTPUT_CHARS = 12_000
+REQUEST_EVENT = "http.request"  # one line per request; a failure also writes a request.failed line
+STATUS_NOTE = " Grouped by status, it counts requests (one http.request line each), not every line with a status."
 _TIME = re.compile(r"^(\d{1,2}):(\d{2})(?::(\d{2}))?$")
 
 
@@ -173,15 +175,20 @@ SUBMIT = "submit_diagnosis"
 class Toolset:
     """The tools bound to one incident."""
 
-    def __init__(self, incident: Incident) -> None:
+    def __init__(self, incident: Incident, *, requests_by_status: bool = True) -> None:
+        """``requests_by_status=False`` keeps the original count_logs, which counted every line carrying a status:
+        a failed request writes two (http.request and request.failed), so errors looked doubled. Recorded runs
+        made with it replay only against it."""
         self.incident = incident
+        self.requests_by_status = requests_by_status
         self._metrics = {s.key: s for s in incident.series}
         self._commits = {c.id: c for c in incident.commits}
+        count_doc = (CountLogs.__doc__ or "") + (STATUS_NOTE if requests_by_status else "")
         self.tools: dict[str, Tool] = {
             t.name: t
             for t in (
                 Tool("search_logs", SearchLogs, self._search_logs, SearchLogs.__doc__ or ""),
-                Tool("count_logs", CountLogs, self._count_logs, CountLogs.__doc__ or ""),
+                Tool("count_logs", CountLogs, self._count_logs, count_doc),
                 Tool("list_metrics", NoInput, self._list_metrics, "List every metric with its labels and unit."),
                 Tool("query_metric", QueryMetric, self._query_metric, QueryMetric.__doc__ or ""),
                 Tool(
@@ -248,6 +255,9 @@ class Toolset:
     def _count_logs(self, raw: _Input) -> str:
         f = CountLogs.model_validate(raw)
         lines = self._matching(f)
+        counting_requests = self.requests_by_status and f.group_by == "status" and f.event is None
+        if counting_requests:
+            lines = [line for line in lines if line.event == REQUEST_EVENT]
         if not lines:
             return "No log lines match."
         key = _GROUPERS[f.group_by]
@@ -262,7 +272,8 @@ class Toolset:
             for minute in range(min(table), max(table) + 1)
         )
         others = len(totals) - len(groups)
-        footer = f"{len(lines)} lines in {len(totals)} groups" + (
+        unit = f"requests (one {REQUEST_EVENT} line each)" if counting_requests else "lines"
+        footer = f"{len(lines)} {unit} in {len(totals)} groups" + (
             f"; {others} smaller groups not shown" if others else ""
         )
         return "\n".join([*rows, footer])

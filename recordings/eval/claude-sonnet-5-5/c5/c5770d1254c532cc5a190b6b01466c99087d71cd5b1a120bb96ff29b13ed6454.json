@@ -1,0 +1,84 @@
+{
+ "content": [
+  {
+   "text": "Evidence is sufficient: failures began at 09:11, before any deploy, and all trace to payment provider timeouts and 503s. Submit an external_dependency diagnosis with no code fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.93,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:11",
+      "why": "Timeouts jump from 0 to 287/min and errors to 21/min, and ok calls halve, at the exact minute the 5xx began."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:11",
+      "why": "Provider p95 latency goes from about 490 ms to 1500 ms, which is the client timeout cap, and stays there through 09:15."
+     },
+     {
+      "kind": "log",
+      "ref": "16247",
+      "why": "First checkout 502 at 09:11:13 is a PaymentTimeout from rt.payments.charge, so the failure is in the provider call."
+     },
+     {
+      "kind": "log",
+      "ref": "16357",
+      "why": "Other failures are PaymentDeclined with the provider returning 503 Service Unavailable, so the provider itself is unhealthy."
+     },
+     {
+      "kind": "log",
+      "ref": "16208",
+      "why": "payments.charge_failed attempt 1 at 09:11:12 shows the first failures predate the 09:13:02 deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "19633",
+      "why": "The only platform event is deploy.finished for 91d3ccb at 09:13:02, two minutes after the errors started."
+     },
+     {
+      "kind": "deploy",
+      "ref": "91d3ccb",
+      "why": "Diff only changes product_ttl_s from 120 to 180 and does not touch payments, and it landed after the incident began."
+     },
+     {
+      "kind": "deploy",
+      "ref": "5af8fd0",
+      "why": "Diff only adds a docstring to recent_orders, so there is no behavior change."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "Payment timeout_ms=1500 and max_retries=1 are unchanged. The diffs show no edit to them, and the 1500 ms cap in the latency metric matches."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:11",
+      "why": "DB pool waiting stays at 0, which rules out database contention."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No change in our code or config caused this, so a code edit would be speculative. Mitigation lies outside this codebase: escalate to the payment provider and check its status page, and consider temporarily degrading checkout gracefully. Reverting the deploys would not help. A possible follow-up is a circuit breaker or longer retry backoff for provider outages.",
+    "summary": "The POST /checkout 5xx spike is caused by the external payment provider degrading at about 09:11, not by any change of ours. Provider calls began timing out at the 1500 ms client timeout, with some 503 responses. Each checkout makes 2 attempts (max_retries=1), then raises and returns 502. Payment timeouts went from 0 to 287/min at 09:11, and checkout 5xx went from 0 to 145/min at the same minute. Both deploys came after or were unrelated: 5af8fd0 (09:05:51) only adds a docstring, and 91d3ccb (09:13:02) only changes the product cache TTL. The errors started two minutes before 91d3ccb was deployed. The timeout and retry config are unchanged."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "22a0ec33-be9b-48fd-8c23-95cdbc085ca9",
+ "latency_ms": 12805.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12649,
+  "input_tokens": 2,
+  "output_tokens": 1675
+ }
+}

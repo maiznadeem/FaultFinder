@@ -1,0 +1,68 @@
+{
+ "content": [
+  {
+   "text": "Check the deploy list and both diffs, the db_pool_in_use_max metric, and the logs for worker failures and 503s on GET /orders.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "d6187de"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "id": "9442fb3"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "name": "db_pool_in_use_max"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "service": "worker"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "group_by": "status",
+    "service": "api",
+    "since": "09:10"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "cb873742-b8b9-4ce0-8171-8d28515485a1",
+ "latency_ms": 5346.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3576,
+  "input_tokens": 2,
+  "output_tokens": 496
+ }
+}

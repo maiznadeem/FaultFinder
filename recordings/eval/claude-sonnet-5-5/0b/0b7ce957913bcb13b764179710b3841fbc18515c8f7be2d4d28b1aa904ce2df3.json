@@ -1,0 +1,51 @@
+{
+ "content": [
+  {
+   "text": "Check when errors started, what the errors are, and which deploys landed around then.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "status",
+    "since": "09:00",
+    "until": "09:17"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "level": "ERROR",
+    "limit": 20,
+    "order": "oldest",
+    "since": "09:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b5c8e525-0db0-4fef-890c-4b88b871d3ad",
+ "latency_ms": 3687.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4387,
+  "input_tokens": 2,
+  "output_tokens": 274
+ }
+}

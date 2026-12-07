@@ -1,0 +1,58 @@
+{
+ "content": [
+  {
+   "text": "Confirm in code and logs that PoolTimeout is raised after the 250 ms pool wait and mapped to HTTP 503, and check the /checkout 5xx ratio that fired the alert.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "pattern": "PoolTimeout|503|pool_timeout_ms"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "limit": 5,
+    "query": "PoolTimeout",
+    "since": "09:13"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "event": "http.request",
+    "group_by": "status",
+    "since": "09:12"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_requests",
+    "since": "09:12"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "33389f5b-3916-4f4c-8a15-7b83136c4d33",
+ "latency_ms": 7965.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 6997,
+  "input_tokens": 2,
+  "output_tokens": 820
+ }
+}

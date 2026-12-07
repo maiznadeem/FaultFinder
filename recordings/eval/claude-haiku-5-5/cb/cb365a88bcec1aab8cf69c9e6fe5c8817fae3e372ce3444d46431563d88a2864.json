@@ -1,0 +1,79 @@
+{
+ "content": [
+  {
+   "text": "The evidence so far points to 37ac165: its retry path now re-queues job 2446 at the head of the queue with no max_attempts check, so the single worker is stuck on it. Next I'll confirm the first failure came after the deploy went live, check what job 2446 did just before it, and check whether user-facing checkout or API errors have appeared.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "event": "job.retrying",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:10:27"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "query": "sync_inventory",
+    "since": "09:08",
+    "until": "09:11"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "level": "ERROR",
+    "limit": 20,
+    "order": "oldest",
+    "service": "api",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_3",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_4",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "9ce99f8a-4d00-4c09-8709-eb76d0b91dea",
+ "latency_ms": 15746.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16223,
+  "input_tokens": 2,
+  "output_tokens": 3035
+ }
+}

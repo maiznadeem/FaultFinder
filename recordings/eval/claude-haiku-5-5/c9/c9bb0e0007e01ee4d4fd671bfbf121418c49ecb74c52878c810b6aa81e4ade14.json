@@ -1,0 +1,51 @@
+{
+ "content": [
+  {
+   "text": "The retry-in-place deploy 36f7aa6 (09:11:51) is the leading suspect: job 3231 is re-queued with no attempt cap and reclaimed first, so the single worker stalls. Before submitting, I'll confirm throughput actually dropped to zero after the deploy, check whether the sync_inventory payload source is involved, and find where jobs are enqueued.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "group_by": "event",
+    "service": "worker",
+    "since": "09:08",
+    "until": "09:18"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "sync_inventory",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "enqueue\\(|delta"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c128f033-6bd1-4956-aa83-663f2c313234",
+ "latency_ms": 19194.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18792,
+  "input_tokens": 2,
+  "output_tokens": 3864
+ }
+}

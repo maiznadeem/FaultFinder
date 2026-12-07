@@ -1,0 +1,58 @@
+{
+ "content": [
+  {
+   "text": "Check whether deploy ee90338 actually touched the payment pool config and whether provider latency/errors line up with it or started independently, since the reference blames the provider.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "ee90338"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "level": "ERROR",
+    "limit": 15,
+    "order": "oldest",
+    "query": "payment"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "4bd43348-6e75-4a38-bad2-91320235df21",
+ "latency_ms": 5028.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3530,
+  "input_tokens": 2,
+  "output_tokens": 431
+ }
+}

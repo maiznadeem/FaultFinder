@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the same diagnosis with the evidence list trimmed to 10 items. I dropped the unrelated 09:03 ValueError dead-letter (log 5172), which the summary still mentions. The root cause is deploy 0a4d0b8, which adds an early return between pool.acquire() and pool.release(conn) in list_orders, leaking a connection on every empty-history request.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "0a4d0b8",
+    "culprit_location": "shop/api.py:26-31",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "0a4d0b8",
+      "why": "Diff replaces the with-block with acquire(), adds `if not orders: return` before the release on line 31, and deploys at 09:09:30 just before the 503s start."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:26",
+      "why": "conn = rt.pool.acquire() is a manual checkout; nothing releases it on the early-return path."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:28",
+      "why": "The empty-history early return exits without rt.pool.release(conn), leaking the connection."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:31",
+      "why": "rt.pool.release(conn) is only reached on the non-empty path."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:09",
+      "why": "Pool usage rises from 2-3 to 5 (the pool maximum) in the minute of the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Pool stays saturated at 5 as requests begin to fail."
+     },
+     {
+      "kind": "log",
+      "ref": "14943",
+      "why": "First GET /orders 503 at 09:10:17: PoolTimeout, pool size 5, in use 5, waiting 2."
+     },
+     {
+      "kind": "log",
+      "ref": "14945",
+      "why": "POST /checkout 503 at the same moment with the same PoolTimeout, showing the pool is shared and the failures are not specific to GET /orders."
+     },
+     {
+      "kind": "log",
+      "ref": "14982",
+      "why": "GET /products/{id} 503 with PoolTimeout, showing the exhaustion spreads to other routes."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:10",
+      "why": "GET /orders 5xx jumps from 0 to 240 per minute starting at 09:10, matching the alert."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    with rt.pool.connection() as conn:\n        orders = db.recent_orders(conn, customer_id, limit=10)\n        if not orders:\n            return {\"customer_id\": customer_id, \"orders\": []}\n        counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n",
+      "old": "    conn = rt.pool.acquire()\n    orders = db.recent_orders(conn, customer_id, limit=10)\n    if not orders:\n        return {\"customer_id\": customer_id, \"orders\": []}\n    counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n    rt.pool.release(conn)\n",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restoring the `with rt.pool.connection()` block (the pattern used at shop/api.py:17, 41, 52 and 56) makes the connection return to the pool on every exit path, including the empty-history early return and exceptions from item_counts. The fix is limited to list_orders. Rolling back 0a4d0b8 is also a valid immediate mitigation. Caveat: the platform pool code could not be read, so the claim that acquire() does not auto-release rests on the explicit acquire/release usage and on the saturation evidence.",
+    "summary": "Deploy 0a4d0b8 (lena, 09:09:30, 'Short-circuit empty order history') changed list_orders in shop/api.py from a `with rt.pool.connection()` block to a manual acquire()/release() pair, and added an early `return` for customers with no orders that sits between acquire() and release(). Each request for a customer with no orders now leaks one pooled connection. The pool has 5 connections, so after a few such requests all are checked out, and every later request needing a connection waits 250 ms and fails with PoolTimeout. The pool is shared, so this hits GET /orders (the alert route) and also POST /checkout and GET /products/{id}. db_pool_in_use_max went from 2-3 before 09:09 to 5 at 09:09 and 09:10. The first 503 is at 09:10:17 (log 14943), and 503s rise from 09:10 onward. The unrelated worker ValueError dead-letter at 09:03 (log 5172) and config change e8a3f05 (product_ttl 120->180, 09:07:35) are not connected to the pool exhaustion."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "81e3b577-e63e-4ee0-8a1e-681fad13d79c",
+ "latency_ms": 13966.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 17479,
+  "input_tokens": 2,
+  "output_tokens": 3321
+ }
+}

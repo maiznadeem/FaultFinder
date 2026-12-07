@@ -1,0 +1,61 @@
+{
+ "content": [
+  {
+   "text": "Establish when errors began, what exceptions occur, and which deploys landed near then.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "status",
+    "query": "checkout",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 15,
+    "order": "oldest",
+    "since": "09:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f64031a1-129d-4fe3-b702-55b401ba97db",
+ "latency_ms": 5201.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4387,
+  "input_tokens": 2,
+  "output_tokens": 336
+ }
+}

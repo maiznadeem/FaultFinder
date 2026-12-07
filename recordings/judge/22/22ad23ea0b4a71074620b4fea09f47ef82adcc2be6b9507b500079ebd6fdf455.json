@@ -1,0 +1,62 @@
+{
+ "content": [
+  {
+   "text": "Check that max_attempts=3 and retry_base_s=2 are in the config, that db.claim_job orders by id, the queue_depth values at 09:11/09:12/09:13/09:16, and the checkout.completed rate per minute.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "path_glob": "*",
+    "pattern": "max_attempts|retry_base_s"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "pattern": "ORDER BY|def claim_job"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "queue_depth"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "event": "checkout.completed"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "limit": 3,
+    "order": "oldest",
+    "query": "2961",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "39f29441-62b1-45d1-996c-313664a520d8",
+ "latency_ms": 5529.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 6820,
+  "input_tokens": 2,
+  "output_tokens": 527
+ }
+}

@@ -1,0 +1,50 @@
+{
+ "content": [
+  {
+   "text": "Check per-route 5xx in http_requests to confirm that routes besides GET /orders failed and that nothing failed at 09:03\u201309:04. Then group PoolTimeout errors by path.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "labels": {
+     "status": "5xx"
+    },
+    "name": "http_requests"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "group_by": "path",
+    "level": "ERROR",
+    "query": "PoolTimeout"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "group_by": "event",
+    "level": "ERROR",
+    "since": "09:00",
+    "until": "09:08"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "6977a43f-bcb0-4e26-b32b-d0a964b7a755",
+ "latency_ms": 7637.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 8458,
+  "input_tokens": 2,
+  "output_tokens": 753
+ }
+}

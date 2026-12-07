@@ -1,0 +1,47 @@
+{
+ "content": [
+  {
+   "text": "Start from the alert window: check when 5xx errors on POST /checkout began, which error events accompany them, and list deploys to see what changed shortly before 09:15Z. Then read the diffs of any suspicious deploy and correlate with metrics (DB pool, payment latency).",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout",
+    "since": "09:00:00",
+    "until": "09:18:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "level": "ERROR",
+    "limit": 30,
+    "order": "oldest",
+    "since": "09:00:00",
+    "until": "09:18:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  }
+ ],
+ "id": "728f33d0-0cb4-4715-9310-df0d3eaf1252",
+ "latency_ms": 4005.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4386,
+  "input_tokens": 2,
+  "output_tokens": 553
+ }
+}

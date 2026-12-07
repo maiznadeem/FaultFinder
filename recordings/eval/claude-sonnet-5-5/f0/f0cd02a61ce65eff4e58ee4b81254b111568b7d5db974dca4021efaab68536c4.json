@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "The evidence is enough to conclude. Deploy ec727f7 dropped the indexes that GET /orders relies on. Those queries now scan whole tables and hold connections, which exhausts the 5-connection pool. I'm submitting the diagnosis with a migration that restores the indexes.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.93,
+    "culprit_deploy": "ec727f7",
+    "culprit_location": "shop/migrations/0003_drop_unused_indexes.sql:2",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "ec727f7",
+      "why": "Deployed at 09:10:33 and drops idx_orders_customer and idx_order_items_order. The first PoolTimeout is at 09:10:33.825."
+     },
+     {
+      "kind": "log",
+      "ref": "15338",
+      "why": "First error: POST /checkout 503 with PoolTimeout (pool size 5, in use 5, waiting 3) at 09:10:33.825, right after the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p50@09:11",
+      "why": "GET /orders p50 jumped from about 1.3 ms to 1068 ms, consistent with full table scans after the index drop."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Pool in-use went from 2 to 5 (the maximum) and stayed there."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "Waiting requests went from 0 to 11, so the pool is saturated."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:13",
+      "why": "recent_orders filters orders by customer_id, which idx_orders_customer served."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts filters order_items by order_id, which idx_order_items_order served."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:12",
+      "why": "Payment latency is unchanged (about 450 ms against about 500 ms before), so the payment provider is not the cause."
+     },
+     {
+      "kind": "deploy",
+      "ref": "4625336",
+      "why": "Only adds amount_cents to a warning log. It has no effect on connections or queries."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- Restore indexes dropped in 0003; GET /orders queries depend on them.\nCREATE INDEX idx_orders_customer ON orders (customer_id);\nCREATE INDEX idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_indexes.sql"
+     }
+    ],
+    "fix_rationale": "Recreating the two indexes lets recent_orders and item_counts use index lookups again. GET /orders then releases connections in about 1 ms, the pool stops saturating, and checkout and the other routes stop timing out. A forward migration is safer than editing the applied 0003. If the bulk import really needs them gone, drop the indexes only for the import window and recreate them after.",
+    "summary": "Deploy ec727f7 (migration 0003) dropped idx_orders_customer and idx_order_items_order, calling them unused. They are used: GET /orders runs recent_orders (WHERE customer_id = ?) and item_counts (WHERE order_id IN ...), which now do full table scans. GET /orders p50 went from 1.3 ms to about 1100 ms, and each request holds a pooled connection for that long. The pool is only 5 connections with a 250 ms timeout, so it saturates (db_pool_in_use_max=5, waiting up to 11). Every route that needs a connection, including POST /checkout (three pool acquisitions per request), then fails with PoolTimeout and returns 503. That is the alert. The payment provider is healthy and the other deploy (4625336, an extra log field) is harmless."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "6b170ae7-3012-4f8e-bbdb-b126df202076",
+ "latency_ms": 15175.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14602,
+  "input_tokens": 2,
+  "output_tokens": 1951
+ }
+}

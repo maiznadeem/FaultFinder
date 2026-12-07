@@ -1,0 +1,71 @@
+{
+ "content": [
+  {
+   "text": "Check whether slow GET /orders requests start only after 1c36a53 finished at 09:08:55, by pulling raw http.request logs around that time. Also look at the worker.crashed lines that began at 09:09 to see whether they're a separate cause or a knock-on effect of pool exhaustion.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "event": "http.request",
+    "limit": 50,
+    "order": "oldest",
+    "since": "09:08:30",
+    "until": "09:09:05"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "limit": 30,
+    "order": "oldest",
+    "query": "orders",
+    "service": "api",
+    "since": "09:08:50",
+    "until": "09:09:02"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_2",
+   "input": {
+    "event": "worker.crashed",
+    "limit": 5,
+    "order": "oldest"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_3",
+   "input": {
+    "group_by": "exception_type",
+    "service": "api",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_4",
+   "input": {
+    "name": "queue_depth"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "14a5820e-ef45-4016-a5ca-e3fedb4c0042",
+ "latency_ms": 10098.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14216,
+  "input_tokens": 2,
+  "output_tokens": 1008
+ }
+}

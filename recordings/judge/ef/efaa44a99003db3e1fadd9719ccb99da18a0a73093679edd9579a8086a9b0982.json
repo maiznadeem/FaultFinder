@@ -1,0 +1,70 @@
+{
+ "content": [
+  {
+   "text": "Check the c12fb02 config diff and item_counts in db.py. Then check the 727 ms vs 1.3 ms figures in GET /orders p50 latency, 5xx by route, and the worker-crash and queue-growth claim in queue_depth and worker error logs.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "c12fb02"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "path": "shop/db.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "http_latency_p50"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "labels": {
+     "status": "5xx"
+    },
+    "name": "http_requests"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "name": "queue_depth"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "group_by": "event",
+    "service": "worker"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "95750b83-b059-4e39-8fff-b9674c141270",
+ "latency_ms": 6698.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 5130,
+  "input_tokens": 2,
+  "output_tokens": 679
+ }
+}

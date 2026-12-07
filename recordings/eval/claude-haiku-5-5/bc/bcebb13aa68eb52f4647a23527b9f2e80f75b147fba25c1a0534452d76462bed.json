@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "The old backoff path has no activity in the window (no job.retry_scheduled or job.dead_lettered), so the evidence is complete. I'm submitting the diagnosis: deploy 37ac165 replaced backoff and dead-lettering with an immediate in-place retry that never checks max_attempts, so job 2446 stays at the head of the queue. The fix reverts that block in shop/worker.py.",
+   "type": "text"
+  },
+  {
+   "id": "cc8_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.9,
+    "culprit_deploy": "37ac165",
+    "culprit_location": "shop/worker.py:42",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "37ac165",
+      "why": "Replaces the backoff and max_attempts dead-letter branch with an immediate in-place retry (sleep 1s, retry_job with now, no attempts check)."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:42",
+      "why": "Current failure path: job.retrying, sleep_ms(1000), retry_job(..., rt.now_ms()), return True. Nothing checks max_attempts."
+     },
+     {
+      "kind": "log",
+      "ref": "14888",
+      "why": "First job.retrying for job 2446 at 09:10:28, about 2 minutes after the deploy went live at 09:08:23 and after which no other failure is recorded."
+     },
+     {
+      "kind": "log",
+      "ref": "23002",
+      "why": "job 2446 is still retrying at attempts=332 at 09:15:59, so nothing caps the retries."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:76",
+      "why": "claim_job takes the lowest-id due job and retry_job keeps the id with available_ms=now, so the failing job remains at the head of the queue."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:15",
+      "why": "max_attempts=3 is configured but no worker code reads it, so the dead-letter cap is no longer enforced."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:15",
+      "why": "Queue depth rose from 93 at 09:10 to 1288 at 09:15, matching the QueueBacklog alert."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:15",
+      "why": "POST /checkout 5xx is 0 through 09:15, so user-facing impact has not started yet."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Reverting the failure branch restores the backoff (available_ms in the future, so claim_job skips the job and the worker serves other jobs) and the max_attempts dead-letter check. Job 2446 is at attempts=332, so on its next failure the reverted code dead-letters it (333 >= 3). That unblocks the queue without manual DB edits. Follow-ups outside this fix: the ValueError is a permanent bad-data error, not a transient one, so the new comment is wrong; the warehouse feed sending '15 boxes' should be validated or fixed; and the roughly 1,300-job backlog will need draining after the revert. job.done is not logged anywhere in the code, so its absence is not evidence.",
+    "summary": "Deploy 37ac165 (marco, 09:08:23, shop/worker.py) changed how failed jobs are handled. Before, a failed job was re-queued with exponential backoff (available_ms in the future) and dead-lettered once attempts reached max_attempts=3. The new code logs job.retrying, sleeps 1s, and re-queues with available_ms=now and no attempts check. claim_job takes the lowest-id due job (shop/db.py:76) and retry keeps the id, so job 2446 (sync_inventory, delta '15 boxes', which int() rejects, a permanent error) stays at the head of the queue. The single worker retries it about once per second without limit: job 2446 reached attempts=332 by 09:15:59 (log 23002), job.retrying runs at 60/min from 09:11, and the rest of the queue waits behind it. queue_depth climbs from 93 at 09:10 to 1288 at 09:15, which trips QueueBacklog. The same error under the old code would have been dead-lettered after 3 attempts; no job.retry_scheduled or job.dead_lettered events appear in the window. Checkout 5xx is still 0 and checkout p95 is flat, so user-facing impact has not started yet."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "47022d7f-0ad3-428b-930c-e32885b3850b",
+ "latency_ms": 33156.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 19710,
+  "input_tokens": 2,
+  "output_tokens": 7478
+ }
+}

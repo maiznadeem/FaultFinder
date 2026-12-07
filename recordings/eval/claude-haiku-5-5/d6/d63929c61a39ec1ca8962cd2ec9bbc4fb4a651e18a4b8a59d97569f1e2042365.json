@@ -1,0 +1,83 @@
+{
+ "content": [
+  {
+   "text": "The only deploy near the alert is c51d815 at 09:10:26, which drops idx_order_items_order. Request failures and worker crashes start in the 09:10 minute, which fits, but I have not confirmed the cause. I'll read the deploy diff, check the GET /orders latency and DB pool metrics, sample the failing request logs, and check whether the deployed code still queries order_items by order_id. The sync_inventory '27 pcs' ValueError at 09:01 and 09:05 predates the deploy, so I'll treat it as a separate issue unless the data shows otherwise.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "c51d815"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "db_queries_per_request",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "level": "ERROR",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:10:00",
+    "until": "09:15:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "order_items"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d9acb2ce-53dd-464b-9734-0bc2141ba152",
+ "latency_ms": 6921.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 6307,
+  "input_tokens": 2,
+  "output_tokens": 1396
+ }
+}

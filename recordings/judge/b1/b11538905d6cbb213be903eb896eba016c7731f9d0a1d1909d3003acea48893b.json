@@ -1,0 +1,26 @@
+{
+ "content": [
+  {
+   "text": "Submit the rewrite in one call. It names a database planner regression as the root cause and keeps every symptom and figure the same.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "explanation": "An automatic statistics refresh on the orders database at about 09:10 left the query planner with skewed row estimates for orders and order_items, and it began ignoring idx_orders_customer and idx_order_items_order. Those indexes back the live API: db.recent_orders filters orders by customer_id and db.item_counts filters order_items by order_id (GET /orders). With the planner choosing sequential plans, these queries do full table scans, so GET /orders p95 rose from ~1.4 ms to ~1300 ms at 09:11. Each slow request holds one of only 5 pooled connections, so the pool saturated (in use 5, waiting up to 11). Other requests, including POST /checkout, then failed with PoolTimeout after 250 ms and returned 503. This is why 5xx on checkout reached ~45%. The index migration deploy 0e55e9a, the payments deploy 29d6ba2, the config deploy 8eee461 and the worker deploy 6fedd01 do not explain the symptoms. Payment latency stayed flat at ~500 ms."
+   },
+   "name": "submit_rewrite",
+   "type": "tool_use"
+  }
+ ],
+ "id": "1f3838bc-a205-4524-824d-226248ed9b94",
+ "latency_ms": 11276.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 615,
+  "cache_write_tokens": 1200,
+  "input_tokens": 2,
+  "output_tokens": 1059
+ }
+}

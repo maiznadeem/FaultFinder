@@ -1,0 +1,104 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis. The payment provider degraded at 09:08, and nothing of ours changed in the window: ee90338 only adds a comment, timeout_ms is unchanged, the platform logs show no other events, and the DB pool and query counts are flat. The worker dead-letter is unrelated to checkout.",
+   "type": "text"
+  },
+  {
+   "id": "cc8_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.8,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:08",
+      "why": "Provider p95 latency jumps from about 480 ms to 1500 ms, exactly the client timeout, at 09:08 and stays there."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Timeouts are 253 per minute at 09:09 against about 0 before 09:08, with error calls also rising."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:08",
+      "why": "POST /checkout p95 rises from 486 ms to 3202 ms, consistent with two 1500 ms attempts plus backoff."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:08",
+      "why": "POST /checkout 5xx starts at 29 at 09:08 and reaches about 127 per minute, while GET 5xx stays at 0."
+     },
+     {
+      "kind": "log",
+      "ref": "12472",
+      "why": "First payments.charge_failed at 09:08:44.648 with 'payment provider did not answer within 1500 ms'."
+     },
+     {
+      "kind": "log",
+      "ref": "12503",
+      "why": "request.failed 502 on POST /checkout after retry exhaustion, PaymentTimeout raised from payments.charge."
+     },
+     {
+      "kind": "log",
+      "ref": "12636",
+      "why": "Provider returns 503 Service Unavailable during the same degradation, logged as PaymentDeclined."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:08",
+      "why": "DB pool waiting is 0 through the incident, so the database is not the bottleneck."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:08",
+      "why": "Queries per checkout stay at about 6 across the window, so no DB regression."
+     },
+     {
+      "kind": "deploy",
+      "ref": "ee90338",
+      "why": "Deployed at 09:06:56, but only adds a comment to shop/config.toml; the diff does not change timeout_ms or any payment behaviour."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "timeout_ms = 1500 and max_retries = 1 are unchanged since the initial import, so the client settings did not change."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "The charge call passes the configured 1500 ms timeout; it is the provider's slow responses that exhaust it."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:47",
+      "why": "checkout calls payments.charge with no fallback, so provider latency propagates straight to the request."
+     },
+     {
+      "kind": "log",
+      "ref": "5378",
+      "why": "Worker sync_inventory dead-letter at 09:03 is a ValueError on payload delta, unrelated to the payment path and before the spike."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No code change of ours is the right fix. The client timeout and single retry are working as designed, and raising the timeout would only lengthen checkout latency during the provider degradation. Action belongs with the payment provider: check their status and incident channels and escalate. Our side could later add a circuit breaker or a payment-failure alert, but that is not required to remove this cause. The mislabelled PaymentDeclined for 503 responses is worth a small follow-up but does not cause the incident.",
+    "summary": "Root cause is a degradation of the external payment provider starting about 09:08, not a change of ours. Payment p95 latency jumps from about 480 ms to exactly our 1500 ms timeout at 09:08 (payment_latency_p95), and payment calls start timing out (61 at 09:08, about 250 per minute afterwards) alongside provider 503 responses. Each checkout waits up to 1500 ms per attempt and payments.py retries once (max_retries=1), so checkout takes about 3.2 s; checkout p95 goes from 486 ms to 3202 ms at 09:08. Once retries are exhausted the request fails with PaymentTimeout and routes.py maps it to 502, so POST /checkout 5xx rises to about 25 at 09:08 and about 120-137 per minute after, matching the alert. GET routes show zero 5xx. Ruled out: ee90338 only adds a comment to config.toml and leaves timeout_ms at 1500; no other deploy exists in the window; DB pool waiting is 0 and queries per request are flat; the 09:03 sync_inventory dead-letter is a worker ValueError with no checkout or payment path. Platform logs show no provider event, so the provider cause is inferred from latency and outcome metrics, not confirmed by a provider status log. The 503s are logged as PaymentDeclined, a misleading label for provider errors rather than customer declines."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d1d91819-8b16-4b13-a335-4a68c6875106",
+ "latency_ms": 22649.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 22208,
+  "input_tokens": 2,
+  "output_tokens": 4696
+ }
+}

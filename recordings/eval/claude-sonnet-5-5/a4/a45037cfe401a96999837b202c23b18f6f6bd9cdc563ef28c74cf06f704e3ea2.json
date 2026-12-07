@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the diagnosis with valid evidence refs (log ids 16571 and 23190, http_requests@09:11 and @09:15, deploy dc739ae, code lines) and a corrected ratio statement.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.95,
+    "culprit_deploy": "dc739ae",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "log",
+      "ref": "16571",
+      "why": "Earliest request.failed on POST /checkout, at 09:11:31.969, seconds after deploy dc739ae: KeyError: 3 at shop/api.py line 48 (BUNDLE_DISCOUNT_PCT[len(items)])."
+     },
+     {
+      "kind": "log",
+      "ref": "23190",
+      "why": "Latest sampled failure at 09:15:59 shows the same KeyError: 3 traceback at api.py:48, so the failure is ongoing and consistent."
+     },
+     {
+      "kind": "deploy",
+      "ref": "dc739ae",
+      "why": "Diff adds BUNDLE_DISCOUNT_PCT = {2: 5, 4: 10} and an unguarded dict lookup for every cart with len(items) > 1."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "The discount table has no entry for 3 items or for 5 or more items."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "Direct indexing with [] raises KeyError for any cart size not in the table."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:10",
+      "why": "POST /checkout 5xx was 0 (210 2xx) in the minute before the deploy, and 0 in every earlier minute from 09:09."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout 5xx jumps to 42 (222 2xx) in the deploy minute."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:15",
+      "why": "POST /checkout 5xx reaches 93 per minute against 165 2xx, about 36%, consistent with the alert."
+     }
+    ],
+    "fix": [
+     {
+      "new": "            total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "            total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get(len(items), 0) gives no discount to cart sizes the table does not cover, so those checkouts complete again, while 2-item and 4-item carts keep their discounts. It is the smallest change that removes the KeyError. Whether 3-item and 5+-item carts should get a discount is a product decision, and the table can be extended later. Rolling back dc739ae would also work.",
+    "summary": "Deploy dc739ae (09:11:31, marco, 'checkout: discount multi-product carts') added BUNDLE_DISCOUNT_PCT = {2: 5, 4: 10} and, in checkout(), subtracts BUNDLE_DISCOUNT_PCT[len(items)] for every cart with more than one item. The table only has keys for 2 and 4 items, so other multi-item cart sizes (3, and 5 or more) raise KeyError, which surfaces as HTTP 500 on POST /checkout. The sampled tracebacks all show KeyError: 3. Single-item carts do not reach the lookup and still succeed, and checkout.completed lines continue after the deploy, so the failure is partial rather than total. POST /checkout 5xx was 0 per minute through 09:10, then 42 at 09:11 (first error log 16571 at 09:11:31.969, seconds after the deploy), rising to 93 per minute at 09:15, which is about 36% of checkout requests and in line with the alert's 32%."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8fc669cc-a75e-4ba6-a595-37d30d689537",
+ "latency_ms": 13195.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 13548,
+  "input_tokens": 2,
+  "output_tokens": 1914
+ }
+}

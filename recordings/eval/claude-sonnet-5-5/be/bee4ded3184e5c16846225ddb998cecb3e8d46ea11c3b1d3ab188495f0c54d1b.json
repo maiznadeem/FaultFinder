@@ -1,0 +1,79 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: the payment provider degraded at about 09:10:58, and neither deploy explains it.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.85,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:11",
+      "why": "Provider calls went from ~230 ok/min with 0 timeouts to 51 ok, 378 timeouts and 22 errors; timeouts persist through 09:14."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 latency hit the 1500 ms timeout cap (it was ~490 ms before and stays at 1500 after), which points to a provider-side slowdown."
+     },
+     {
+      "kind": "log",
+      "ref": "15703",
+      "why": "The first payments.charge_failed is at 09:10:58.744, a provider timeout, with no earlier failures in the window. That is 38 s after the dfaff55 deploy finished (log 14792)."
+     },
+     {
+      "kind": "log",
+      "ref": "15772",
+      "why": "A request.failed shows PaymentDeclined: payment provider returned 503 Service Unavailable, so the provider itself was returning errors."
+     },
+     {
+      "kind": "log",
+      "ref": "15752",
+      "why": "The traceback is PaymentTimeout from rt.payments.charge, so the failure is in the call to the provider, not in our logic."
+     },
+     {
+      "kind": "deploy",
+      "ref": "dfaff55",
+      "why": "The diff only adds amount_cents to a warning log call, so it cannot cause timeouts."
+     },
+     {
+      "kind": "deploy",
+      "ref": "5af8fd0",
+      "why": "Docstring-only change in shop/db.py, with no behaviour change."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:11",
+      "why": "Pool waiting is 0 throughout, so database contention is ruled out."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "timeout_ms=1500 and max_retries=1 give two 1.5 s attempts plus a 200 ms sleep, which matches the ~3200 ms checkout p95 (http_latency_p95@09:10). This is the effect of the outage, not the cause."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No change of ours caused this, so no code edit is right. Escalate to the payment provider and watch their status. If needed, consider operational mitigations such as a circuit breaker or a shorter timeout, but those would only limit the damage and would not fix the outage.",
+    "summary": "The payment provider degraded at about 09:10:58. Charges started timing out at the 1500 ms client timeout, and some returned 503. Each checkout makes 2 attempts (max_retries=1) with a 200 ms sleep between them, so failed checkouts take about 3.2 s and end as 502s. Success rate dropped from ~230 to ~50 payment calls/min. Neither deploy is the cause. 5af8fd0 only adds a docstring. dfaff55 only adds an amount_cents field to a warning log, and the first failure came 38 s after it finished. Database pool waiting is 0 and the other routes are unaffected, so our service is not the bottleneck. The fix is outside this codebase: escalate to the payment provider and check their status. Retries and timeouts in our config are not the cause."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "91bef6e9-2a91-45f1-ae99-48dd4f835d74",
+ "latency_ms": 13871.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16551,
+  "input_tokens": 2,
+  "output_tokens": 1752
+ }
+}

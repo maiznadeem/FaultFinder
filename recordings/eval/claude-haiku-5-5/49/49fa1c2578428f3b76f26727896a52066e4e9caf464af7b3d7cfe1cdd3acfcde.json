@@ -1,0 +1,67 @@
+{
+ "content": [
+  {
+   "text": "The evidence points to deploy 36f7aa6: job 3231 fails on a bad '18 pcs' delta and is re-queued with no attempt cap, so the single worker keeps reclaiming it. Next I'll check whether throughput of other jobs actually dropped at 09:13 (job.done counts), see every sync_inventory line after 09:13 to confirm no other job is failing, and read shop/api.py where sync_inventory jobs are enqueued to see where the bad value enters.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "event": "job.done",
+    "group_by": "event",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_1",
+   "input": {
+    "limit": 50,
+    "order": "oldest",
+    "query": "sync_inventory",
+    "service": "worker",
+    "since": "09:13",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_2",
+   "input": {
+    "end_line": 59,
+    "path": "shop/api.py",
+    "start_line": 40
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_3",
+   "input": {
+    "event": "job.retrying",
+    "limit": 3,
+    "order": "newest",
+    "query": "job_id",
+    "service": "worker",
+    "since": "09:13",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d1f4ad19-9181-4e50-89ff-846f70f713b2",
+ "latency_ms": 15839.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 21287,
+  "cache_write_tokens": 22329,
+  "input_tokens": 4,
+  "output_tokens": 2790
+ }
+}

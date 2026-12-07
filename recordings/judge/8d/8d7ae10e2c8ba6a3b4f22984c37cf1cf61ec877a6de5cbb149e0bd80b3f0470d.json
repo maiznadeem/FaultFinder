@@ -1,0 +1,46 @@
+{
+ "content": [
+  {
+   "text": "Check the deploy list and the 6787cfa diff to confirm the cause, then list metrics and read the pool and payment metrics to check the timing and numbers.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "6787cfa"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "pattern": "pool_size|max_size|timeout|sleep|1500|250"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "1170969f-3527-4a92-ab7a-379343f364ea",
+ "latency_ms": 4743.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3637,
+  "input_tokens": 2,
+  "output_tokens": 427
+ }
+}

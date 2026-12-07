@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "The evidence is consistent: the drop of idx_order_items_order at 09:08:42 comes right before the latency step, and GET /orders reads order_items by order_id. I'm submitting the diagnosis now, with a fix that restores the index in a new migration instead of editing the already-applied 0003.",
+   "type": "text"
+  },
+  {
+   "id": "cc9_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.85,
+    "culprit_deploy": "824abc0",
+    "culprit_location": "shop/migrations/0003_drop_order_items_index.sql:3",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "824abc0",
+      "why": "Drops idx_order_items_order at 09:08:42; the commit message says the index is unused by reports but ignores the GET /orders read path."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "GET /orders item_counts filters order_items by order_id, the column the dropped index covered."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/migrations/0002_indexes.sql:2",
+      "why": "The only index on order_items(order_id) is the one created here and dropped by 0003."
+     },
+     {
+      "kind": "log",
+      "ref": "12241",
+      "why": "Last fast GET /orders before the drop: 1.3 ms, 2 queries, at 09:08:42.301."
+     },
+     {
+      "kind": "log",
+      "ref": "12268",
+      "why": "First slow GET /orders after the drop: 720.5 ms with the same 2 queries, at 09:08:43.552."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:08",
+      "why": "GET /orders p95 jumps from 1.4 ms at 09:07 to 852.9 ms at 09:08 and 1024 ms by 09:12."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:08",
+      "why": "Requests queue for the pool at 09:08 (6), rising to 12 by 09:12, while db_pool_in_use_max reaches 5 of 5."
+     },
+     {
+      "kind": "log",
+      "ref": "12373",
+      "why": "GET /orders 503 after PoolTimeout: 300 ms waiting for a connection (pool size 5, in use 5, waiting 3)."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:08",
+      "why": "Queries per GET /orders stay about 1.9, so the slowdown is per-query cost, not more queries."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Payment latency (about 473 ms) and payment_calls outcomes stay flat, which rules out the payment provider."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- Restore idx_order_items_order, dropped in 0003. GET /orders item_counts (shop/db.py:23) filters order_items by order_id.\nCREATE INDEX idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_items_index.sql"
+     }
+    ],
+    "fix_rationale": "Re-creating the index on order_items(order_id) gives the item_counts lookup its index again, so GET /orders goes back to about 1.3 ms per request. Pool occupancy then drops below 5, the queue drains, and the 503s and worker PoolTimeouts stop. This is the smallest change that removes the cause. It is added as a new migration because 0003 has already been applied. The trade-off dana noted (slower order_items writes) is real, but a person should weigh it. Rewriting the query to avoid the lookup is a larger change and not needed to restore service.",
+    "summary": "Deploy 824abc0 (dana, 09:08:42) dropped idx_order_items_order via migration 0003. GET /orders runs db.item_counts(), which does SELECT order_id, sum(quantity) FROM order_items WHERE order_id IN (...) GROUP BY order_id (shop/db.py:23). Without the index each request scans order_items. The first GET /orders after the drop took 720 ms (log 12268), versus about 1.3 ms for every request before it (log 12241). Each request holds a pooled connection longer, so the pool of 5 saturates (db_pool_in_use_max 5, db_pool_waiting_max 6 at 09:08, rising to 12). Requests then wait out the 300 ms PoolTimeout and return 503 (log 12373). GET /orders p95 went from 1.4 to 852.9 ms at 09:08 and to 1024 ms by 09:12. POST /checkout and the worker also hit PoolTimeout, which explains the request.failed and worker.crashed counts. Queries per request stayed about 1.9, so the cause is slower queries, not more of them. Payment latency and call outcomes were flat, so the payment provider is excluded. Config c12fb02 (pool timeout 250 to 300 ms) and commit bc5b556 (logging only) did not change latency. The small in-use bump to 3 at 09:07 came before the drop and had no latency effect."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "2afd3147-f1f2-4021-bce5-2261a3175f5b",
+ "latency_ms": 26262.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 34631,
+  "input_tokens": 2,
+  "output_tokens": 5610
+ }
+}

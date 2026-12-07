@@ -1,0 +1,26 @@
+{
+ "content": [
+  {
+   "text": "Keep the cause (the d80fdcc checkout change) but replace the mechanism with a plausible wrong one: on a charge timeout, connections leak and are never returned to the pool. Submit the rewrite once.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "explanation": "Deploy d80fdcc, labelled 'docstrings, no functional change', actually changed checkout (shop/api.py:41-57) so that when the call to the payment provider (payments.charge, timeout 1500 ms) raises a timeout, the pooled DB connection is never returned to the pool. Before this change the connection was always released in a finally block. The pool has only 5 connections (config.toml pool_size=5, pool_timeout_ms=250). Right after the deploy, pool in-use hit 5 and requests started waiting. At 09:12 the payment provider slowed down and charges timed out at 1500 ms. Each timed-out checkout then leaked its connection for good, the pool drained to zero after five such timeouts, and GET /orders, POST /checkout and the worker failed with PoolTimeout (503). The provider slowdown set it off, but our code change is why it became an outage: an earlier payment slowdown at 09:03 caused no pool trouble."
+   },
+   "name": "submit_rewrite",
+   "type": "tool_use"
+  }
+ ],
+ "id": "080b1490-534e-4ab8-86b7-3c1984c95137",
+ "latency_ms": 8044.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 615,
+  "cache_write_tokens": 1166,
+  "input_tokens": 2,
+  "output_tokens": 721
+ }
+}

@@ -1,0 +1,51 @@
+{
+ "content": [
+  {
+   "text": "Confirm the hold-time math by reading shop/config.toml for pool size and payment timeout/retry settings. Then check whether 503s on POST /checkout and GET /orders both come from pool timeouts, and whether any non-pool 5xx exists, before submitting.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "path": "shop/config.toml"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {
+    "event": "request.failed",
+    "group_by": "exception_type",
+    "since": "09:10",
+    "until": "09:20"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_2",
+   "input": {
+    "labels": {
+     "route": "GET /orders",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:10",
+    "until": "09:20"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "91c4765e-eeac-4ba1-9443-dd588def98bb",
+ "latency_ms": 10268.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 17469,
+  "input_tokens": 2,
+  "output_tokens": 1825
+ }
+}

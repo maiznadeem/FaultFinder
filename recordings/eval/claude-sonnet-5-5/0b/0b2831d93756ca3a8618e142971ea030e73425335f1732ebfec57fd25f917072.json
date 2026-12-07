@@ -1,0 +1,74 @@
+{
+ "content": [
+  {
+   "text": "Evidence points to the payment provider and rules out our deploys, so I'm submitting an external_dependency diagnosis.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.85,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "log",
+      "ref": "14551",
+      "why": "First payments.charge_failed of the incident at 09:10:04.791Z, a provider timeout at 1500 ms, before deploy a58192b finished at 09:10:52."
+     },
+     {
+      "kind": "log",
+      "ref": "14595",
+      "why": "Checkout 502 caused by PaymentDeclined: payment provider returned 503 Service Unavailable. Provider-side errors, not an application bug."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Calls went from about 240 ok and 0 timeouts per minute at 09:09 to 84 ok, 278 timeout and 47 error at 09:10, and stayed that way."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 latency rose from about 500 ms to 1500 ms (the timeout ceiling) and stayed there."
+     },
+     {
+      "kind": "deploy",
+      "ref": "63193ab",
+      "why": "The diff only adds amount_cents to a log call in the except block. It leaves the charge call, timeout and retry behaviour unchanged."
+     },
+     {
+      "kind": "deploy",
+      "ref": "a58192b",
+      "why": "Changes only cache product_ttl_s from 120 to 180. It is unrelated to payments and landed after the errors began."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "payments timeout_ms is 1500 and max_retries is 1, and neither value was changed by any deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "No DB pool waiting (0) during the incident, which rules out DB or pool exhaustion as the cause."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No code or config change of ours caused this, so no edit is proposed. Raising the timeout or retries would only hold checkout requests open longer against a failing provider. The right action is to check the provider's status page and contact them. Optionally, add a circuit breaker or a fallback later.",
+    "summary": "The payment provider started timing out and returning 503s at about 09:10. Checkout calls it with a 1500 ms timeout and one retry, so each failed charge ends as a 502 on POST /checkout. No deploy of ours explains this. 63193ab only adds an amount_cents field to a warning log. a58192b changed only the product cache TTL and landed at 09:10:52, after the failures began at 09:10:04. The DB pool, queries per request and product page latency are all normal."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3e0f9d8e-294f-4b02-9616-dfb20f7c0cea",
+ "latency_ms": 14865.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16206,
+  "input_tokens": 2,
+  "output_tokens": 1849
+ }
+}

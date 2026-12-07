@@ -1,0 +1,44 @@
+{
+ "content": [
+  {
+   "text": "Check that `claim_job` always picks job 2561 again after it is re-queued as due now, and look for a metric that shows whether any other jobs finished after 09:10.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "path_glob": "shop/db.py",
+    "pattern": "def claim_job|def retry_job|ORDER BY|run_at"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "group_by": "event",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:10"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "ac3f3ea5-d3b5-40cd-ab86-634543c633ac",
+ "latency_ms": 7267.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 8021,
+  "input_tokens": 2,
+  "output_tokens": 726
+ }
+}

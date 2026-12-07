@@ -1,0 +1,18 @@
+{
+ "content": [
+  {
+   "text": "placeholder",
+   "type": "text"
+  }
+ ],
+ "id": "f71efc90-10db-46be-8384-8f206da3a985",
+ "latency_ms": 12388.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "end_turn",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18083,
+  "input_tokens": 2,
+  "output_tokens": 2311
+ }
+}

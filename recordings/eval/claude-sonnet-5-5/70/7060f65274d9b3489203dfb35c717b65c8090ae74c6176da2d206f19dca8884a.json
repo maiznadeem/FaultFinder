@@ -1,0 +1,74 @@
+{
+ "content": [
+  {
+   "text": "Evidence points to the payment provider, not deploy 4c3f03b, so I'm submitting an external_dependency diagnosis with no code fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.85,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "4c3f03b",
+      "why": "The diff only adds amount_cents to a rt.log.warning call in the except block. It does not change the charge call, timeout or retry logic."
+     },
+     {
+      "kind": "log",
+      "ref": "14222",
+      "why": "The first payments.charge_failed is at 09:09:46.6, about 29 s after the 09:09:17 deploy. Charges worked in between (200 ok calls in the 09:09 minute), so the deploy did not trigger the failures."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:09",
+      "why": "Provider p95 latency went from about 500 ms (09:08: 558) to 1500 ms, the timeout ceiling, in one step and stayed there through 09:13."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "At 09:10, 376 calls timed out against 62 ok, versus 0 timeouts before 09:09. This is a provider-side outage or slowdown."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:09",
+      "why": "POST /checkout p95 is 3203.7 ms, which is two 1500 ms attempts plus the 200 ms backoff. That matches the retry loop in payments.py, so the 502s are slow payment calls failing."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:10",
+      "why": "Only POST /checkout has 5xx (177 at 09:10). GET /orders and GET /products/{id} have none, and GET /orders p95 stays at 1.5 ms. The fault is isolated to the payment dependency, not the DB or the app generally."
+     },
+     {
+      "kind": "log",
+      "ref": "14279",
+      "why": "The 502 traceback ends in PaymentTimeout: payment provider did not answer within 1500 ms, raised from shop/payments.py:13."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "timeout_ms=1500 and max_retries=1 are unchanged since the initial import (no deploy touched config). The provider moved past the existing timeout."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No code or config change of ours caused this, so I propose none. Raising timeout_ms or retries would only make requests wait longer and add load on a failing provider. The right actions are to check the provider's status page and escalate to the provider, and to consider degrading checkout gracefully (for example a circuit breaker or a clear user-facing error) while the provider recovers. Reverting 4c3f03b is not needed.",
+    "summary": "The payment provider stopped answering within the 1500 ms timeout at about 09:09:45. Nearly every charge call since then has timed out, and each checkout retries once, so about 3.2 s passes before the request returns a 502. This causes the POST /checkout 5xx alert. Deploy 4c3f03b (09:09:17) only adds amount_cents to a warning log call, which cannot change payment behaviour. Checkouts kept succeeding for about 29 s after it, so the timing is a coincidence. No change of ours explains the failures."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "4fd81419-6955-429e-a395-7ddc90a69497",
+ "latency_ms": 14773.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14244,
+  "input_tokens": 2,
+  "output_tokens": 1859
+ }
+}

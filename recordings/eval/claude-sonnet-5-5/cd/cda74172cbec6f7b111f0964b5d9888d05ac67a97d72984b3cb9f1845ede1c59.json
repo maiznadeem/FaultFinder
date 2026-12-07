@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the diagnosis with the missing fix_rationale and confidence fields, plus a minimal fix that restores timeout_ms to 1500 in shop/config.toml.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "config_change",
+    "confidence": 0.95,
+    "culprit_deploy": "ff02238",
+    "culprit_location": "shop/config.toml:8",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "ff02238",
+      "why": "Diff changes payments timeout_ms 1500 -> 250 at 09:11:22, immediately before the first errors."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "Currently deployed value is timeout_ms = 250."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "The charge call passes settings[\"timeout_ms\"] to the provider, so the new 250 ms limit applies to every charge."
+     },
+     {
+      "kind": "log",
+      "ref": "16453",
+      "why": "First 502 on POST /checkout at 09:11:24: PaymentTimeout, provider did not answer within 250 ms."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Before the deploy there were 0 timeouts at about 232 ok calls/min."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:12",
+      "why": "After the deploy, 238 timeouts vs 135 ok calls/min, with 0 errors."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 was about 512 ms (487-967 ms earlier), well above the new 250 ms limit. From 09:12 the metric is pinned at 250, the cutoff."
+     }
+    ],
+    "fix": [
+     {
+      "new": "timeout_ms = 1500\nmax_retries = 1",
+      "old": "timeout_ms = 250\nmax_retries = 1",
+      "path": "shop/config.toml"
+     }
+    ],
+    "fix_rationale": "Restoring payments timeout_ms to its previous 1500 ms value, above the provider's normal p95 latency of about 490-970 ms, stops healthy charge calls from timing out. The snippet includes the max_retries line so it matches exactly once, because pool_timeout_ms = 250 is a different line. It is the smallest change that undoes the cause.",
+    "summary": "Deploy ff02238 (dana) lowered [payments] timeout_ms from 1500 to 250 in shop/config.toml. The payment provider's normal p95 latency was about 490-970 ms, so most charge calls now exceed 250 ms and raise PaymentTimeout. After one retry, checkout returns 502. Errors began at 09:11, right after the 09:11:22 deploy. The 5xx ratio on POST /checkout reached about 41%, which fired the alert. The provider is not degraded. The new threshold is simply below its normal latency."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "cf4e0730-ac92-42f2-ba1e-3e7fa4e8efa5",
+ "latency_ms": 7627.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10198,
+  "input_tokens": 2,
+  "output_tokens": 1207
+ }
+}

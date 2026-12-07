@@ -1,0 +1,43 @@
+{
+ "content": [
+  {
+   "text": "Check how long checkouts hold the single pool during the provider slowdown: POST /checkout request durations from 09:12 (one payment retry plus a 200 ms sleep would add to the hold time). Also confirm the GET /orders 503s are all PoolTimeouts, so the route fails only because the shared pool is exhausted. Then submit the diagnosis.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "event": "http.request",
+    "limit": 10,
+    "order": "oldest",
+    "query": "/checkout",
+    "since": "09:12",
+    "until": "09:13"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_1",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "query": "GET /orders",
+    "since": "09:12",
+    "until": "09:17"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "7bd2d867-977b-42e6-bdd1-77d0fc410db9",
+ "latency_ms": 16893.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 23621,
+  "input_tokens": 2,
+  "output_tokens": 3635
+ }
+}

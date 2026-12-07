@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis. Deploy 583c5c7 turned failed-job handling into an immediate in-place retry with no max_attempts check and no dead-letter, so poison job 3328 is re-claimed about once per second and starves the queue. Fix is to restore the pre-583c5c7 backoff and dead-letter block in shop/worker.py. Worker slot count is inferred from the flat 60/min retry rate, not read directly.",
+   "type": "text"
+  },
+  {
+   "id": "cc9_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.8,
+    "culprit_deploy": "583c5c7",
+    "culprit_location": "shop/worker.py:41",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "583c5c7",
+      "why": "Replaces the backoff and dead-letter retry block with an immediate in-place retry plus a 1s sleep; deployed at 09:11:20, just before the queue started growing."
+     },
+     {
+      "kind": "log",
+      "ref": "19746",
+      "why": "First job.retrying for job 3328 (sync_inventory, ValueError '21 pcs') at 09:13:32, the start of the incident."
+     },
+     {
+      "kind": "log",
+      "ref": "11549",
+      "why": "Under the old code, the same kind of failure for job 1908 was retried with backoff and then dead-lettered at attempts=3 (09:07:57)."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:43",
+      "why": "Retry path logs job.retrying and sleeps 1000 ms, with no max_attempts check and no dead-letter branch."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:46",
+      "why": "Re-queues the job with db.retry_job(..., rt.now_ms()), so available_ms is now and the job is immediately due again."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:77",
+      "why": "claim_job selects the oldest due queued job (ORDER BY id LIMIT 1), so the poison job is picked first on every loop."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:15",
+      "why": "Queue depth climbs from 85 at 09:13 to 559 at 09:15 and 1329 at 09:18 while the worker is pinned on one job."
+     },
+     {
+      "kind": "log",
+      "ref": "cc4_3 count job.retrying",
+      "why": "job.retrying is flat at 60 per minute from 09:14 through 09:18, which is roughly one attempt per second and matches the 1s sleep in a single serialized loop."
+     },
+     {
+      "kind": "deploy",
+      "ref": "dfb7b1f",
+      "why": "Config change to cache TTL only; it does not touch the worker and does not match the symptom timing, so it is ruled out."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Revert the failure branch in shop/worker.py to the pre-583c5c7 version. Failed jobs get exponential backoff, so they are not immediately due again and cannot monopolize the single worker loop, and they are dead-lettered after max_attempts. Job 3328 already has attempts well above max_attempts (30 or more), so on the next failure it will be dead-lettered and the queue can drain. The fix is code only: restore the original block and keep the unrelated config change. Worker concurrency was inferred from the flat 60/min rate; the claim_job ordering and the missing exit path are verified in code. A person should review the revert before deploy.",
+    "summary": "Deploy 583c5c7 (09:11:20, marco, 'worker: retry failed jobs in place') changed the worker failure path in shop/worker.py. A failed job now logs job.retrying, sleeps 1s, and is re-queued with available_ms = now. The old path applied exponential backoff, dead-lettered after max_attempts, and read config worker.max_attempts. The new path has neither. Job 3328 (sync_inventory, payload delta '21 pcs') raises ValueError on every attempt. claim_job (shop/db.py:77) takes the oldest due job with ORDER BY id, so the same poison job is claimed again right away, roughly once per second, and the single worker loop stays on it. That gives a flat 60 job.retrying per minute from 09:14 (log 19746 at 09:13:32, then 1 per second). Queue depth rises from 85 at 09:13 to 1329 at 09:18 because other jobs are never claimed. Before the deploy the same kind of failure was retried with backoff and dead-lettered (job 1908, log 11549, 09:07:57). The config change dfb7b1f (product_ttl_s 120 to 180) is unrelated to the worker and does not explain the symptoms."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "589fb785-b7e2-4af7-9807-5d141b2e19ff",
+ "latency_ms": 25064.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18148,
+  "input_tokens": 2,
+  "output_tokens": 5597
+ }
+}

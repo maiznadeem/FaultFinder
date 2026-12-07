@@ -1,0 +1,82 @@
+{
+ "content": [
+  {
+   "text": "Check whether GET /products/{id} really returns 503s (5xx metric and PoolTimeout logs on that route), check POST /checkout p95 for a latency rise, and confirm item_counts filters order_items by order_id inside list_orders while it holds a pooled connection.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "labels": {
+     "route": "GET /products/{id}",
+     "status": "5xx"
+    },
+    "name": "http_requests"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "event": "request.failed",
+    "limit": 5,
+    "query": "GET /products",
+    "since": "09:10"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "pattern": "item_counts|order_id IN|def list_orders"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "end_line": 35,
+    "path": "shop/api.py",
+    "start_line": 20
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_5",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "5xx"
+    },
+    "name": "http_requests"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "43fb453f-3cfa-457b-8c81-2c2996b938d8",
+ "latency_ms": 8247.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 7949,
+  "input_tokens": 2,
+  "output_tokens": 840
+ }
+}

@@ -1,0 +1,61 @@
+{
+ "content": [
+  {
+   "text": "job.retrying starts at 09:13, shortly after deploy 36f7aa6 (09:11:51, worker retry in place). I'll read that diff, the retrying logs, and queue_depth to confirm.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "36f7aa6"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "6fedd01"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "event": "job.retrying",
+    "limit": 10,
+    "order": "oldest"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:08"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "path": "shop/worker.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "ae4fdc86-21af-4724-8a5b-534b8d362659",
+ "latency_ms": 4872.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 5676,
+  "input_tokens": 2,
+  "output_tokens": 361
+ }
+}

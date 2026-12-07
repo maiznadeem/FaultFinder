@@ -1,0 +1,33 @@
+{
+ "content": [
+  {
+   "text": "Find the producers of sync_inventory jobs (enqueue call sites) to see whether the malformed '5 boxes' payload comes from code we own, and list metrics for a worker throughput or queue-age signal to corroborate starvation. Then resubmit the diagnosis using only log ids I have actually seen (17533, 17646, 24820, 2515, 6157, 2420, 6057).",
+   "type": "text"
+  },
+  {
+   "id": "cc9_0",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "enqueue\\(|sync_inventory"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc9_1",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d2781ac6-412d-4378-b2c7-b16c8b85276a",
+ "latency_ms": 18890.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18779,
+  "input_tokens": 2,
+  "output_tokens": 3817
+ }
+}

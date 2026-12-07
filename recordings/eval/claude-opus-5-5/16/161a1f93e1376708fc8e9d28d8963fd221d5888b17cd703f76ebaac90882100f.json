@@ -1,0 +1,61 @@
+{
+ "content": [
+  {
+   "text": "Read the 36f7aa6 diff (in-place retry) and the 6fedd01 diff to rule it out. Then check queue_depth over time and read shop/worker.py to confirm that a poison job retried forever blocks the queue.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "36f7aa6"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "6fedd01"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "queue_depth"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "path": "shop/worker.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "3231",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "e750a19f-9c45-4abc-9290-6a6f979710b1",
+ "latency_ms": 5663.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 7154,
+  "input_tokens": 2,
+  "output_tokens": 530
+ }
+}

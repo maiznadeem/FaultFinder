@@ -1,0 +1,70 @@
+{
+ "content": [
+  {
+   "text": "Check the deploy's id, author, time and diff, then the logs for job 2446 and the queue depth metric. That tests the cause and the concrete numbers (09:10:28, 332 attempts, 1 to 1288, max_attempts=3).",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "37ac165"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "2446",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "limit": 5,
+    "order": "newest",
+    "query": "2446",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "group_by": "event",
+    "query": "2446",
+    "service": "worker"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "1242bb59-3e63-40c0-9e36-a12be486407a",
+ "latency_ms": 4504.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3517,
+  "input_tokens": 2,
+  "output_tokens": 512
+ }
+}

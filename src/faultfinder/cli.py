@@ -30,7 +30,7 @@ from faultfinder.evals.runner import (
 )
 from faultfinder.sandbox.changes import EditError, apply_edits, unified_diff
 from faultfinder.sandbox.faults import CATALOGUE
-from faultfinder.sandbox.scenario import Case, build
+from faultfinder.sandbox.scenario import Case, Incident, build
 from faultfinder.tracing import RunTracer
 from faultfinder.verify import IsolationUnavailable, verify_isolated
 from faultfinder.viewer import view
@@ -219,7 +219,7 @@ def cmd_backfill_time(args: argparse.Namespace) -> int:
 
 def cmd_report_all(args: argparse.Namespace) -> int:
     labels = [Path(p) for p in args.labels]
-    text = overview.build(Path(args.results_dir), Path(args.judge_dir), labels, Path(args.newer_dir))
+    text = overview.build(Path(args.results_dir), Path(args.judge_dir), labels, [Path(d) for d in args.history])
     Path(args.out).write_text(text, encoding="utf-8")
     print(f"Wrote {args.out}")
     return 0
@@ -251,7 +251,15 @@ def cmd_judge(args: argparse.Namespace) -> int:
     results = load_results(Path(args.results))
     provider = _provider(args.mode, Path(args.recordings), args.provider)
     mechanisms = {fault.id: fault.mechanism for fault in CATALOGUE.values()}
-    records = judge.judge_results(results, provider, args.model, mechanisms)
+    cases = dataset.by_id()
+    incidents: dict[str, Incident] = {}
+
+    def incident_for(case_id: str) -> Incident:
+        if case_id not in incidents:
+            incidents[case_id] = build(cases[case_id]).run()[0]
+        return incidents[case_id]
+
+    records = judge.judge_results(results, provider, args.model, mechanisms, incident_for if args.with_tools else None)
     Path(args.out).write_text("".join(r.model_dump_json() + "\n" for r in records), encoding="utf-8")
     passed = sum(r.passed for r in records)
     print(f"Judged {len(records)} explanations with {args.model}: {passed} passed. Wrote {args.out}")
@@ -330,6 +338,9 @@ def _judging_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
     jd.add_argument("--recordings", default="recordings/judge")
     jd.add_argument("--provider", choices=["claude-code", "anthropic"], default="claude-code")
     jd.add_argument("--model", default="claude-opus-5-5")
+    jd.add_argument(
+        "--with-tools", action="store_true", help="judge v2: check every fact with the agent's read-only tools"
+    )
     lp = sub.add_parser("label-page", help="write a blind HTML page for labelling explanations by hand")
     lp.add_argument("results", nargs="+")
     lp.add_argument("--out", required=True)
@@ -339,15 +350,20 @@ def _judging_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
     bf.add_argument("results", nargs="+")
     bf.add_argument("--recordings-root", default="recordings/eval")
     ra = sub.add_parser("report-all", help="write one page with every measured result")
-    ra.add_argument("--results-dir", default="evals/results")
+    ra.add_argument("--results-dir", default="evals/results-v1.3", help="the current agent's results")
     ra.add_argument("--judge-dir", default="evals/judge")
     ra.add_argument(
         "--labels",
         nargs="*",
-        default=["evals/labels/owner.jsonl", "evals/labels/opus-audit.jsonl"],
+        default=["evals/labels/owner.jsonl", "evals/labels/opus-audit.jsonl", "evals/labels/opus-audit-v2.jsonl"],
         help="label files; each labeller is reported separately, and missing files are skipped",
     )
-    ra.add_argument("--newer-dir", default="evals/results-v1.2", help="results of a newer agent version, if any")
+    ra.add_argument(
+        "--history",
+        nargs="*",
+        default=["evals/results", "evals/results-v1.2"],
+        help="earlier agent versions' results, oldest first, each compared with the next",
+    )
     ra.add_argument("--out", default="evals/REPORT.md")
     rg = sub.add_parser("regrade", help="score stored results again with the current graders (no model calls)")
     rg.add_argument("results", nargs="+")

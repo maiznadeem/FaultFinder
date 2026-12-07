@@ -1,0 +1,48 @@
+{
+ "content": [
+  {
+   "text": "Check the configured max_attempts against the engineer's claim of 'dead-lettered after 5 attempts' (logs show attempts 3), then confirm the worker processed nothing else after 09:13:32.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "max_attempts|retry_base_s"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "group_by": "event",
+    "service": "worker",
+    "since": "09:13"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "event": "job.dead_lettered",
+    "limit": 10,
+    "order": "oldest",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c2674330-19e1-4eff-bba9-46777d865b9e",
+ "latency_ms": 5437.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 7114,
+  "input_tokens": 2,
+  "output_tokens": 522
+ }
+}

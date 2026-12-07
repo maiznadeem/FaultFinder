@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "Resubmitting the diagnosis with the whole input as one JSON string.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.95,
+    "culprit_deploy": "a278505",
+    "culprit_location": "shop/migrations/0003_drop_unused_indexes.sql:2",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "a278505",
+      "why": "Landed at 09:11:42, just before the first 503s (0 at 09:10, 55 at 09:11, about 250 per minute after), and drops idx_orders_customer and idx_order_items_order."
+     },
+     {
+      "kind": "log",
+      "ref": "16876",
+      "why": "POST /checkout 503 caused by PoolTimeout (pool size 5, in use 5), so checkout fails from pool exhaustion rather than its own fault."
+     },
+     {
+      "kind": "log",
+      "ref": "16871",
+      "why": "The worker also crashed on PoolTimeout, so the whole shared pool is saturated."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p50@09:12",
+      "why": "GET /orders p50 jumped from 1.3 ms to about 1096 ms, which is the signature of a full scan. Checkout p50 and payment_latency_p95 stayed roughly flat."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:11",
+      "why": "Pool in use went from 2-3 to 5 (the maximum) at 09:11 and stayed there."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:15",
+      "why": "Waiting requests went from 0 to 6 at 09:11 and kept climbing to 11 by 09:15."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:13",
+      "why": "recent_orders filters orders by customer_id, the column whose index was dropped."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts filters order_items by order_id, the column whose index was dropped."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- Restore indexes dropped in 0003: recent_orders filters orders by customer_id and item_counts filters order_items by order_id.\nCREATE INDEX idx_orders_customer ON orders (customer_id);\nCREATE INDEX idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_indexes.sql"
+     }
+    ],
+    "fix_rationale": "A new migration recreates the two indexes, so recent_orders and item_counts become index lookups again. GET /orders then holds connections for about a millisecond instead of about a second, the pool drains, and checkout stops timing out. Adding a migration is safer than editing 0003, which has already been applied. If the bulk import really needs the indexes gone, drop them only for the import and recreate them afterwards.",
+    "summary": "Deploy a278505 (09:11:42) added migration 0003, which drops idx_orders_customer and idx_order_items_order. It called them unused, but the API relies on them. db.recent_orders filters orders by customer_id and db.item_counts filters order_items by order_id, so both queries became full table scans. GET /orders p50 went from 1.3 ms to about 1100 ms. Each slow request holds a pooled connection for over a second. The pool has 5 connections, so it saturated (in use 5, waiting up to 11). Other requests, including POST /checkout, then hit PoolTimeout after 250 ms and returned 503. That is the 51% 5xx rate on checkout. The worker crashed on the same timeout. The payment provider is healthy and deploys ee90338 and 2130e91 are harmless."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8e406e1f-e2e3-402d-809a-2ef9c147651b",
+ "latency_ms": 22149.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 16758,
+  "cache_write_tokens": 17262,
+  "input_tokens": 4,
+  "output_tokens": 3275
+ }
+}

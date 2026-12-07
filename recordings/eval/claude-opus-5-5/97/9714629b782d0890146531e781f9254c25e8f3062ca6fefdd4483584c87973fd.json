@@ -1,0 +1,73 @@
+{
+ "content": [
+  {
+   "text": "Check payment latency and payment outcomes against pool in-use/waiting per minute, comparing before and after the 09:09:58 deploy and the 09:13 onset. This tells apart three causes: the deploy alone, a payment slowdown alone, or a payment slowdown made worse by the deploy. Also read the worker.crashed logs and look for pool and config changes.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:00"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:00"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:00"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "event": "worker.crashed",
+    "limit": 5,
+    "order": "oldest"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_5",
+   "input": {
+    "path_glob": "*",
+    "pattern": "pool|timeout"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "54caf759-391e-4eaf-9623-f167aae862de",
+ "latency_ms": 8633.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9901,
+  "input_tokens": 2,
+  "output_tokens": 862
+ }
+}

@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "The evidence points to deploy 0e604a8. It removed the max_attempts dead-lettering and the exponential backoff, so one poison sync_inventory job (2561) is retried every second forever, sits at the front of the queue and blocks everything behind it. I'm submitting the diagnosis with a fix that puts the old retry handling back.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.95,
+    "culprit_deploy": "0e604a8",
+    "culprit_location": "shop/worker.py:41-47",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "0e604a8",
+      "why": "The diff removes the max_attempts dead-letter branch and the exponential backoff, and re-queues failed jobs as due immediately after a 1s sleep."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:46",
+      "why": "retry_job is called with due time rt.now_ms() and no attempt limit, so a job that fails every time is reclaimed forever."
+     },
+     {
+      "kind": "log",
+      "ref": "14742",
+      "why": "At 09:10:02, job 2561 (sync_inventory) fails with ValueError '24 units' on attempt 1; this is the first job.retrying line."
+     },
+     {
+      "kind": "log",
+      "ref": "22303",
+      "why": "At 09:14:59 the same job 2561 is on attempt 298, about one retry per second. The worker is stuck on it."
+     },
+     {
+      "kind": "log",
+      "ref": "10549",
+      "why": "Before the deploy, an identical poison job (1814) was dead-lettered after 3 attempts, so the old logic contained it."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:14",
+      "why": "The queue grew from 0 at 09:09 to 1210 at 09:14, starting when job 2561 began looping."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:11",
+      "why": "435 jobs waiting, matching the alert reading."
+     },
+     {
+      "kind": "deploy",
+      "ref": "8158a02",
+      "why": "Only changes the receipt email text. It does not affect retry behavior and is not the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "This puts back the retry handling from before 0e604a8: backoff on retries and dead-lettering after max_attempts. A job that always fails, like 2561, is then removed after a few attempts and stops blocking the queue, and the worker can clear the backlog. The bad '24 units' payloads from the warehouse feed should be followed up separately, but they were harmless before this deploy.",
+    "summary": "Deploy 0e604a8 (marco, 09:08:28, 'Keep queue order when a job fails') replaced the worker's failure handling in shop/worker.py run_once. Before it, a failing job was rescheduled with exponential backoff and moved to dead_lettered after max_attempts. After it, a failing job is logged, the worker sleeps 1s, and the job is re-queued as due immediately (rt.now_ms()), with no attempt limit. When a malformed sync_inventory job arrived (job 2561, delta='24 units', which raises ValueError every time), the worker kept claiming that same job every second (298 attempts by 09:14:59) and processed nothing else. Normal jobs piled up behind it: queue_depth went 0 -> 209 -> 435 -> 695 -> 957 -> 1210 from 09:09 to 09:14, which fired QueueBacklog. The same kind of poison job showed up before the deploy (jobs 1019 and 1814) and was dead-lettered after 3 attempts without causing a backlog."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "0d5dbe22-a0cb-47a7-a246-bd4ecf2e40e0",
+ "latency_ms": 19652.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9490,
+  "input_tokens": 2,
+  "output_tokens": 2333
+ }
+}

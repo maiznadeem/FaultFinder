@@ -1,0 +1,38 @@
+{
+ "content": [
+  {
+   "text": "Check max_attempts in the config and list job 1908's worker lines to confirm how many attempts it took before it was dead-lettered. The engineer says 5; log 11549 shows attempts=3.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "max_attempts|retry_base_s"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "\"job_id\": 1908",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "5db34346-9a53-45ad-98b0-ce55d5742659",
+ "latency_ms": 5925.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 6767,
+  "input_tokens": 2,
+  "output_tokens": 575
+ }
+}

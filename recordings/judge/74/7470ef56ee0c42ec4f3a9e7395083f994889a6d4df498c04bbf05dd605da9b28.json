@@ -1,0 +1,67 @@
+{
+ "content": [
+  {
+   "text": "First I'll list the metrics and deploys, read shop/payments.py, search the logs for provider 503s and count /checkout requests by status. Together these test the onset time, the error type, the retry and exception path, and the size of the 5xx rate.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "path": "shop/payments.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "limit": 10,
+    "query": "503"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "level": "ERROR",
+    "limit": 10,
+    "order": "oldest",
+    "query": "payment"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "2757d6a6-8a4c-4866-96a2-dfd05d8a4ef4",
+ "latency_ms": 5080.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3480,
+  "input_tokens": 2,
+  "output_tokens": 499
+ }
+}

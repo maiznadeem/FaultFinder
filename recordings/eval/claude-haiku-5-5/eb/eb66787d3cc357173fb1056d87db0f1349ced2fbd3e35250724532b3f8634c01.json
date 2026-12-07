@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Evidence is sufficient. Deploy a8f88f5 removed the retry cap and dead-letter path, so poison job 3012 loops forever and, because claim_job orders by id, blocks the single worker. Submitting with a fix that restores the original bounded retry.",
+   "type": "text"
+  },
+  {
+   "id": "cc12_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.9,
+    "culprit_deploy": "a8f88f5",
+    "culprit_location": "shop/worker.py:42",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "a8f88f5",
+      "why": "Diff removes the max_attempts check, the backoff and the job.dead_lettered branch, and replaces them with a 1s sleep and an immediate requeue."
+     },
+     {
+      "kind": "log",
+      "ref": "18143",
+      "why": "First job.retrying line for job 3012 (sync_inventory, ValueError int() on '15 boxes') at 09:12:43, the first worker failure of the incident."
+     },
+     {
+      "kind": "log",
+      "ref": "25914",
+      "why": "Job 3012 still looping at 09:17:59 with attempts=316, far past max_attempts=3."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:14",
+      "why": "Queue grows from 28 to 1249 between 09:12 and 09:17, about 250 per minute, matching checkout.completed inflow of about 245 per minute, so the worker processes almost nothing else."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:17",
+      "why": "POST /checkout 5xx is zero across the window, so checkout is not failing."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:76",
+      "why": "claim_job takes the lowest-id due job, so the requeued job 3012 is always reclaimed first and blocks the queue."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:15",
+      "why": "max_attempts and retry_base_s are now referenced by no code path, confirming the cap was removed."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Restores the original bounded retry. With max_attempts=3, the next run of job 3012 (attempts already 316) takes the dead-letter branch, which frees the worker so queued jobs drain. Reverting the whole deploy would have the same effect. The dead-lettered sync_inventory delta is lost and must be re-applied once the upstream feed sends a valid integer. The source of the bad payload and payload validation are outside this change and need a separate follow-up.",
+    "summary": "Deploy a8f88f5 (09:11, marco, 'worker: retry failed jobs in place') replaced the bounded retry in shop/worker.py run_once with an immediate in-place requeue. It removed the max_attempts check, the exponential backoff and the job.dead_lettered branch, and added a 1s sleep plus a retry_job call with available time = now. Job 3012 (sync_inventory, delta '15 boxes', fails int()) now loops forever. claim_job orders by id, so job 3012 is reclaimed first every time and the single worker loop does almost no other work: queue_depth rises from 28 at 09:12 to 1249 at 09:17, about 250 per minute, matching checkout inflow of about 245 per minute, while job.retrying runs about 60 per minute. Checkout is healthy (no 5xx, payments ok), so the impact is delayed background work (receipt emails and inventory sync), not failed checkouts. No enqueue in shop code produces sync_inventory (only send_receipt is enqueued, shop/api.py:55), so the source of the bad payload is an outside feed or direct insert and is unresolved."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "328b612d-010d-453c-afa7-d2392c41baea",
+ "latency_ms": 53272.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 21685,
+  "input_tokens": 2,
+  "output_tokens": 12782
+ }
+}

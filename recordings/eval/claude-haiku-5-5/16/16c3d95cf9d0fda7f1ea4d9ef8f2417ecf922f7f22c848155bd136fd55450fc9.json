@@ -1,0 +1,40 @@
+{
+ "content": [
+  {
+   "text": "The evidence so far points to d80fdcc: the pool reached 5 in use at 09:09, right after the deploy, while payment latency was still normal (about 500 ms). The provider timeouts at 09:12 then stretch each held connection to about 3 s and turn the saturation into PoolTimeout 503s. Next I'll confirm that the waiting pool requests begin right after 09:09:39 with no failures yet, and check the worker's sync_inventory dead-letter as a separate, unrelated issue.",
+   "type": "text"
+  },
+  {
+   "id": "cc9_0",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "waiting",
+    "since": "09:09",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc9_1",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:08",
+    "until": "09:12"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "bc24e0ab-6150-4a43-acb2-ac694c8220f3",
+ "latency_ms": 18375.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 24922,
+  "input_tokens": 2,
+  "output_tokens": 3628
+ }
+}

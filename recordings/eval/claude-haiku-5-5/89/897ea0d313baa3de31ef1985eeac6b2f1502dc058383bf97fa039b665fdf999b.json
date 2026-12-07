@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "Submitting the diagnosis. Deploy 10e9cd4 (09:09:27) added a bundle discount lookup at shop/api.py:48 that only has keys 2 and 5, so 3-item carts raise KeyError before the order is created or charged. The per-minute 5xx counts equal the KeyError counts exactly. The fix is a minimal .get with a zero default, which stops the 500s without guessing the intended 3- and 4-item discount.",
+   "type": "text"
+  },
+  {
+   "id": "cc11_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.9,
+    "culprit_deploy": "10e9cd4",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "10e9cd4",
+      "why": "Adds BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12} and the unguarded lookup BUNDLE_DISCOUNT_PCT[len(items)] for multi-item carts, deployed at 09:09:27."
+     },
+     {
+      "kind": "log",
+      "ref": "13685",
+      "why": "First failure at 09:09:27.780: POST /checkout 500 with KeyError: 3 at shop/api.py line 48, right after the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "20169",
+      "why": "Failure at 09:13:55 with the same KeyError: 3 at line 48, showing the error persists through the window."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests{route=POST /checkout,status=5xx}@09:09",
+      "why": "Route-level 5xx goes from 0 at 09:08 to 49 at 09:09, then 91, 77, 83, 85, matching the KeyError counts."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:13",
+      "why": "Pool waiting is 0 in every minute from 09:00 to 09:13, so pool saturation does not cause the errors."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:11",
+      "why": "Pool in-use peaks at 2-3 connections, well below pool_size 5."
+     },
+     {
+      "kind": "deploy",
+      "ref": "749e56a",
+      "why": "Changes pool_timeout_ms from 250 to 300 in shop/config.toml at 09:11:40. It is a config change after the onset and does not match the KeyError."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "Defines BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12}, with no entry for 3 or 4 items."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "The faulty lookup: total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100 raises KeyError for any cart size not in the dict."
+     },
+     {
+      "kind": "log",
+      "ref": "13693",
+      "why": "Second failure at 09:09:28.101 with the same KeyError: 3, showing the failures begin within seconds of the deploy."
+     }
+    ],
+    "fix": [
+     {
+      "new": "total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get with a default of 0 means cart sizes without a configured discount (3 and 4 items) are charged full price instead of raising. This stops the 500s and keeps the 2- and 5-item discounts unchanged. It is a minimal change, but it changes pricing for 3- and 4-item carts, so the intended bundle percentages should be confirmed with the author. Reverting 10e9cd4 is an equally valid rollback if the author wants the discount feature removed for now.",
+    "summary": "Deploy 10e9cd4 (marco, 09:09:27) added a multi-product bundle discount in shop/api.py. Line 48 does total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100 for every cart with more than one item, but BUNDLE_DISCOUNT_PCT (line 12) only defines keys 2 and 5. Any checkout with 3 items raises KeyError: 3 at line 48, before the order is created or payment is charged. The unhandled KeyError maps to HTTP 500 via status_for in shop/routes.py. The first failure is log 13685 at 09:09:27.780, 0.8s after the deploy. The per-minute 500 counts from 09:09 (49, 91, 77, 83, 85) equal the KeyError: 3 counts exactly, and POST /checkout 5xx is about 34-36% of requests. No other exception type appears in the window. The pool-headroom deploy 749e56a and the logging deploy 910222e do not explain it: db_pool_waiting_max is 0 throughout, db_pool_in_use_max is 2-3, and no PoolTimeout (503) appears. By the code, 4-item carts would also hit this KeyError, but no KeyError: 4 lines appear in the window, so only 3-item failures are observed."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d0271206-b3e6-48be-b827-05083ecd7523",
+ "latency_ms": 20182.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18783,
+  "input_tokens": 2,
+  "output_tokens": 4336
+ }
+}

@@ -1,0 +1,78 @@
+{
+ "content": [
+  {
+   "text": "Break failed checkout requests down by exception type to test whether timeouts really succeed on retry and only the 503s turn into 502s. Also check the 503 wording in the logs, GET 5xx, the database pool and the sync_inventory claim.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "query": "/checkout",
+    "since": "09:07"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "limit": 10,
+    "query": "503",
+    "since": "09:08"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "level": "ERROR",
+    "limit": 10,
+    "query": "/checkout",
+    "since": "09:09"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "labels": {
+     "status": "5xx"
+    },
+    "name": "http_requests"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "name": "db_pool_waiting_max"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_5",
+   "input": {
+    "limit": 5,
+    "query": "sync_inventory"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "dbbdd1cc-0266-46e9-9798-ede7191470d3",
+ "latency_ms": 9292.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 7522,
+  "input_tokens": 2,
+  "output_tokens": 964
+ }
+}

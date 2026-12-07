@@ -1,0 +1,48 @@
+{
+ "content": [
+  {
+   "text": "Read shop/config.toml to get the retry count and work out the longest time a checkout can hold a connection. Check 5xx on GET /orders to show the failures spread beyond checkout. Then submit: the cause is c4cbaad and the trigger is the provider slowdown; the fix moves the payment call back outside the database connection.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "path": "shop/config.toml"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_requests",
+    "since": "09:00"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_2",
+   "input": {
+    "event": "request.failed",
+    "group_by": "path",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c45c87e9-a3cb-4f8f-8581-7e05a9f4678f",
+ "latency_ms": 19208.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14363,
+  "input_tokens": 2,
+  "output_tokens": 2019
+ }
+}

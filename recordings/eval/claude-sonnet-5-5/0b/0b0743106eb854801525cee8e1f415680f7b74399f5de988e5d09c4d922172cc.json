@@ -1,0 +1,54 @@
+{
+ "content": [
+  {
+   "text": "Read shop/db.py and search the config for max_attempts/retry_base_s to confirm that claim_job re-picks the immediately-due failing job, which blocks the single worker. Also check that job.dead_lettered never appears.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "path": "shop/db.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "path_glob": "*",
+    "pattern": "max_attempts|retry_base_s"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "group_by": "event",
+    "query": "3231",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "event": "job.dead_lettered",
+    "limit": 5
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8bffb1d4-9aa2-4749-81ae-4bd90495a554",
+ "latency_ms": 7776.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 8963,
+  "input_tokens": 2,
+  "output_tokens": 743
+ }
+}

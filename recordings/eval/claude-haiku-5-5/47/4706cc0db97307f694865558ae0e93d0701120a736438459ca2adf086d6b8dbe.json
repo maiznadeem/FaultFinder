@@ -1,0 +1,65 @@
+{
+ "content": [
+  {
+   "text": "Confirm the payment-failure timeline per minute, check that the worker queue is not backing up checkout, and check the checkout 5xx series on its own. Then submit, with the provider as the likely root cause and no code change to our deploys.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "group_by": "event",
+    "query": "payments.charge_failed",
+    "since": "09:00:00",
+    "until": "09:15:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_2",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_3",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "503",
+    "since": "09:09:00",
+    "until": "09:11:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "6aa585ec-5ba2-4ea4-81b1-23f5fc270755",
+ "latency_ms": 12629.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18248,
+  "input_tokens": 2,
+  "output_tokens": 2451
+ }
+}

@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "Submitting the diagnosis now. The evidence is consistent: deploy 8f3765d removed the dead-letter and backoff path and retries in place. Job 2686 keeps failing on a ValueError, and because claim_job orders by id, it is re-claimed ahead of every other job, starving the queue. The earlier pool-timeout deploy c12fb02 is ruled out by the flat db_pool_waiting_max metric.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.9,
+    "culprit_deploy": "8f3765d",
+    "culprit_location": "shop/worker.py:42-47",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "8f3765d",
+      "why": "Removes the max_attempts dead-letter branch and the backoff retry_base_s path, and retries immediately with rt.sleep_ms(1000) and rt.now_ms() as the next available time."
+     },
+     {
+      "kind": "log",
+      "ref": "15849",
+      "why": "First job.retrying for job 2686 at 09:10:58, with ValueError invalid literal for int() on '39 boxes', attempts=1."
+     },
+     {
+      "kind": "log",
+      "ref": "23225",
+      "why": "Same job 2686 still retrying at 09:15:59 with attempts=302. It was never dead-lettered, which shows the cap is gone."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:11",
+      "why": "Queue depth jumps from 0 at 09:10 to 200 at 09:11, then grows to 440, 688, 902, and 1125 by 09:15."
+     },
+     {
+      "kind": "log",
+      "ref": "15849",
+      "why": "job.retrying count is 60 per minute from 09:11 to 09:15, which matches one job per second, one worker pinned on job 2686."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:72-80",
+      "why": "claim_job takes the oldest due queued job ORDER BY id, and retry_job sets available_ms to now, so job 2686 is reclaimed first every time."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:19-23",
+      "why": "sync_inventory calls int(payload['delta']) on the warehouse feed. Bad data makes a permanent ValueError, not a transient error, so retrying can never succeed."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:12",
+      "why": "DB pool waiting stays at 0 for the whole window, so the pool timeout change in c12fb02 is not the cause."
+     },
+     {
+      "kind": "log",
+      "ref": "23229",
+      "why": "Checkout and HTTP volume stay steady through 09:15 with no charge_failed spike, so this is not a payment or HTTP-path problem."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:16",
+      "why": "max_attempts = 3 and retry_base_s = 2 are the settings the 8f3765d change bypasses."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Reverting the except block to the pre-8f3765d logic restores the attempt cap of 3 and the exponential backoff. Job 2686 is then dead-lettered after three failures and stops holding the single worker, so the rest of the queue drains. The backoff also means a failing job no longer gets reclaimed ahead of everything else each second. The bad sync_inventory payload still needs to be fixed or dropped separately, and the warehouse feed's '39 boxes' value should be investigated. That is a data problem and not part of this code change.",
+    "summary": "Deploy 8f3765d (09:08:46, 'worker: retry failed jobs in place') replaced the worker's failure handling in shop/worker.py. The old path dead-lettered a job after max_attempts (3) and otherwise scheduled a backed-off retry. The new path re-queues the job immediately with no attempt cap and no backoff, and sleeps 1s in the worker. Job 2686 (kind sync_inventory) raises ValueError on int('39 boxes') every time it runs. It is retried about once per second (302 job.retrying lines, all job 2686, attempts 1 through 302, none dead-lettered). claim_job picks the lowest-id due job, so this job is reclaimed ahead of everything else. One worker is pinned to it, the queue grows from 0 at 09:10 to 1125 at 09:15, and the QueueBacklog alert fires. The bad payload is a poison pill. The retry-in-place change turns one unparseable job into a permanent head-of-line block."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f2d58377-6cab-4455-94d8-19f4153ae1d7",
+ "latency_ms": 23526.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16862,
+  "input_tokens": 2,
+  "output_tokens": 5307
+ }
+}

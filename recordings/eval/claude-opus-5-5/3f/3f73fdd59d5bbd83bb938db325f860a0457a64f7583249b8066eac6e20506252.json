@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: deploy b6858ca (config timeout 1500\u2192150 ms) is the cause. The provider's p95 latency was steady at about 435\u2013560 ms before the change, so 150 ms can't cover it. The fix sets the timeout back to 1500.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "config_change",
+    "confidence": 0.96,
+    "culprit_deploy": "b6858ca",
+    "culprit_location": "shop/config.toml:8",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "b6858ca",
+      "why": "Diff changes payments timeout_ms from 1500 to 150 at 09:08:13, the same moment errors begin."
+     },
+     {
+      "kind": "log",
+      "ref": "11822",
+      "why": "First checkout failure, at 09:08:13.871 right after the deploy: PaymentTimeout 'did not answer within 150 ms', returned as 502."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:05",
+      "why": "Provider p95 was 561 ms before the deploy (435-561 ms across 09:00-09:07), so a 150 ms timeout cannot cover normal latency."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:09",
+      "why": "After the deploy p95 is pinned at exactly 150 ms, which is the timeout cap, not a real provider slowdown."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Timeouts jumped from 0 to 422/min while ok calls fell to 12; total calls roughly doubled because each request retries once."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:08",
+      "why": "Checkout status counts: 0 x 502 through 09:07, then 186 x 502 at 09:08 rising to 235 at 09:12, with 200s falling from about 240 to about 14 per minute."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "The charge call uses config timeout_ms directly and re-raises PaymentTimeout after the last retry."
+     }
+    ],
+    "fix": [
+     {
+      "new": "timeout_ms = 1500\n",
+      "old": "timeout_ms = 150\n",
+      "path": "shop/config.toml"
+     }
+    ],
+    "fix_rationale": "Setting the payments timeout back to 1500 ms puts it well above the provider's normal p95 of about 435-560 ms, so charges complete again. This is exactly the change b6858ca made, reversed. The worker ValueError dead-letters (logs 3770 and 6891) are an unrelated earlier issue and do not touch checkout.",
+    "summary": "Deploy b6858ca (09:08:13) changed shop/config.toml [payments] timeout_ms from 1500 to 150. Before the deploy, the payment provider's p95 latency was steady at about 435-560 ms, well above 150 ms. After the deploy, nearly every charge hit the new timeout. The retry (max_retries=1) timed out too, so payments.charge raised PaymentTimeout and POST /checkout returned 502. Checkout 5xx went from 0 to about 95% starting at 09:08. The provider itself did not slow down; the timeout was set too tight."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "723fad8a-3ff5-431a-8ae6-ec0e8d1ebd69",
+ "latency_ms": 13705.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9953,
+  "input_tokens": 2,
+  "output_tokens": 1470
+ }
+}

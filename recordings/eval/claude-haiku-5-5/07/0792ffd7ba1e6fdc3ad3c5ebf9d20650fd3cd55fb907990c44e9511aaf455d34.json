@@ -1,0 +1,84 @@
+{
+ "content": [
+  {
+   "text": "Enough evidence to conclude: the payment provider degraded at 09:05-09:06 and hard-failed from 09:10, and none of our deploys changed the payment call path. Submitting the diagnosis with no code fix, since the fault lies outside this codebase.",
+   "type": "text"
+  },
+  {
+   "id": "cc8_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.8,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:05",
+      "why": "p95 provider latency jumped to 963 ms from a 500 ms baseline, then 1027 ms at 09:06."
+     },
+     {
+      "kind": "log",
+      "ref": "8625",
+      "why": "First provider timeout (payments.charge_failed) at 09:06:03, before any payment-path deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "p95 pinned at the 1500 ms timeout ceiling from 09:10 through 09:14."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Provider calls switched to 278 timeouts and 47 errors per minute, from 0 before 09:10."
+     },
+     {
+      "kind": "log",
+      "ref": "14615",
+      "why": "Provider itself returned 503 Service Unavailable at 09:10:07.388; the 503 text originates from the provider response."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "Passes straight through to the provider with timeout_ms=1500; no retry or timeout change in the deployed code."
+     },
+     {
+      "kind": "deploy",
+      "ref": "63193ab",
+      "why": "Only adds amount_cents to a warning log line (shop/payments.py:15); it cannot alter payment outcomes."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "DB pool waiting was 0 in every minute of the window, so the database is not the cause."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:10",
+      "why": "POST /checkout 2xx fell to 85/min and 5xx rose to 145/min, while request volume stayed flat near 230-250/min."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/routes.py:21",
+      "why": "Maps PaymentDeclined to HTTP 502, which is why provider 503s surface to clients as 502 at checkout."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No code change of ours caused this, and reverting the three deploys would not restore payments. The fix lies with the payment provider: escalate to them and confirm their incident. Mitigations are outside this review, such as failing over to a secondary provider or temporarily disabling checkout. Note that our code labels provider 503s as PaymentDeclined, which is misleading naming but not the cause.",
+    "summary": "External payment provider degradation, not a change of ours. Provider p95 latency rose from about 500 ms baseline to 963 ms at 09:05 and 1027 ms at 09:06, with the first provider timeouts at 09:06 (logs 8625, 9349). From 09:10 it sat at the 1500 ms timeout ceiling, with 278-327 timeouts/min and 33-47 provider 503s/min. Each failure in shop/payments.py:13 is re-raised by shop/api.py:47-51 and mapped to HTTP 502 by shop/routes.py:21-22, so POST /checkout 2xx fell from about 250/min to about 85/min and 5xx rose to about 145/min (about 60%) at 09:10. The deploys in the window do not touch the payment call path: 6fedd01 (09:05:11) changes a receipt email subject in worker.py, 63193ab (09:09:47) only adds amount_cents to a log line, and a58192b (09:10:52) changes product_ttl_s only. DB pool waiting stayed at 0 and checkout request volume did not spike, so load and DB are ruled out."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "405784f6-711e-4446-8e0b-8b01f0c3720f",
+ "latency_ms": 21177.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 24732,
+  "input_tokens": 2,
+  "output_tokens": 4605
+ }
+}

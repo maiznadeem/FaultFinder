@@ -1,0 +1,68 @@
+{
+ "content": [
+  {
+   "text": "Check the config values (max_attempts, retry_base_s), whether any job.retry_scheduled or job.dead_lettered lines exist between 09:00 and 09:18, and job 3231's payload and first retry.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "path_glob": "*",
+    "pattern": "max_attempts|retry_base_s"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "event": "job.retry_scheduled",
+    "limit": 5,
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "event": "job.dead_lettered",
+    "limit": 5,
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "3231"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "def run_once|sleep_ms"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "68afabf5-87f7-4e33-8c4f-73bddb1d39d3",
+ "latency_ms": 6621.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 5285,
+  "input_tokens": 2,
+  "output_tokens": 635
+ }
+}

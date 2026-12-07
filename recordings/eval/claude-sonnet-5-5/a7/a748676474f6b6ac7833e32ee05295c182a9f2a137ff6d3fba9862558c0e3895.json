@@ -1,0 +1,32 @@
+{
+ "content": [
+  {
+   "text": "Query the real http_requests metric for POST /checkout 5xx to get a valid metric citation, then resubmit the diagnosis with that reference.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:05",
+    "until": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "354d7a2f-36de-4571-9583-8c4049fa173c",
+ "latency_ms": 3920.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10447,
+  "input_tokens": 2,
+  "output_tokens": 377
+ }
+}

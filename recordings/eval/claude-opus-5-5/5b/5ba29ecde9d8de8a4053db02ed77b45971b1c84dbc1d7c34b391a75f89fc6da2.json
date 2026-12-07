@@ -1,0 +1,57 @@
+{
+ "content": [
+  {
+   "text": "Read the diff for deploy 37ac165, the only worker change, which went out just before retries started at 09:10. Check queue_depth over time and read some job.retrying lines to see whether the same jobs keep failing and blocking the queue.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "37ac165"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "queue_depth"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "event": "job.retrying",
+    "limit": 15,
+    "order": "oldest",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "limit": 30,
+    "order": "oldest",
+    "service": "worker",
+    "since": "09:07",
+    "until": "09:10:30"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "861c1680-633e-4d7d-b69e-778863517549",
+ "latency_ms": 5421.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 5279,
+  "input_tokens": 2,
+  "output_tokens": 512
+ }
+}

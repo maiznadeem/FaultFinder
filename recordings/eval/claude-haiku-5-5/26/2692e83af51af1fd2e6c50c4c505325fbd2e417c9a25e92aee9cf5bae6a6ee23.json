@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "The evidence already points to deploy 97ae5e4: it moved payments.charge inside the 5-connection pool block in checkout, so slow payment calls hold connections. The payment slowdown at 09:14 is the trigger, and the deploy is the amplifier. I am submitting the diagnosis with a fix that restores the pre-deploy structure, so the connection is released before the payment call.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "97ae5e4",
+    "culprit_location": "shop/api.py:41",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "97ae5e4",
+      "why": "The diff claims docstrings only, but it moves payments.charge and the status updates inside the single pooled connection block in checkout (api.py:41-57)."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:50",
+      "why": "payments.charge runs while the pooled connection from line 41 is held; it can take up to 2 x 1500 ms plus a 200 ms backoff."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:11",
+      "why": "The pool reached 5 of 5 in use at 09:11, two minutes after the deploy and three minutes before the 5xx began."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:15",
+      "why": "Waiters reached 6 to 7 per minute from 09:15, showing sustained exhaustion."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:14",
+      "why": "Payment p95 jumped from about 500 ms to 982 ms at 09:14 and reached about 1.4 to 1.5 s by 09:17 to 09:18. This is the external trigger."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:14",
+      "why": "Payment timeouts started at 09:14 and rose to 12 per minute by 09:18."
+     },
+     {
+      "kind": "log",
+      "ref": "21366",
+      "why": "POST /checkout returned 503 with PoolTimeout after 250 ms waiting for a connection (in use 5, waiting 1) at 09:14:54."
+     },
+     {
+      "kind": "log",
+      "ref": "21416",
+      "why": "GET /orders returned 503 with PoolTimeout at list_orders (api.py:28), showing that the shared pool starves reads too."
+     },
+     {
+      "kind": "log",
+      "ref": "21539",
+      "why": "payments.charge_failed at 09:15:00 says the provider did not answer within 1500 ms, which holds a connection for the full timeout."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:4",
+      "why": "pool_size is 5 with pool_timeout_ms 250. The payment timeout of 1500 ms with one retry is far longer than the pool wait, so the connection cannot be held across the call."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        order_id = db.create_order(conn, customer_id, items, unit_prices, total, rt.now_ms())\n\n    try:\n        charge_id = payments.charge(rt, order_id, total)\n    except (PaymentTimeout, PaymentDeclined):\n        with rt.pool.connection() as conn:\n            db.set_status(conn, order_id, \"payment_failed\")\n        raise\n\n    with rt.pool.connection() as conn:\n        db.set_status(conn, order_id, \"paid\", charge_id)\n        db.enqueue(\n            conn, \"send_receipt\", {\"order_id\": order_id, \"customer_id\": customer_id, \"total_cents\": total}, rt.now_ms()\n        )\n    rt.log.info(",
+      "old": "        order_id = db.create_order(conn, customer_id, items, unit_prices, total, rt.now_ms())\n        # Reuse the connection for the status updates instead of checking out two more.\n        try:\n            charge_id = payments.charge(rt, order_id, total)\n        except (PaymentTimeout, PaymentDeclined):\n            db.set_status(conn, order_id, \"payment_failed\")\n            raise\n        db.set_status(conn, order_id, \"paid\", charge_id)\n        db.enqueue(\n            conn, \"send_receipt\", {\"order_id\": order_id, \"customer_id\": customer_id, \"total_cents\": total}, rt.now_ms()\n        )\n    rt.log.info(",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restoring the pre-deploy structure releases the pooled connection before payments.charge, so a slow provider only delays the checkout request and no longer drains the pool for GET /orders. Checkout takes a second short connection for the status and receipt writes, which is what the code did before 97ae5e4. The docstring-only intent of the deploy is unchanged. This is the smallest change that removes the hold across the payment call. Recovering the already-stuck requests also depends on the provider recovering.",
+    "summary": "Deploy 97ae5e4 (09:11:39, 'docstrings, no functional change') actually restructured checkout: payments.charge (up to 2 attempts x 1500 ms timeout plus a 200 ms sleep) now runs inside the pooled connection block in shop/api.py, which had previously been released before the payment call. The pool has only 5 connections and a 250 ms checkout wait. Before the deploy, a checkout held a connection for a few ms. After it, each checkout holds one for the full payment round trip. db_pool_in_use_max reached 5 at 09:11, right after the deploy, with waiters appearing at the same time. At 09:14 the external payment provider slowed (payment_latency_p95 about 500 ms to 982 ms, rising to about 1.4-1.5 s; payment timeouts appearing). Each slow checkout then pinned a connection for seconds, so checkouts and GET /orders queued past the 250 ms pool timeout and returned 503 PoolTimeout. That produces the GET /orders 5xx ratio above 5%. The payment slowdown is the trigger, but the deploy turned a slow provider into pool exhaustion for every route. The sync_inventory ValueError (log 9352) is an unrelated worker dead-letter and is not part of this incident."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "96606600-4542-47cc-ac29-78c33f7e9d2b",
+ "latency_ms": 28288.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 20314,
+  "input_tokens": 2,
+  "output_tokens": 6343
+ }
+}

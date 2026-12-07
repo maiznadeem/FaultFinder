@@ -1,0 +1,84 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the diagnosis with 10 evidence items and valid metric refs (name@minute, e.g. http_latency_p95@09:10 and http_requests@09:11). The root cause is unchanged: a payment provider slowdown starting at 09:10, with no change of ours responsible.",
+   "type": "text"
+  },
+  {
+   "id": "cc10_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.75,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 latency pins at the 1500 ms client timeout from 09:10 onward, versus about 490 ms at 09:09."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Timeouts jump to 136 and errors to 21 in the first minute, and ok calls drop from about 253 to 175."
+     },
+     {
+      "kind": "log",
+      "ref": "15100",
+      "why": "The provider returned 503 Service Unavailable on a charge at 09:10:30.027Z, the first provider-side error in the window."
+     },
+     {
+      "kind": "log",
+      "ref": "15123",
+      "why": "Checkout returns 502 with PaymentTimeout raised from shop/api.py:47 after the retry is exhausted."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:10",
+      "why": "POST /checkout p95 latency rises to about 3203 ms, which equals two 1500 ms timeouts plus the 200 ms retry sleep."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout 5xx is 151 against 87 2xx, a 63 percent error ratio, and the step starts at 09:10."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:14",
+      "why": "Zero pool waiters across the whole window, so the DB pool is not the bottleneck."
+     },
+     {
+      "kind": "deploy",
+      "ref": "6c3f5d8",
+      "why": "The only pool-related change (pool_timeout_ms 250 to 300) landed at 09:11:53, after the 09:10 onset, and pool metrics stay healthy, so it is ruled out."
+     },
+     {
+      "kind": "deploy",
+      "ref": "952d729",
+      "why": "The diff only adds amount_cents to a warning log line in shop/payments.py:15, which does not change timeouts, retries, or the provider call."
+     },
+     {
+      "kind": "deploy",
+      "ref": "ce203fd",
+      "why": "The diff only changes the product cache TTL from 120 to 180 in shop/config.toml, which is unrelated to checkout payments."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No code or config change of ours caused this, and reverting the 09:05 or 09:11 deploys would not restore payment success. The fix lies with the payment provider or in operational mitigation, such as checking the provider status page, failing over to a secondary provider if one exists, or deciding whether to tune the 1500 ms timeout and single retry during the outage. Those are operator decisions, so no code edit is proposed. Confirm the provider-side incident with the vendor before closing.",
+    "summary": "Root cause is an external slowdown at the payment provider starting at 09:10, not a change of ours. From 09:10 payment_latency_p95 pins at the 1500 ms client timeout (about 490 ms at 09:09), and the provider begins returning 503s. Timeouts jump to 136 and then 300+ per minute, and successful payment calls fall from about 253 to about 90-100 per minute. Each failed charge is retried once (max_retries=1, shop/payments.py:10-18), so a failing checkout takes about 1500+200+1500 ms, which matches POST /checkout http_latency_p95 of about 3203 ms from 09:10. The checkout then fails with 502 at shop/api.py:47, and the POST /checkout 5xx ratio reaches about 63 percent at 09:11 and stays there. Only the payment route fails: GET routes show zero 5xx. In the window, all ERROR exceptions are PaymentTimeout or PaymentDeclined except one ValueError at 09:02, which predates onset and is unrelated. The 09:05 deploys do not touch the charge path (952d729 adds a log field, ce203fd changes only the product cache TTL). The 09:11:53 pool deploy 6c3f5d8 landed after onset, and pool waiting stayed at zero with in-use at 2-3 of 5, so local resource exhaustion is ruled out. Platform logs contain no provider incident event, so the provider cause is inferred from timing and symptoms, not confirmed."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c231d3e5-1dd7-4b75-a629-c8dd6de5541f",
+ "latency_ms": 13359.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 23202,
+  "input_tokens": 2,
+  "output_tokens": 3198
+ }
+}

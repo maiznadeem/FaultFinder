@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "The evidence is complete, so I'm submitting the diagnosis. Deploy 03e0c19 cut the payments timeout from 1500 ms to 150 ms, below the provider's normal ~480 ms p95, so nearly every charge times out and the 502s follow. The fix is to restore 1500 ms, which a person should review before it is applied.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "config_change",
+    "confidence": 0.93,
+    "culprit_deploy": "03e0c19",
+    "culprit_location": "shop/config.toml:8",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "03e0c19",
+      "why": "Changes shop/config.toml [payments] timeout_ms from 1500 to 150 at 09:10:51, just before the 502s begin."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "The live config has timeout_ms = 150, the value that causes the timeouts."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "The charge call passes settings[\"timeout_ms\"] straight to the provider client, so the 150 ms limit applies to every charge."
+     },
+     {
+      "kind": "log",
+      "ref": "15667",
+      "why": "First 502 at 09:10:51.856Z: PaymentTimeout, 'did not answer within 150 ms', from shop/api.py:47."
+     },
+     {
+      "kind": "log",
+      "ref": "9605",
+      "why": "At 09:06:33, before the deploy, a charge timed out at the old 1500 ms limit, so the provider was not reliably fast; the 150 ms limit is far tighter than the 1500 ms it was set to before."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:05",
+      "why": "Provider p95 latency was about 499 ms before the deploy, well above 150 ms."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 latency was about 481 ms in the minute before the change, so it was flat across the deploy and did not slow down."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:11",
+      "why": "Outcome=timeout is 427 with ok at 17. Before 09:09 timeouts were 0-1 per minute and ok was ~225-270."
+     },
+     {
+      "kind": "log",
+      "ref": "15667",
+      "why": "Log count by status: 502s went from 0 (09:09) to 32 (09:10) and 211 (09:11), while 200s dropped from ~226 to 17."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/routes.py:20",
+      "why": "Maps PaymentTimeout to HTTP 502, which explains why the timeout shows up as the 5xx on POST /checkout."
+     }
+    ],
+    "fix": [
+     {
+      "new": "timeout_ms = 1500",
+      "old": "timeout_ms = 150",
+      "path": "shop/config.toml"
+     }
+    ],
+    "fix_rationale": "Restore the pre-deploy timeout of 1500 ms. That value is well above the provider's normal ~480 ms p95 and matched the stable behaviour before 09:10, so charges succeed again and the 5xx ratio returns to baseline. Keeping 150 ms as a fail-fast setting is not viable while provider p95 is about 480 ms. If fail-fast is still wanted, it needs a value above observed p95 with headroom, tested against real provider latency. The edit is for a human to review, not to apply automatically.",
+    "summary": "Deploy 03e0c19 (dana, 09:10:51, 'Fail fast on slow payment calls') changed shop/config.toml [payments] timeout_ms from 1500 to 150. The payment provider has been answering in about 460-520 ms (payment_latency_p95 ~480 ms from 09:00 to 09:10), so with a 150 ms client timeout almost every charge times out. payments.charge retries once (max_retries=1) and then re-raises PaymentTimeout, which routes.py maps to HTTP 502. Timeouts start at 09:10 (69 in that minute, 427 at 09:11, ~450-475 after). 502s go from 0 to 32 at 09:10 and 200+ per minute after that, so /checkout 5xx goes to about 92%. The provider itself did not slow down. The 'latency' only looks like 150 ms afterwards because the client gives up at the timeout. The 502 exceptions are all PaymentTimeout, so this is not a different fault."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "dce6a445-56be-467f-a4b7-98c586e1933c",
+ "latency_ms": 16928.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 13330,
+  "input_tokens": 2,
+  "output_tokens": 3497
+ }
+}

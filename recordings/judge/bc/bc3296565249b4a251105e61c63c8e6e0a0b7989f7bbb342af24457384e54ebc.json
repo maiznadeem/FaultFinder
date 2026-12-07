@@ -1,0 +1,66 @@
+{
+ "content": [
+  {
+   "text": "Check whether deploy 0e55e9a dropped the indexes and whether any statistics refresh event appears in the logs. This decides whether the engineer's root cause matches the reference.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "0e55e9a"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "limit": 20,
+    "query": "statistic"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "limit": 30,
+    "order": "oldest",
+    "service": "platform",
+    "since": "09:05",
+    "until": "09:13"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_latency_p95",
+    "since": "09:05",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b4cb7342-c95c-4f88-9884-8b98e1ecb954",
+ "latency_ms": 5637.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3670,
+  "input_tokens": 2,
+  "output_tokens": 579
+ }
+}

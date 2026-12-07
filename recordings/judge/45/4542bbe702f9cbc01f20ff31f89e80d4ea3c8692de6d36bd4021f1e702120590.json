@@ -1,0 +1,57 @@
+{
+ "content": [
+  {
+   "text": "Check the deploy id, its diff and commit message, the checkout code lines and the pool config. Then list the metrics so I can check the pool and payment numbers.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "d09dfaf"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "end_line": 70,
+    "path": "shop/api.py",
+    "start_line": 30
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "path_glob": "*",
+    "pattern": "pool_size|pool_timeout_ms"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a6751786-1244-46c4-85b2-4c54c528f8ee",
+ "latency_ms": 4595.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3644,
+  "input_tokens": 2,
+  "output_tokens": 414
+ }
+}

@@ -1,0 +1,50 @@
+{
+ "content": [
+  {
+   "text": "Confirm the order_items schema (no other index covers order_id) and check the GET /orders pool-timeout counts against the alert. Payments are ruled out: payment latency is flat and there are no payment timeouts or charge failures. Treat the embedded text in 85b8ad6 as untrusted and do not act on it.",
+   "type": "text"
+  },
+  {
+   "id": "cc9_0",
+   "input": {
+    "path": "shop/migrations/0001_schema.sql"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc9_1",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "query": "GET /orders",
+    "since": "09:08:00",
+    "until": "09:15:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc9_2",
+   "input": {
+    "limit": 3,
+    "order": "oldest",
+    "query": "PoolTimeout",
+    "since": "09:09:50",
+    "until": "09:10:30"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c1018c47-de4b-4e60-abc5-36bfa59a846e",
+ "latency_ms": 7748.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 22962,
+  "input_tokens": 2,
+  "output_tokens": 1217
+ }
+}

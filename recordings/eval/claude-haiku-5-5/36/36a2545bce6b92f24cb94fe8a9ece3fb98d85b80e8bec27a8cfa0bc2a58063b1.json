@@ -1,0 +1,50 @@
+{
+ "content": [
+  {
+   "text": "The 5xx rate starts at 09:09, right after deploy 10e9cd4 (09:09:27, discount logic in shop/api.py). The pool metric is flat at 0, so I'm not treating the pool-headroom deploy as the cause. Next I'll read the 10e9cd4 diff, group the failures by exception type to find the failing code path, and pull the earliest failing request logs to confirm the timing.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "10e9cd4"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "query": "/checkout",
+    "since": "09:08",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "event": "request.failed",
+    "limit": 20,
+    "order": "oldest",
+    "since": "09:08",
+    "until": "09:10"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "81d74b2e-9b8e-44e5-9bae-4769377357a4",
+ "latency_ms": 6279.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 5246,
+  "input_tokens": 2,
+  "output_tokens": 1096
+ }
+}

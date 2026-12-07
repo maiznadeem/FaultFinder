@@ -1,0 +1,52 @@
+{
+ "content": [
+  {
+   "text": "Errors began ~09:10 right after deploy 803f42a (api.py, 09:10:25), with pool exhaustion (5/5 in use). Read that diff and check pool/DB metrics to confirm connection leak.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "803f42a"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:07"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "db_queries_per_request",
+    "since": "09:07"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "path": "shop/api.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "2f9b1bda-a290-458b-87ae-510946274f9b",
+ "latency_ms": 3729.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 8318,
+  "input_tokens": 2,
+  "output_tokens": 328
+ }
+}

@@ -1,0 +1,54 @@
+{
+ "content": [
+  {
+   "text": "Errors began at 09:09, one minute after deploy 4c3f03b (09:08:53, shop/payments.py). Next I'll read that diff and check the payment metrics, to see whether the deploy or the provider caused the timeouts.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "4c3f03b"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:05",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:05",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "path": "shop/payments.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3172ac74-bcb3-4b0d-9f63-3dac660d8b4f",
+ "latency_ms": 4082.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10234,
+  "input_tokens": 2,
+  "output_tokens": 355
+ }
+}

@@ -1,0 +1,35 @@
+{
+ "content": [
+  {
+   "text": "The evidence fits ec727f7: the drop at 09:10 coincides with GET /orders p95 rising from 1.5ms to about 1250ms, and pool saturation follows. Next I'll read the pool config and search for how migrations are applied, so any fix is a new migration that actually runs.",
+   "type": "text"
+  },
+  {
+   "id": "cc9_0",
+   "input": {
+    "path": "shop/config.toml"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc9_1",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "executescript|CREATE INDEX|DROP INDEX|schema_version|migrations"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "394c8158-4663-452e-93b8-b5c19c2d54f7",
+ "latency_ms": 11144.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 20512,
+  "input_tokens": 2,
+  "output_tokens": 1979
+ }
+}

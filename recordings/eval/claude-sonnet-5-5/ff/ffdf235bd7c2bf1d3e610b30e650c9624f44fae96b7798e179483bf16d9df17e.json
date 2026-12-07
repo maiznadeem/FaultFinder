@@ -1,0 +1,60 @@
+{
+ "content": [
+  {
+   "text": "Errors began at 09:10, right after deploys 63193ab (payments.py, 09:09:47) and a58192b (config.toml, 09:10:52). Next I'll read both diffs, check payment metrics and the settings timeout_ms.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "63193ab"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "a58192b"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "path": "shop/payments.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "caa0f0ba-6ef7-4a30-8c7f-da08eb44609e",
+ "latency_ms": 3879.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 8055,
+  "input_tokens": 2,
+  "output_tokens": 365
+ }
+}

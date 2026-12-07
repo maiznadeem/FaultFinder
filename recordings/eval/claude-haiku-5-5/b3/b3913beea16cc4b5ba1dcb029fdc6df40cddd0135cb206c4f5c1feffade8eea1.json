@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "The evidence already points to one cause. The first 500 (log 14157, 09:09:44.037) follows deploy a91b619 by one second, and the KeyError: 3 at shop/api.py:48 is a lookup into a table with only keys 2 and 4. Deploy a3b3656 is comment-only, 6fedd01 touches only worker.py, and the DB pool metric is flat at 0. Submitting the diagnosis with a minimal revert of the discount lines.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.92,
+    "culprit_deploy": "a91b619",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "log",
+      "ref": "14157",
+      "why": "First 500 on POST /checkout at 09:09:44.037, traceback KeyError: 3 at shop/api.py line 48, one second after the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "14184",
+      "why": "Another 500 with the same KeyError: 3 at 09:09:45.130, showing the failure repeats for every such cart."
+     },
+     {
+      "kind": "deploy",
+      "ref": "a91b619",
+      "why": "Adds if len(items) > 1: total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100, with a table holding only keys 2 and 4."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "BUNDLE_DISCOUNT_PCT = {2: 5, 4: 10} has no entry for 3 items or for 5 or more."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "The discount lookup that raises KeyError, executed before db.create_order."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:11",
+      "why": "Stays at 0 through the incident, which rules out database pool exhaustion as the cause."
+     },
+     {
+      "kind": "deploy",
+      "ref": "a3b3656",
+      "why": "Only a comment added to config.toml, so it cannot produce a KeyError in the checkout path."
+     }
+    ],
+    "fix": [
+     {
+      "new": "",
+      "old": "        if len(items) > 1:\n            total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100\n",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Removing the two discount lines restores the pre-a91b619 pricing, so checkout no longer raises KeyError and the 500s stop. The multi-product discount should only come back once the business defines percentages for 3 items and for 5 or more, either by adding those keys to the table or by reverting a91b619 as a whole. Using .get() with a default would avoid the 500s but would silently charge full price on those carts, which is a pricing decision for a person to make.",
+    "summary": "Deploy a91b619 (marco, 09:09:43) added a multi-product bundle discount to checkout. It computes BUNDLE_DISCOUNT_PCT[len(items)] for any cart with more than one item, but the table only defines keys 2 and 4 (shop/api.py:12). Any checkout with exactly 3 distinct items, or 5 or more, raises KeyError before the order is created, so the API returns 500. The first failure is at 09:09:44.037 (log 14157, KeyError: 3). Errors rise to 28 in 09:09 and 81-90 per minute after that, and 500s are about a third of checkout requests, consistent with the share of multi-product carts with 3 or more items. Deploy a3b3656 only adds a comment to config.toml, deploy 6fedd01 only touches worker.py, and db_pool_waiting_max stays at 0, so none of them explain the errors."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b4fefc99-8c6b-4e90-9ae3-07f691b89d93",
+ "latency_ms": 20021.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12369,
+  "input_tokens": 2,
+  "output_tokens": 4237
+ }
+}

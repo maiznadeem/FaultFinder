@@ -1,0 +1,60 @@
+{
+ "content": [
+  {
+   "text": "Start from the alert: check when GET /orders p95 latency rose, list deploys to see what shipped near 09:00-09:13 UTC, and check whether the slowdown is limited to this route or shows up in DB pool and worker metrics. Then read the logs for that window.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "event",
+    "level": "WARN",
+    "since": "09:00:00",
+    "until": "09:16:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "limit": 30,
+    "order": "oldest",
+    "query": "orders",
+    "since": "09:00:00",
+    "until": "09:16:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "7bfef093-d8f5-4076-98cf-0a92b2c98945",
+ "latency_ms": 4322.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4386,
+  "input_tokens": 2,
+  "output_tokens": 608
+ }
+}

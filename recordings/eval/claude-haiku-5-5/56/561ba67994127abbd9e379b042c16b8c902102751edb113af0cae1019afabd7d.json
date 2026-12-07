@@ -1,0 +1,56 @@
+{
+ "content": [
+  {
+   "text": "Confirm the mechanism before submitting: how many worker slots run run_once, whether the retry config (max_attempts) is still read anywhere after 583c5c7, and whether any job.dead_lettered lines appear after 09:11 (the old code's exit path). Then submit the diagnosis pointing at 583c5c7.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "pattern": "run_once|max_attempts|sleep_ms|concurrency|workers"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {
+    "path": "shop/config.toml"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_2",
+   "input": {
+    "limit": 10,
+    "query": "dead_lettered",
+    "since": "09:00",
+    "until": "09:19"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_3",
+   "input": {
+    "group_by": "path",
+    "query": "job.retrying",
+    "since": "09:12",
+    "until": "09:19"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "57693053-b10d-47a3-9504-7c8ebb5e19df",
+ "latency_ms": 7532.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11149,
+  "input_tokens": 2,
+  "output_tokens": 1143
+ }
+}

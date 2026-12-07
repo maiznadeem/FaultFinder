@@ -1,0 +1,66 @@
+{
+ "content": [
+  {
+   "text": "Confirm the timing of payment charge failures against the pool timeouts, and check which services and routes hit PoolTimeout. GET /products mostly serves from cache, so if it stays healthy while /orders and /checkout fail, that supports pool starvation over a general outage.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "group_by": "event",
+    "query": "payments.charge_failed",
+    "since": "09:08",
+    "until": "09:19"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "group_by": "service",
+    "query": "PoolTimeout",
+    "since": "09:08",
+    "until": "09:19"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "labels": {
+     "route": "GET /products/{id}"
+    },
+    "name": "http_requests",
+    "since": "09:08",
+    "until": "09:19"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_3",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_requests",
+    "since": "09:08",
+    "until": "09:19"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b855c0d9-ccd5-4969-a5bf-682a2b48a660",
+ "latency_ms": 14110.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 20479,
+  "input_tokens": 2,
+  "output_tokens": 2550
+ }
+}

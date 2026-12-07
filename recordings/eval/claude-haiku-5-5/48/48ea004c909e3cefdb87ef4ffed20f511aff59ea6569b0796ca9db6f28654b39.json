@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "The evidence points to deploy 41c50d6, which adds an unguarded lookup into BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12}. Carts with 3, 4, or 6+ items raise KeyError before the order is written. I'm submitting the diagnosis with a minimal fix that uses .get(len(items), 0), which restores pre-deploy pricing for the missing sizes.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.95,
+    "culprit_deploy": "41c50d6",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "41c50d6",
+      "why": "Adds BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12} and the unguarded lookup at line 48, deployed at 09:11:36, just before the 5xx spike."
+     },
+     {
+      "kind": "log",
+      "ref": "17137",
+      "why": "POST /checkout 500 at 09:11:37.268 with KeyError: 3 raised at shop/api.py line 48."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "The discount table only has keys 2 and 5, so any other cart size has no entry."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "The lookup BUNDLE_DISCOUNT_PCT[len(items)] runs for every multi-item cart with no default, so a missing key raises KeyError."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout 5xx goes from 0 at 09:10 to 35 at 09:11 and reaches 91 at 09:15, matching the alert."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:12",
+      "why": "Payment outcomes are all ok (170) with 0 timeouts and 0 errors, so the payment provider is not failing."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:13",
+      "why": "No requests waited for a DB connection (0), so pool exhaustion and the config change 3abcf3b are not the cause."
+     },
+     {
+      "kind": "deploy",
+      "ref": "3abcf3b",
+      "why": "Config-only change that raised pool_timeout_ms from 250 to 300, which does not match the KeyError errors."
+     }
+    ],
+    "fix": [
+     {
+      "new": "total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get with a default of 0 means carts with sizes that have no bundle percentage get no discount, which is how the code behaved before 41c50d6. Carts of 2 and 5 items keep their discounts. This stops the 500s with the smallest change. The intended percentages for 3, 4, and 6+ item carts are a pricing decision for marco or product, so they should be added to the table in a follow-up if wanted. Reverting 41c50d6 would also work.",
+    "summary": "Deploy 41c50d6 (marco, 09:11:36, Add bundle discounts at checkout) added BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12} and applies it without a guard at shop/api.py:48 whenever a cart has more than one item. Only carts of 2 and 5 items have a key, so carts of 3, 4, 6 or more items raise KeyError and return 500. The raise happens at line 48, before create_order at line 49, so failed checkouts write no order. The first failure is log 17137 at 09:11:37.268, about 1.6 s after the deploy. All 346 ERROR lines in the window are KeyError, and the POST /checkout 5xx count goes from 0 at 09:10 to 35, 71, 80, 69, 91 per minute. Payment calls show no errors and no timeouts after 09:08, db_pool_waiting_max is 0 throughout, and the later config deploy 3abcf3b only raised pool_timeout_ms from 250 to 300, so neither is the cause."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d9ceb1d9-eeb9-49ed-a9a8-93ba49521e1d",
+ "latency_ms": 28792.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12880,
+  "input_tokens": 2,
+  "output_tokens": 6313
+ }
+}

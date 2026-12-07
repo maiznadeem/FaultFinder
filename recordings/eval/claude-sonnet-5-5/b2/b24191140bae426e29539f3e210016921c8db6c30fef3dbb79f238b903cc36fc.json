@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "Evidence is sufficient: submit diagnosis blaming d6187de connection leak in sync_inventory.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.93,
+    "culprit_deploy": "d6187de",
+    "culprit_location": "shop/worker.py:21",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "d6187de",
+      "why": "Replaced the `with rt.pool.connection()` block with a manual acquire() and release() that is skipped when an exception is raised."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:21",
+      "why": "acquire() runs before int(payload['delta']) at line 22, and release() at line 24 is not in a try/finally, so a ValueError leaks the connection."
+     },
+     {
+      "kind": "log",
+      "ref": "16125",
+      "why": "Job 2701 retried with ValueError '24 pcs' after the deploy; each attempt leaks a connection."
+     },
+     {
+      "kind": "log",
+      "ref": "21390",
+      "why": "Job 3619 failed with the same ValueError at 09:14:48, leaking more connections."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:15",
+      "why": "The pool is at its maximum of 5 connections in use and no longer recovers."
+     },
+     {
+      "kind": "log",
+      "ref": "21993",
+      "why": "GET /orders returns 503 with PoolTimeout (pool size 5, in use 5), which is the alert symptom."
+     },
+     {
+      "kind": "log",
+      "ref": "21978",
+      "why": "The worker also crashes with PoolTimeout, so the queue backs up (queue_depth rises 2 to 14)."
+     },
+     {
+      "kind": "deploy",
+      "ref": "9442fb3",
+      "why": "The pool_timeout_ms change from 250 to 300 does not change pool capacity, so it is not the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    delta = int(payload[\"delta\"])\n    with rt.pool.connection() as conn:\n        conn.execute(\"UPDATE products SET stock = stock + ? WHERE id = ?\", (delta, payload[\"product_id\"]))\n",
+      "old": "    conn = rt.pool.acquire()\n    delta = int(payload[\"delta\"])\n    conn.execute(\"UPDATE products SET stock = stock + ? WHERE id = ?\", (delta, payload[\"product_id\"]))\n    rt.pool.release(conn)\n",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Restoring the context manager guarantees the connection is returned on every path, including exceptions. Parsing delta before taking a connection means a bad payload never holds one. This reverts the leak and keeps the simplification. The bad '24 pcs' payloads will still dead-letter, which is correct, and the pool leak is gone. The service may need a restart to reclaim the already leaked connections.",
+    "summary": "Deploy d6187de (dana, 09:08:54) rewrote sync_inventory to use rt.pool.acquire()/release() instead of the `with rt.pool.connection()` context manager. The connection is acquired before int(payload['delta']) and released only on the success path. Poison jobs with delta '24 pcs' raise ValueError, so the connection is never released. Each failed attempt leaks one connection (3 attempts per job). The pool has only 5 connections, so leaks from jobs 2701 (09:11) and 3619 (09:14) exhausted it by 09:15. After that every request, including GET /orders, waits 300 ms for a connection and fails with PoolTimeout and a 503. The worker crashes the same way, so queue_depth grows. The 09:12 timeout bump (250 to 300 ms) is harmless: it only changes how long a request waits before failing."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "282a4ff2-7fbb-4dc9-ac29-2d6ce7a60bb7",
+ "latency_ms": 14022.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14376,
+  "input_tokens": 2,
+  "output_tokens": 1895
+ }
+}

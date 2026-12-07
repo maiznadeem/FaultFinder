@@ -1,0 +1,66 @@
+{
+ "content": [
+  {
+   "text": "Check the worker's pool holds (worker.py), find the pool size and payment retry/timeout config, and confirm the payment retry timing and GET /orders 5xx per minute. Together these test whether connections are held across slow provider calls and whether that starves GET /orders.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "path": "shop/worker.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {
+    "path_glob": "*",
+    "pattern": "max_retries|pool_size|timeout_ms|product_ttl_s"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_2",
+   "input": {},
+   "name": "list_files",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_3",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "query": "payments.charge_failed",
+    "since": "09:08",
+    "until": "09:19"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_4",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_requests",
+    "since": "09:08",
+    "until": "09:19"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "077db2ff-bb11-4b83-97e8-daba6991bc25",
+ "latency_ms": 9863.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14889,
+  "input_tokens": 2,
+  "output_tokens": 1857
+ }
+}

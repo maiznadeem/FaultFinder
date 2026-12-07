@@ -1,0 +1,44 @@
+{
+ "content": [
+  {
+   "text": "The last sample of GET /orders lines stopped at 09:10, before the migration. I'll pull GET /orders http.request lines from 09:11:10 onward to see whether per-request duration and query count change at the 09:11:14 deploy. I'll also pull a later window to confirm the change persists.",
+   "type": "text"
+  },
+  {
+   "id": "cc9_0",
+   "input": {
+    "event": "http.request",
+    "limit": 20,
+    "order": "oldest",
+    "query": "/orders",
+    "since": "09:11:10",
+    "until": "09:11:30"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc9_1",
+   "input": {
+    "event": "http.request",
+    "limit": 20,
+    "order": "oldest",
+    "query": "/orders",
+    "since": "09:13:00",
+    "until": "09:13:20"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c6345efc-f5a2-4c70-9f21-084fd5d92b68",
+ "latency_ms": 11428.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 25985,
+  "input_tokens": 2,
+  "output_tokens": 2079
+ }
+}

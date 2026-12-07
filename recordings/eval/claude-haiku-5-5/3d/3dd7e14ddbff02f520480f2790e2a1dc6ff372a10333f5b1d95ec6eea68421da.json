@@ -1,0 +1,84 @@
+{
+ "content": [
+  {
+   "text": "Enough evidence to conclude. Payment-provider latency rose from 09:04 and pinned at the 1500 ms timeout from 09:10, and the first checkout 502s appear at 09:10:15, before config deploy 91d3ccb at 09:11:11. No change of ours touches the payment path, so I'm submitting an external_dependency diagnosis with no culprit deploy and no code fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.85,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:04",
+      "why": "Provider p95 latency rises to 752 ms, the first sign of degradation, while our code and config are unchanged."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 latency is pinned at the 1500 ms timeout from 09:10 through 09:14."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Timeouts jump to 207 per minute and provider errors to 49, while OK calls fall from about 240 to 99."
+     },
+     {
+      "kind": "log",
+      "ref": "7291",
+      "why": "The first provider timeout warning appears at 09:05:00, the early sign of the degradation."
+     },
+     {
+      "kind": "log",
+      "ref": "14831",
+      "why": "The first checkout request.failed (502, PaymentTimeout) is at 09:10:15.541, after the provider degradation and before the 09:11:11 config deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "14918",
+      "why": "A provider 503 is mapped to a 502 via PaymentDeclined, showing the provider itself is returning errors."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "The provider call uses the configured 1500 ms timeout with a single retry, so a slow provider produces 502s directly."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/routes.py:21",
+      "why": "PaymentDeclined (and PaymentTimeout at line 20) map to HTTP 502, which is how provider failures reach clients as 5xx."
+     },
+     {
+      "kind": "deploy",
+      "ref": "91d3ccb",
+      "why": "The 09:11 config deploy changes only cache.product_ttl_s (120 to 180) and is unrelated to payments, and it landed after the 502s started."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:12",
+      "why": "DB pool waiting stays at 0 throughout, ruling out a local database cause."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No code or config change of ours caused this, and the fix lies with the payment provider. Next steps are to escalate to the provider with the timeline (latency rising from 09:04, saturated from 09:10) and to decide whether to shed or fail checkout faster in the meantime. The 5xx-for-provider-503 mapping in payments.py and routes.py is a secondary concern to review, but it is not the root cause and should not be changed as a fix for this incident.",
+    "summary": "The 5xx spike on POST /checkout is caused by the external payment provider degrading, not by any change of ours. Provider p95 latency climbed from about 500 ms to 752 ms at 09:04 and 1014 ms at 09:05, then saturated at the 1500 ms client timeout from 09:10 onward. Each checkout charge therefore times out or receives a 503 from the provider; shop/payments.py retries once after a 200 ms sleep, and shop/api.py turns the final PaymentTimeout/PaymentDeclined into a 502 (routes.py maps both to 502). Checkout 5xx went from 0 to about 114-142 per minute starting 09:10, roughly 50% of checkout traffic, which matches the alert. The 09:11 config deploy 91d3ccb only changed cache.product_ttl_s from 120 to 180 and cannot affect payments; it also landed after the 502s began at 09:10:15. The 5af8fd0 deploy is a docstring-only change. DB pool waiting is 0 throughout and queue depth stays near 0, so neither the DB nor the worker is involved. The 09:04 worker dead-letter (ValueError on '12 units', log 6703) is a separate sync_inventory bug on the worker path and does not touch checkout."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b2279d82-ae98-41fa-945c-115d60ad7353",
+ "latency_ms": 20892.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 25533,
+  "input_tokens": 2,
+  "output_tokens": 4194
+ }
+}

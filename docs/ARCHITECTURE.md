@@ -42,7 +42,7 @@ flowchart LR
 | `agent/tools.py` | Nine read-only tools plus `submit_diagnosis`, with typed inputs and bounded outputs. |
 | `agent/loop.py` | The loop: limits, error recovery, citation checks, defences, spans. |
 | `verify.py` | Fix verification in a container or a scrubbed subprocess. |
-| `evals/` | The dataset, graders, runner, statistics and reports. |
+| `evals/` | The dataset, code graders, runner, statistics and reports; the explanation judge (v2 checks facts with the agent's tools), planted errors and blind labelling. |
 | `tracing.py`, `viewer.py` | Spans per the OpenTelemetry GenAI conventions, and a viewer for one run. |
 
 ## One run, step by step

@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "The evidence is sufficient. Deploy 0e604a8 removed the max_attempts dead-letter cap and made failures retry in place at the head of the queue. The same malformed payload was dead-lettered after 3 attempts before the deploy. I'm submitting the diagnosis with a revert of the in-place retry block in shop/worker.py.",
+   "type": "text"
+  },
+  {
+   "id": "cc8_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "0e604a8",
+    "culprit_location": "shop/worker.py:42",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "0e604a8",
+      "why": "Removed the max_attempts dead-letter branch and made failures retry in place with no cap, plus a 1s sleep."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:42",
+      "why": "The in-place retry block that replaces the bounded retry and dead-letter logic."
+     },
+     {
+      "kind": "log",
+      "ref": "22303",
+      "why": "Job 2561 at attempts 298 at 09:14:59, still retrying and never dead-lettered."
+     },
+     {
+      "kind": "log",
+      "ref": "14742",
+      "why": "First retry of job 2561 at 09:10:02, the minute the backlog starts."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:14",
+      "why": "Queue depth of 1210 at 09:14, up from 209 at 09:10 and 0 at 09:09."
+     },
+     {
+      "kind": "log",
+      "ref": "6000",
+      "why": "Before the deploy, the same malformed payload for job 1019 was dead-lettered after 3 attempts, which shows the cap worked."
+     },
+     {
+      "kind": "log",
+      "ref": "10549",
+      "why": "Before the deploy, job 1814 with the same error was dead-lettered after 3 attempts at 09:07."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:16",
+      "why": "max_attempts=3 is still set, but no code reads it after 0e604a8, so the cap is orphaned."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\\\"attempts\\\"] + 1\\n        settings = rt.config[\\\"worker\\\"]\\n        with rt.pool.connection() as conn:\\n            if attempts >= settings[\\\"max_attempts\\\"]:\\n                db.finish_job(conn, job_id, \\\"dead\\\")\\n                rt.log.error(\\\"job.dead_lettered\\\", exc, job_id=job_id, kind=kind, attempts=attempts)\\n            else:\\n                delay_ms = settings[\\\"retry_base_s\\\"] * 1000 * 2 ** (attempts - 1)\\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\\n                rt.log.warning(\\\"job.retry_scheduled\\\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\\n        rt.log.warning(\\\"job.retrying\\\", job_id=job_id, kind=kind, attempts=job[\\\"attempts\\\"] + 1, error=repr(exc))\\n        rt.sleep_ms(1000)\\n        with rt.pool.connection() as conn:\\n            db.retry_job(conn, job_id, job[\\\"attempts\\\"] + 1, rt.now_ms())",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Restores the pre-0e604a8 failure handling. A failed job is retried with exponential backoff (retry_base_s) and dead-lettered once attempts reach max_attempts. A job that is backing off is not due, so claim_job skips it and the rest of the queue moves. Job 2561 is at attempts 298, so on its next failure it dead-letters at once and the backlog drains. The malformed sync_inventory payload is still an upstream data bug to fix, but it will no longer block the queue. The revert is low-risk because the bounded path ran in production before the deploy.",
+    "summary": "Deploy 0e604a8 (marco, 09:08:28) changed the worker failure path in shop/worker.py run_once. Before, a failed job was retried with exponential backoff and dead-lettered once attempts reached max_attempts (3, shop/config.toml:16). The new code logs job.retrying, sleeps 1s, and puts the job straight back at the head of the queue with no attempt cap. Job 2561 (sync_inventory, delta '24 units') fails deterministically with a ValueError. claim_job takes the oldest due job by id, so 2561 is re-claimed on every pass and nothing behind it runs. Its attempts reached 298 by 09:14:59 (log 22303). queue_depth rose from 0 at 09:09 to 209 at 09:10 and 1210 at 09:14, which is the QueueBacklog alert. Before the deploy, the same malformed payload (jobs 1019 and 1814) was retried twice and dead-lettered after 3 attempts (logs 6000, 10549), so the cap was doing its job. No code in shop/ enqueues sync_inventory, so the malformed payload comes from an upstream producer that should also be checked."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b1f30dbb-96f4-4b1e-86c0-b9a5f5ef298c",
+ "latency_ms": 52284.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 26268,
+  "input_tokens": 2,
+  "output_tokens": 13343
+ }
+}

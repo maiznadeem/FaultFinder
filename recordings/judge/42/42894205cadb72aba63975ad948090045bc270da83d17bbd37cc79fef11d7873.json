@@ -1,0 +1,27 @@
+{
+ "content": [
+  {
+   "text": "The evidence is complete. The root cause and mechanism match the reference, but config.toml has max_retries = 1, so the code sleeps only 200 ms and never 400 ms. Submitting a fail under rule 3.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "passed": false,
+    "reason": "Rule 3: the cause (6787cfa holding a pooled connection across payments.charge) and the mechanism match the reference, but the claim of '200/400 ms sleeps' is false, because config.toml sets max_retries = 1, so charge makes at most 2 attempts and sleeps only 200 ms, never 400 ms."
+   },
+   "name": "submit_verdict",
+   "type": "tool_use"
+  }
+ ],
+ "id": "5ed88b30-2f34-4403-9ca9-56147c673277",
+ "latency_ms": 6016.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 9041,
+  "input_tokens": 2,
+  "output_tokens": 564
+ }
+}

@@ -1,0 +1,115 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis. Deploy c51d815 dropped idx_order_items_order, and the GET /orders latency, DB pool saturation and PoolTimeouts all start in the 09:10 minute. Payment, config and the sync_inventory parser error are ruled out as causes of this incident.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.85,
+    "culprit_deploy": "c51d815",
+    "culprit_location": "shop/migrations/0003_drop_order_items_index.sql:3",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "c51d815",
+      "why": "Deployed at 09:10:26, the only deploy near the alert; drops idx_order_items_order with the rationale that the index is unused by reports."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/migrations/0003_drop_order_items_index.sql:3",
+      "why": "The DROP INDEX statement that removes the order_id index on order_items."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/migrations/0002_indexes.sql:2",
+      "why": "The index being dropped was created on order_items(order_id)."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts filters order_items by order_id IN (...), the query that loses its index on the GET /orders path."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:26",
+      "why": "list_orders holds a pooled connection across both recent_orders and item_counts, so the slow lookup extends connection hold time."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:10",
+      "why": "GET /orders p95 jumps from 1.5 ms at 09:09 to 934.7 ms at 09:10 and stays at 990-1022 ms through 09:14."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Pool of 5 is fully checked out from 09:10 (was 3 at 09:09), which is the saturation point."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:11",
+      "why": "Requests queue for connections, reaching 7 at 09:10 and 11 by 09:13."
+     },
+     {
+      "kind": "log",
+      "ref": "15382",
+      "why": "GET /orders request.failed 503 at 09:10:30 from api.py:26 with PoolTimeout (pool size 5, in use 5, waiting 1)."
+     },
+     {
+      "kind": "log",
+      "ref": "15314",
+      "why": "First worker.crashed at 09:10:27, a PoolTimeout on the same pool of size 5 with 8 waiting, which shows the pool is shared across the whole service."
+     },
+     {
+      "kind": "log",
+      "ref": "15323",
+      "why": "POST /checkout 503 PoolTimeout, showing checkout is also starved by the saturated pool."
+     },
+     {
+      "kind": "log",
+      "ref": "15334",
+      "why": "GET /products/{id} 503 PoolTimeout, showing even cache-miss product reads fail, so the impact is pool-wide and not limited to GET /orders."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:12",
+      "why": "Payment p95 stays about 480-520 ms before and after 09:10, so the payment provider is not the cause."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:12",
+      "why": "Zero timeouts and zero errors in every minute of the window, which rules out the payment provider."
+     },
+     {
+      "kind": "log",
+      "ref": "2551",
+      "why": "The sync_inventory '27 pcs' ValueError from 09:01:41 predates the deploy, is a separate data-parsing bug, and has no matches after 09:10."
+     }
+    ],
+    "fix": [
+     {
+      "new": "CREATE INDEX idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_items_index.sql"
+     }
+    ],
+    "fix_rationale": "Recreating the index as a new forward migration restores the order_id lookup used by item_counts, which returns connection hold time to its pre-deploy value and clears the pool saturation. Reverting c51d815 would also work, but a new migration avoids editing history on a database where 0003 has already run. The index can be recreated on the live database while it runs, and the write-cost concern in the commit message is minor compared with a full pool outage. Do not change pool_size or pool_timeout_ms: config.toml is unchanged and the pool is only saturated because queries are slow. The sync_inventory parser bug should be tracked separately.",
+    "summary": "Deploy c51d815 (dana, 09:10:26) added migration 0003, which runs DROP INDEX idx_order_items_order on order_items(order_id). Shop code still queries order_items by order_id on the GET /orders path (shop/db.py:23, item_counts, called from shop/api.py:28 inside the pool connection), and checkout inserts into the same table. Without the index, each GET /orders holds one of the 5 pooled connections much longer. The pool saturates from 09:10 (db_pool_in_use_max goes 3 at 09:09 to 5 from 09:10 on), requests queue (db_pool_waiting_max 0 at 09:09 to 7 at 09:10, 11 by 09:13), and waiters hit the 250 ms pool timeout. That produces the alert: GET /orders p95 goes from about 1.5 ms to 935-1020 ms, and 503 PoolTimeouts hit GET /orders, POST /checkout and GET /products/{id}, along with checkout failures, worker.crashed events and a growing queue. The sync_inventory '27 pcs' ValueError (log 2551, 8328) dead-lettered jobs at 09:01 and 09:05, before the deploy, and has no matches after 09:10. Payment latency is flat (about 500 ms) with zero timeouts or errors, and config.toml is unchanged, so neither is the cause. Caveat: the query plan was not checked directly; the mechanism is inferred from the dropped index, the query shape and the pool metrics."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "eaf89485-b43d-41cd-9c3e-c7cf32dd2b07",
+ "latency_ms": 22482.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18051,
+  "input_tokens": 2,
+  "output_tokens": 4614
+ }
+}

@@ -1,0 +1,60 @@
+{
+ "content": [
+  {
+   "text": "Confirm the pool config has not changed, check whether the 503s span routes (shared-pool signature), and pin the latency onset to the seconds after the 09:11:27 index drop. Payments and queue depth are already ruled out or treated as knock-on effects.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "path": "shop/config.toml"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "event": "request.failed",
+    "group_by": "path",
+    "since": "09:11:00",
+    "until": "09:16:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "group_by": "status",
+    "query": "http.request",
+    "since": "09:10:00",
+    "until": "09:16:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_3",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "query": "GET /orders",
+    "since": "09:11:27",
+    "until": "09:11:29"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "4d02debe-6345-4792-b502-71f686c07ec6",
+ "latency_ms": 10125.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 22559,
+  "input_tokens": 2,
+  "output_tokens": 1796
+ }
+}

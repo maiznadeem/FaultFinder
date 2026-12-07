@@ -1,0 +1,70 @@
+{
+ "content": [
+  {
+   "text": "Read deploy 8f3765d's diff and check whether in-place retries explain the backlog. Compare queue_depth over time, sample job.retrying lines and see if other job events (e.g. completions) stopped. Read the other two config deploys to rule them out.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "8f3765d"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "queue_depth"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "event": "job.retrying",
+    "limit": 8,
+    "order": "oldest",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "group_by": "level",
+    "service": "worker"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "id": "c12fb02"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "id": "4d1a2f7"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  }
+ ],
+ "id": "81fe8230-f195-4263-a87d-5edee1aba8fb",
+ "latency_ms": 5807.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 5323,
+  "input_tokens": 2,
+  "output_tokens": 576
+ }
+}

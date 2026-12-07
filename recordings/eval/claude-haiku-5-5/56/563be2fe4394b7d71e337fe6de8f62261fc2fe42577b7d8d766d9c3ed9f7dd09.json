@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "The pool went to 5-in-use at 09:11, right after deploy 97ae5e4 (09:11:39), but 5xx only began at 09:14, when payment p95 jumped from about 500ms to about 1.4s and timeouts appeared. My hypothesis is that the deploy moved payments.charge inside the pooled connection in checkout, so slow payments pin all 5 connections and GET /orders waits past the 250ms pool timeout. Next I'll check checkout latency, payment errors, and the logged charge-retry warnings to confirm the timing and rule out a separate cause.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:20"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "labels": {
+     "outcome": "error"
+    },
+    "name": "payment_calls",
+    "since": "09:00",
+    "until": "09:20"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_2",
+   "input": {
+    "event": "payments.charge_failed",
+    "group_by": "event",
+    "since": "09:00",
+    "until": "09:20"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_3",
+   "input": {
+    "event": "payments.charge_failed",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:20"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_4",
+   "input": {
+    "event": "request.failed",
+    "limit": 3,
+    "order": "oldest",
+    "query": "GET /orders",
+    "since": "09:13",
+    "until": "09:20"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3abaf55e-cc50-476c-b5db-3c5599001396",
+ "latency_ms": 10121.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18120,
+  "input_tokens": 2,
+  "output_tokens": 1887
+ }
+}

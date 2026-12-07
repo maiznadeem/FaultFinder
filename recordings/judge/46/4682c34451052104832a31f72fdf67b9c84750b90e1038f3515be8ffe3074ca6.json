@@ -1,0 +1,65 @@
+{
+ "content": [
+  {
+   "text": "Check the deploys (ids, times, diffs), the provider latency and error metrics, the payments code at line 13 and its config, and the 5xx counts on /checkout over time.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "path": "shop/payments.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout",
+    "since": "09:05"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "id": "63193ab"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "path_glob": "*",
+    "pattern": "timeout_ms|max_retries"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "594d4f22-5995-455e-9ce0-49cb5a316ed5",
+ "latency_ms": 4931.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3570,
+  "input_tokens": 2,
+  "output_tokens": 480
+ }
+}

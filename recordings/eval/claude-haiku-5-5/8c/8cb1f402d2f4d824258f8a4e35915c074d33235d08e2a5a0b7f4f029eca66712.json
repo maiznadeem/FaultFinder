@@ -1,0 +1,53 @@
+{
+ "content": [
+  {
+   "text": "The 500s begin at 09:09:44, one second after deploy a91b619 (marco, \"discount multi-product carts\", shop/api.py). Every traceback is KeyError: 3 at shop/api.py:48, which indexes BUNDLE_DISCOUNT_PCT by len(items). I'll read the deploy diff, the surrounding checkout code, and where BUNDLE_DISCOUNT_PCT is defined, and check the later config deploy a3b3656 to rule it out.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "a91b619"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "end_line": 70,
+    "path": "shop/api.py",
+    "start_line": 25
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "BUNDLE_DISCOUNT_PCT"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "id": "a3b3656"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  }
+ ],
+ "id": "994531b6-d1bf-446e-8149-1f402c25f7e1",
+ "latency_ms": 5049.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10218,
+  "input_tokens": 2,
+  "output_tokens": 878
+ }
+}

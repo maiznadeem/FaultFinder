@@ -1,0 +1,70 @@
+{
+ "content": [
+  {
+   "text": "Evidence is sufficient: deploy c4931e3 replaced backoff and dead-lettering with an immediate in-place retry that sleeps 1s. A poison job (2961) now retries forever and throttles the worker. Submitting the diagnosis with a fix that restores the previous retry logic.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.95,
+    "culprit_deploy": "c4931e3",
+    "culprit_location": "shop/worker.py:41-47",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "c4931e3",
+      "why": "Deployed at 09:10:52. It removes the max_attempts/dead-letter check and exponential backoff, and adds rt.sleep_ms(1000) plus an immediate re-queue with run_at=now."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:44",
+      "why": "rt.sleep_ms(1000) blocks the worker for a second on every failure. Line 46 re-queues the job at rt.now_ms() with no attempt cap, so a permanently failing job is retried forever."
+     },
+     {
+      "kind": "log",
+      "ref": "17533",
+      "why": "First job.retrying line, at 09:12:07: job 2961 (sync_inventory) fails with ValueError on '5 boxes'. This is a deterministic payload error, not a transient one."
+     },
+     {
+      "kind": "log",
+      "ref": "17758",
+      "why": "Job 2961 is at attempt 10 only 9 seconds after the first failure, one retry per second with no backoff and no cap. The 293 matching job.retrying lines point to the same stuck job."
+     },
+     {
+      "kind": "log",
+      "ref": "6157",
+      "why": "Before the deploy, the same ValueError on job 1009 was dead-lettered after 3 attempts (log 2515 shows the same for job 387), so the queue was not blocked."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:12",
+      "why": "Depth was 0 through 09:11, then rose to 165 at 09:12 and kept growing (406, 645, 901, 1140). That is the minute job.retrying began, right after the deploy."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "This reverts the retry logic to its pre-c4931e3 form: a capped attempt count, exponential backoff via a future run_at, and no blocking sleep. The poison job 2961 is dead-lettered after max_attempts, and the worker drains the backlog at normal speed. Follow-ups: validate or sanitise the warehouse feed's 'delta' values, such as '5 boxes', and manually dead-letter job 2961 if it is still queued.",
+    "summary": "Deploy c4931e3 changed the worker's failure handling. Failed jobs used to get exponential backoff and dead-lettering after max_attempts. They now log job.retrying, sleep 1s inside the worker, and are re-queued with run_at=now and a higher attempts count. The max_attempts check was removed. A sync_inventory job (2961) has a permanently bad payload ('5 boxes'), so int() raises ValueError every time. The job retries forever with no backoff and no dead-letter, and each failure blocks the worker for 1s. Before the deploy, similar jobs (387, 1009) were dead-lettered after 3 attempts. The worker's throughput drops to about 1 job/s, which is below the arrival rate. Queue depth grows by about 240 per minute (165 at 09:12, 406 at 09:13, 1140 at 09:16) and trips the QueueBacklog alert."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "2f7fdfd7-a6b2-4da1-aaab-2ee8c6de3639",
+ "latency_ms": 16461.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9385,
+  "input_tokens": 2,
+  "output_tokens": 2244
+ }
+}

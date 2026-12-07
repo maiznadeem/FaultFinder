@@ -1,0 +1,51 @@
+{
+ "content": [
+  {
+   "text": "The retry log lines are confirmed: 293 job.retrying events from 09:12 onward, all for job 2961, with attempts climbing to 293. Next I'll confirm the config that the reverted dead-letter branch depends on (max_attempts, retry_base_s), and check that dead-lettering stopped right after c4931e3 by pulling the last job.dead_lettered and job.retry_scheduled lines before 09:12.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "max_attempts|retry_base_s|sleep_ms"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "event": "job.dead_lettered",
+    "limit": 5,
+    "order": "newest",
+    "since": "09:00",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "event": "job.retry_scheduled",
+    "limit": 5,
+    "order": "newest",
+    "since": "09:00",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "47e116a9-3793-49b0-983c-366436bcadea",
+ "latency_ms": 13209.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 15355,
+  "input_tokens": 2,
+  "output_tokens": 2418
+ }
+}

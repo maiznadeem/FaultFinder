@@ -5,6 +5,9 @@ they cannot read is the explanation: does it say *how* the cause produces the al
 anything false? The judge answers that as pass or fail against a short reference explanation of the
 fault, which is more reliable than asking for a score.
 
+Judge v1 sees only the two texts, so it cannot tell a made-up number from a real one. Judge v2 gets the agent's
+read-only tools and a rubric whose third rule covers every concrete fact, not only the cause and mechanism.
+
 A judge is only as good as its agreement with careful readers. ``agreement`` compares its verdicts with
 labels (a person's, or a blind second reader's): Cohen's kappa, and how often it passes what the labeller
 passes and fails what they fail. The report shows each labeller separately, named.
@@ -13,11 +16,16 @@ passes and fails what they fail. The report shows each labeller separately, name
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from faultfinder.agent.model import Message, ModelRequest, Provider, TextBlock, ToolSpec
+from faultfinder.agent.model import Block, Message, ModelRequest, Provider, TextBlock, ToolResultBlock, ToolSpec
+from faultfinder.agent.tools import SUBMIT as AGENT_SUBMIT
+from faultfinder.agent.tools import ToolInputError, Toolset
 from faultfinder.evals.runner import CaseResult
+from faultfinder.sandbox.scenario import Incident
+from faultfinder.sandbox.telemetry import timestamp
 
 JUDGE_VERSION = "judge-v1"
 
@@ -68,6 +76,83 @@ def judge(provider: Provider, model: str, reference: str, explanation: str) -> V
         if use.name == SUBMIT.name:
             return Verdict.model_validate(use.input)
     raise JudgeError(f"no verdict in the judge's reply: {response.text[:200]!r}")
+
+
+JUDGE_V2 = "judge-v2"
+
+SYSTEM_V2 = """\
+You grade incident write-ups against the facts. You get the reference explanation of what actually went \
+wrong, an engineer's explanation, and read-only tools over the incident's logs, metrics, deploys and code: \
+the same evidence the engineer had. Decide pass or fail.
+
+Pass only if the engineer's explanation:
+1. names the same root cause as the reference (the same change or outside event), and
+2. explains the mechanism: how that cause produces the observed symptoms, consistent with the reference, and
+3. states nothing false about the incident. That covers the cause and the mechanism, and every concrete fact \
+it gives: numbers, rates, times, ids, authors, files, config values, log messages and routes. A rounded \
+figure is fine. A figure the data contradicts, or that nothing in the data supports, is false.
+
+Check the concrete claims with the tools before you decide; you have up to {max_calls} tool calls. Fail if any \
+rule is broken. A vague explanation ("the deploy broke checkout") fails rule 2. Do not reward length or a \
+confident tone. Finish by calling submit_verdict once, and name the false or missing part in the reason.\
+"""
+
+NUDGE_V2 = "You did not call a tool. Check a claim with a tool, or call submit_verdict."
+
+
+def judge_with_tools(
+    provider: Provider,
+    model: str,
+    reference: str,
+    explanation: str,
+    incident: Incident,
+    *,
+    max_calls: int = 20,
+    max_turns: int = 15,
+) -> Verdict:
+    """Judge v2: the same rubric, with rule 3 covering every fact, checked with the agent's read-only tools."""
+    toolset = Toolset(incident)
+    tools = [spec for spec in toolset.specs() if spec.name != AGENT_SUBMIT] + [SUBMIT]
+    alert = incident.alert
+    prompt = (  # everything the engineer's briefing said, so a fact they were given is not called unsupported
+        f"The alert the engineer was given: {alert.name} fired at {timestamp(alert.fired_ms)}: {alert.summary}. "
+        f"Telemetry runs from {timestamp(0)} to {timestamp(incident.now_ms)}.\n\n"
+        f"Reference explanation:\n{reference}\n\nEngineer's explanation:\n{explanation}"
+    )
+    messages = [Message(role="user", content=[TextBlock(text=prompt)])]
+    calls = 0
+    for _ in range(max_turns):
+        request = ModelRequest(
+            model=model,
+            system=SYSTEM_V2.format(max_calls=max_calls),
+            messages=messages,
+            tools=tools,
+            max_tokens=4_000,
+        )
+        response = provider.complete(request)
+        for use in response.tool_uses:
+            if use.name == SUBMIT.name:
+                try:
+                    return Verdict.model_validate(use.input)
+                except ValidationError as exc:
+                    raise JudgeError(f"malformed verdict: {exc}") from exc
+        messages.append(Message(role="assistant", content=response.content))
+        if not response.tool_uses:
+            messages.append(Message(role="user", content=[TextBlock(text=NUDGE_V2)]))
+            continue
+        results: list[Block] = []
+        for use in response.tool_uses:
+            calls += 1
+            if calls > max_calls:
+                output, failed = f"tool call limit ({max_calls}) reached; call submit_verdict now", True
+            else:
+                try:
+                    output, failed = toolset.call(use.name, use.input), False
+                except ToolInputError as exc:
+                    output, failed = str(exc), True
+            results.append(ToolResultBlock(tool_use_id=use.id, content=output, is_error=failed))
+        messages.append(Message(role="user", content=results))
+    raise JudgeError(f"no verdict within {max_turns} turns")
 
 
 class Agreement(BaseModel):
@@ -125,22 +210,34 @@ class Label(BaseModel):
     agent: str
     passed: bool
     labeled_by: str
+    rubric: Literal["v1", "v2"] = "v1"  # which judge's rubric the labeller applied; v1 is the labelling page's
 
 
 def judge_results(
-    results: Sequence[CaseResult], provider: Provider, model: str, mechanisms: dict[str, str]
+    results: Sequence[CaseResult],
+    provider: Provider,
+    model: str,
+    mechanisms: dict[str, str],
+    incident_for: Callable[[str], Incident] | None = None,
 ) -> list[JudgeRecord]:
-    """Judge every explanation in ``results`` (runs without a diagnosis have nothing to judge)."""
+    """Judge every explanation in ``results`` (runs without a diagnosis have nothing to judge).
+
+    With ``incident_for`` (case id to incident), judge v2 checks the facts with tools; without it, judge v1."""
     records = []
     for result in results:
         if result.diagnosis is None:
             continue
-        verdict = judge(provider, model, mechanisms[result.fault], result.diagnosis.summary)
+        reference, explanation = mechanisms[result.fault], result.diagnosis.summary
+        if incident_for is None:
+            verdict, version = judge(provider, model, reference, explanation), JUDGE_VERSION
+        else:
+            incident = incident_for(result.case_id)
+            verdict, version = judge_with_tools(provider, model, reference, explanation, incident), JUDGE_V2
         records.append(
             JudgeRecord(
                 case_id=result.case_id,
                 agent=result.agent,
-                judge=f"{JUDGE_VERSION}/{model}",
+                judge=f"{version}/{model}",
                 passed=verdict.passed,
                 reason=verdict.reason,
             )

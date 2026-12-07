@@ -1,0 +1,95 @@
+{
+ "content": [
+  {
+   "text": "The leak mechanism is confirmed by code: d6187de moved rt.pool.acquire() ahead of the payload parse in sync_inventory with no try/finally, so each failed attempt strands a pooled connection. The timing fits (post-deploy failures line up with in-use hitting 5), and the 9442fb3 timeout change cannot explain the onset because there were no waiters before 09:15. The 09:13 dip is unexplained, so confidence is moderate. Submitting the diagnosis with the fix restoring the parse-then-with-block form.",
+   "type": "text"
+  },
+  {
+   "id": "cc14_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.72,
+    "culprit_deploy": "d6187de",
+    "culprit_location": "shop/worker.py:21-24",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "d6187de",
+      "why": "Changed sync_inventory to acquire a pool connection before the payload parse, with release only after the execute and no try/finally."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:21",
+      "why": "conn = rt.pool.acquire() runs before delta = int(payload['delta']) at line 22, so a parse error skips release."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:24",
+      "why": "rt.pool.release(conn) is skipped on the exception path, so the connection is stranded."
+     },
+     {
+      "kind": "log",
+      "ref": "16265",
+      "why": "Job 2701 dead-lettered at 09:11:19 with ValueError '24 pcs' after three attempts, each of which leaked a connection."
+     },
+     {
+      "kind": "log",
+      "ref": "21536",
+      "why": "Job 3619 dead-lettered at 09:14:54 with the same ValueError, another post-deploy leak."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:11",
+      "why": "Pool reached 5 of 5 in use at 09:11, right after the first post-deploy leaks."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:15",
+      "why": "Waiters first appear at 09:15, when the pool was saturated."
+     },
+     {
+      "kind": "log",
+      "ref": "21978",
+      "why": "worker.crashed at 09:15:12 with PoolTimeout (pool size 5, in use 5), the first pool exhaustion error."
+     },
+     {
+      "kind": "log",
+      "ref": "21993",
+      "why": "First GET /orders 503 at 09:15:13, a PoolTimeout in list_orders at shop/api.py:26."
+     },
+     {
+      "kind": "log",
+      "ref": "11543",
+      "why": "The pre-deploy '24 pcs' dead-letter at 09:07:58 ran on the old code, where in_use was only 2 (db_pool_in_use_max@09:07), so there was no leak then."
+     },
+     {
+      "kind": "deploy",
+      "ref": "9442fb3",
+      "why": "Changed pool_timeout_ms 250->300 only; it cannot exhaust the pool, and no waits occurred before 09:15, so it is not the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    delta = int(payload[\"delta\"])\n    with rt.pool.connection() as conn:\n        conn.execute(\"UPDATE products SET stock = stock + ? WHERE id = ?\", (delta, payload[\"product_id\"]))",
+      "old": "    conn = rt.pool.acquire()\n    delta = int(payload[\"delta\"])\n    conn.execute(\"UPDATE products SET stock = stock + ? WHERE id = ?\", (delta, payload[\"product_id\"]))\n    rt.pool.release(conn)",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Restore the pre-d6187de form: parse the payload before taking a connection and use the with-block, so an exception cannot strand a connection. Stranded connections are not reclaimed by this edit alone, so restarting the worker and API (or reverting d6187de) is needed to recover the pool now. Dead-lettered job 3711 and the '24 pcs' payload should be reviewed separately.",
+    "summary": "Each failed sync_inventory job strands one of the 5 pooled DB connections. Deploy d6187de (09:08:54) changed sync_inventory to call rt.pool.acquire() before int(payload['delta']) and release it only on the success path, with no try/finally. A payload with delta '24 pcs' raises ValueError after acquire, so the connection is never released. Post-deploy failed attempts (jobs 2701 at 09:11, 3619 at 09:14, 3711 at 09:15) stranded connections, and db_pool_in_use_max reached 5 at 09:11 and 09:14. At 09:15 the pool was saturated with waiters, so checkout, orders and product requests hit PoolTimeout (300 ms) and returned 503. The 09:07 '24 pcs' failure ran on the pre-deploy code, which parsed before acquiring, and in_use was only 2 then. The 9442fb3 timeout change (250->300 ms) is not the cause: no request waited for a connection before 09:15. Open gap: db_pool_in_use_max dips to 3 at 09:13, which a permanent leak would not allow; the pool implementation (faultfinder/) is not readable, so reclaim behaviour is unverified."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "488145c8-1709-4b22-9d25-fb7d59c7b471",
+ "latency_ms": 33285.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 40529,
+  "input_tokens": 2,
+  "output_tokens": 7288
+ }
+}

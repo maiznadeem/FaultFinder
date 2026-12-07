@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: deploy 4ee2766 makes checkout keep its database connection while it waits on the payment provider, so the pool runs out of connections and GET /orders returns 503s. The payment slowdown at 09:12 made this worse but didn't cause it. Proposed fix: release the connection before the payment call.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "4ee2766",
+    "culprit_location": "shop/api.py:46",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "4ee2766",
+      "why": "The diff moves payments.charge and the status updates inside the pooled-connection block, so the connection is held during the external payment call."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:46",
+      "why": "payments.charge is called while conn from line 38 is still checked out."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Connections in use jumped from 3 to 5 (the pool size) in the minute of the deploy, while payment latency was normal (447 ms)."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:11",
+      "why": "4 requests were already waiting for a connection before the provider slowed down; before 09:10 waiting was 0."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:13",
+      "why": "Provider p95 rose to 1411 ms from 09:12 onward. This made connections stay checked out even longer."
+     },
+     {
+      "kind": "log",
+      "ref": "18745",
+      "why": "GET /orders returns 503 because of PoolTimeout (pool size 5, in use 5, waiting 2) at shop/api.py:26."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:16",
+      "why": "GET /orders 5xx reached 37/min, up from 0 before 09:12."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:13",
+      "why": "GET /orders p95 sits at 250 ms, the pool timeout, instead of the usual 1.5 ms."
+     },
+     {
+      "kind": "deploy",
+      "ref": "6fedd01",
+      "why": "Only changes a worker email subject string, so it can't affect the API connection pool."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        order_id = db.create_order(conn, customer_id, items, unit_prices, total, rt.now_ms())\n\n    try:\n        charge_id = payments.charge(rt, order_id, total)\n    except (PaymentTimeout, PaymentDeclined):\n        with rt.pool.connection() as conn:\n            db.set_status(conn, order_id, \"payment_failed\")\n        raise\n\n    with rt.pool.connection() as conn:\n        db.set_status(conn, order_id, \"paid\", charge_id)",
+      "old": "        order_id = db.create_order(conn, customer_id, items, unit_prices, total, rt.now_ms())\n        # Reuse the connection for the status updates instead of checking out two more.\n        try:\n            charge_id = payments.charge(rt, order_id, total)\n        except (PaymentTimeout, PaymentDeclined):\n            db.set_status(conn, order_id, \"payment_failed\")\n            raise\n        db.set_status(conn, order_id, \"paid\", charge_id)",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restores the code from before 4ee2766: the connection is returned to the pool before the slow external payment call and checked out again only for the short status updates. With that, payment latency can't use up the 5-connection pool and starve GET /orders. The provider slowdown would then affect only checkout latency.",
+    "summary": "Deploy 4ee2766 (09:10:17) moved payments.charge() inside the `with rt.pool.connection()` block in checkout (shop/api.py:38-54). Each checkout now keeps one of the 5 pooled connections for the whole payment call (~500 ms p95, up to 1500 ms x retries). Right after the deploy, connections in use rose from 3 to 5 (the pool size) and requests started waiting for a connection (1 at 09:10, 4 at 09:11), while payment latency was still normal. At 09:12 the payment provider slowed down (p95 ~450 ms to ~1400 ms, with timeouts). Because connections were now held during payment, waits grew to 7-8 and GET /orders (and checkout) hit the 250 ms PoolTimeout and returned 503s. GET /orders 5xx went from 0 to 10-37/min, and its p95 latency went from 1.5 ms to 250 ms, the pool timeout. Before the deploy, a slow provider would only have slowed checkout. Holding the connection during payment is what spread the problem to GET /orders. Deploy 6fedd01 changes only a receipt subject line in the worker and is unrelated."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "4b169d1f-2cd0-462b-98cf-d60fe48c90d0",
+ "latency_ms": 22740.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 13812,
+  "input_tokens": 2,
+  "output_tokens": 2573
+ }
+}

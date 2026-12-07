@@ -1,0 +1,60 @@
+{
+ "content": [
+  {
+   "text": "Errors began ~09:11 with pool exhaustion. Inspect the 09:11:02 (api.py) and 09:11:58/09:07:05 (config) deploys, and pool/query metrics.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "73f9ae7"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "53ba045"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "id": "2636f03"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "name": "db_queries_per_request",
+    "since": "09:08"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:08"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "72d642cd-47d5-46ed-943a-a79734c3f8e3",
+ "latency_ms": 4862.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 8414,
+  "input_tokens": 2,
+  "output_tokens": 358
+ }
+}

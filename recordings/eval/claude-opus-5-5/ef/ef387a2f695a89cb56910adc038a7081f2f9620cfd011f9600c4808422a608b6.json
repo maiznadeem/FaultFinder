@@ -1,0 +1,54 @@
+{
+ "content": [
+  {
+   "text": "Find when the 5xx errors on GET /orders started and what the failing requests show. Then line that up against recent deploys.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "status",
+    "query": "/orders",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "level": "ERROR",
+    "limit": 20,
+    "since": "09:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f4d4897e-fa1b-4f0a-a3c1-0d7ab423488e",
+ "latency_ms": 4412.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4381,
+  "input_tokens": 2,
+  "output_tokens": 383
+ }
+}

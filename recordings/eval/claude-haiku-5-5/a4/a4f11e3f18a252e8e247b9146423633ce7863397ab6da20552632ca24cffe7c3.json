@@ -1,0 +1,54 @@
+{
+ "content": [
+  {
+   "text": "Start from the alert: establish when the 5xx rate on GET /orders began, what deploys landed before that, and which errors are logged. Run these independent reads together, then narrow to the first failing minute and the change behind it.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "status",
+    "query": "/orders",
+    "service": "api",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "level": "ERROR",
+    "limit": 30,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "fc242098-929a-4b8b-884d-167a581cc1fe",
+ "latency_ms": 4340.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4384,
+  "input_tokens": 2,
+  "output_tokens": 579
+ }
+}

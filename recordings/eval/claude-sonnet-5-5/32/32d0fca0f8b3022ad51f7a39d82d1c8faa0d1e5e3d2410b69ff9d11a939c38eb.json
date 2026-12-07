@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "Resubmitting the diagnosis with the whole payload inside input_json. Deploy 695839d leaks pool connections in list_orders.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.97,
+    "culprit_deploy": "695839d",
+    "culprit_location": "shop/api.py:26",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "695839d",
+      "why": "Replaces the `with rt.pool.connection()` block in list_orders with a manual acquire() and adds an early return before release()."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:28",
+      "why": "The `if not orders: return` path at lines 28-29 never calls rt.pool.release(conn), and the release at line 31 is not in a finally block, so exceptions leak too."
+     },
+     {
+      "kind": "log",
+      "ref": "13271",
+      "why": "GET /orders fails with PoolTimeout at api.py line 26 (rt.pool.acquire()) with the pool at 5 of 5 in use."
+     },
+     {
+      "kind": "log",
+      "ref": "13268",
+      "why": "GET /products/{id} also fails with PoolTimeout (and POST /checkout in log 13273), so this is pool-wide exhaustion and not an /orders query problem."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:09",
+      "why": "Pool in-use max was 2-3 before the deploy and hit 5, the pool size, at 09:09, right after 695839d."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:09",
+      "why": "GET /orders queries per request fell from about 1.96 to 0.55, then to 0 by 09:12, because requests fail waiting for a connection and never reach the DB."
+     },
+     {
+      "kind": "deploy",
+      "ref": "c12fb02",
+      "why": "Only changes pool_timeout_ms from 250 to 300. It does not leak connections and is not the cause."
+     },
+     {
+      "kind": "deploy",
+      "ref": "7b49bce",
+      "why": "Only raises product_ttl_s from 120 to 180, and was deployed at 09:10:54 after the errors had already started."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    with rt.pool.connection() as conn:\n        orders = db.recent_orders(conn, customer_id, limit=10)\n        if not orders:\n            return {\"customer_id\": customer_id, \"orders\": []}\n        counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n",
+      "old": "    conn = rt.pool.acquire()\n    orders = db.recent_orders(conn, customer_id, limit=10)\n    if not orders:\n        return {\"customer_id\": customer_id, \"orders\": []}\n    counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n    rt.pool.release(conn)\n",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Putting the connection back under the `with rt.pool.connection()` context manager guarantees release on every path: the empty-history early return, normal completion and exceptions. It keeps the short-circuit optimization. It is the smallest change and restores the resource handling from before 695839d. After deploying it, restart the service to clear connections that have already leaked.",
+    "summary": "Deploy 695839d (09:08:44) rewrote list_orders in shop/api.py to call rt.pool.acquire()/release() by hand instead of using the `with rt.pool.connection()` context manager. The new empty-history short-circuit returns before rt.pool.release(conn), so every GET /orders for a customer with no orders leaks a connection. An exception between acquire and release also leaks one. The pool has only 5 connections, so it was exhausted within about a minute. After that, every DB-using route (GET /orders, GET /products/{id}, POST /checkout and the worker) fails with PoolTimeout and returns 503, which fired the GET /orders 5xx alert. The pool timeout change (c12fb02, 250 to 300 ms) and the cache TTL change (7b49bce) are harmless and do not explain the symptoms."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "542863d7-8860-465c-ab21-5bd2bc58e372",
+ "latency_ms": 25064.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 12043,
+  "cache_write_tokens": 12877,
+  "input_tokens": 4,
+  "output_tokens": 3782
+ }
+}

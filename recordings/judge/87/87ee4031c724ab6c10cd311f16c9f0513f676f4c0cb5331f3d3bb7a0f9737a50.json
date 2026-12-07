@@ -1,0 +1,67 @@
+{
+ "content": [
+  {
+   "text": "Check the deploy's id, author and diff, the queue_depth numbers, the job.retrying rate, and the log details for job 2561 and for jobs 1019 and 1814 before the deploy.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "0e604a8"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "event",
+    "service": "worker"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "limit": 15,
+    "query": "2561"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "query": "dead",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d80c3227-0cae-48ad-8e21-2c6cc205deb8",
+ "latency_ms": 5082.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3626,
+  "input_tokens": 2,
+  "output_tokens": 490
+ }
+}

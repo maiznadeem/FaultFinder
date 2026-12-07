@@ -1,0 +1,36 @@
+{
+ "content": [
+  {
+   "text": "Check whether any request-rate metric supports a baseline of about 270 successful checkouts per minute. The logged 200s for 09:00\u201309:09 average about 246.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout",
+    "service": "api",
+    "since": "09:00",
+    "until": "09:10"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "6ff4ce4a-f5d2-423d-a387-a48f5a37dae4",
+ "latency_ms": 10580.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 9173,
+  "input_tokens": 2,
+  "output_tokens": 895
+ }
+}

@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Errors began ~09:14 as pool timeouts (pool 5 in use). Deploy d09dfaf at 09:10 touched api/db, so I'll read its diff, then check the pool, latency and queries-per-request metrics and the first errors.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "d09dfaf"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "5af8fd0"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "db_queries_per_request",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_latency_p95",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "level": "ERROR",
+    "limit": 10,
+    "order": "oldest",
+    "since": "09:10"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "2b97c4c7-dbd3-4cc4-ab6c-37950cebd6af",
+ "latency_ms": 4766.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9288,
+  "input_tokens": 2,
+  "output_tokens": 477
+ }
+}

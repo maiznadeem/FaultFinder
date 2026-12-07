@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "The evidence is conclusive: 0a4d0b8 leaks a pooled connection on the empty-history early return, which runs the 5-connection pool dry. I'm submitting the diagnosis with a fix that puts back the context-managed connection.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.95,
+    "culprit_deploy": "0a4d0b8",
+    "culprit_location": "shop/api.py:26",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "0a4d0b8",
+      "why": "The diff replaces the context-managed connection with acquire() plus an early return that skips release()."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:28",
+      "why": "`if not orders: return ...` exits with conn still checked out; release only runs at line 31."
+     },
+     {
+      "kind": "log",
+      "ref": "13934",
+      "why": "At 09:09:31, a GET /orders with db_queries=1 is the first short-circuit request; each one leaks a connection."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:09",
+      "why": "In-use connections jumped from 2-3 to the pool cap of 5 right after the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "14943",
+      "why": "The first PoolTimeout (09:10:17) shows pool size 5 with all 5 in use, raised at the acquire() on api.py:26."
+     },
+     {
+      "kind": "log",
+      "ref": "14948",
+      "why": "The worker and checkout also fail with PoolTimeout, which fits a shared pool exhausted by leaked connections."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:11",
+      "why": "GET /orders queries dropped to 0 because no request can get a connection anymore."
+     },
+     {
+      "kind": "deploy",
+      "ref": "e8a3f05",
+      "why": "Only changes product_ttl_s from 120 to 180; it does not touch connection handling and is not the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    with rt.pool.connection() as conn:\n        orders = db.recent_orders(conn, customer_id, limit=10)\n        if not orders:\n            return {\"customer_id\": customer_id, \"orders\": []}\n        counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n",
+      "old": "    conn = rt.pool.acquire()\n    orders = db.recent_orders(conn, customer_id, limit=10)\n    if not orders:\n        return {\"customer_id\": customer_id, \"orders\": []}\n    counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n    rt.pool.release(conn)\n",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Going back to the pool.connection() context manager returns the connection on every exit path, including the early return and exceptions, while keeping the empty-history short-circuit. Leaked connections are held by the running process, so a restart or redeploy is also needed to restore pool capacity.",
+    "summary": "Deploy 0a4d0b8 (09:09:30) changed list_orders from `with rt.pool.connection()` to a manual rt.pool.acquire()/release() pair and added an early return for customers with no orders. That early return (shop/api.py:28-29) runs before rt.pool.release(conn), so every empty-history request leaks one connection. Within seconds the requests with db_queries=1 (the short-circuit path) started appearing. Pool in-use hit its cap of 5 during 09:09, and from 09:10:17 every acquire timed out with PoolTimeout. GET /orders went to 100% 503, and /products, /checkout and the worker failed the same way. Deploy e8a3f05 only changed the product cache TTL from 120 to 180 and does not explain pool exhaustion."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "402e6026-9502-4dbe-bd80-a47ad8b47064",
+ "latency_ms": 16303.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 13377,
+  "input_tokens": 2,
+  "output_tokens": 1781
+ }
+}

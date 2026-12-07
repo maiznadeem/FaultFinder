@@ -1,0 +1,51 @@
+{
+ "content": [
+  {
+   "text": "Rule out a traffic surge as a competing cause by checking POST /checkout request rates, read the route table to confirm which handlers hit the dropped indexes, and check WARN-level logs in the minutes just before the pool filled at 09:11.",
+   "type": "text"
+  },
+  {
+   "id": "cc15_0",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc15_1",
+   "input": {
+    "path": "shop/routes.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc15_2",
+   "input": {
+    "level": "WARN",
+    "limit": 20,
+    "order": "oldest",
+    "since": "09:08",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "0c495755-cfea-4db1-82a7-381d838351fb",
+ "latency_ms": 12212.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 37871,
+  "input_tokens": 2,
+  "output_tokens": 2155
+ }
+}

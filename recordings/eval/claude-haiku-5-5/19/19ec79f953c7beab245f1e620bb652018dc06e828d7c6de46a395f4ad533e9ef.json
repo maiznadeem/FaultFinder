@@ -1,0 +1,53 @@
+{
+ "content": [
+  {
+   "text": "Start from the alert: check when the queue backlog began, which deploys landed before 09:00 on 2026-11-14, and which metrics moved. Then compare worker throughput against enqueue rate to see whether the worker slowed or the producer sped up.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "event",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 50,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c2585fdf-2609-44d6-a2bb-641b157f19d8",
+ "latency_ms": 3487.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 989,
+  "cache_write_tokens": 4054,
+  "input_tokens": 2,
+  "output_tokens": 478
+ }
+}

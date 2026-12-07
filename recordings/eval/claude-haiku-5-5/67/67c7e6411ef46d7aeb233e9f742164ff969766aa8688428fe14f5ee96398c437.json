@@ -1,0 +1,58 @@
+{
+ "content": [
+  {
+   "text": "Start from the alert: check when the 5xx on GET /orders began and which error events accompany it, and list deploys to see what changed shortly before 09:14. Then read the diff of any deploy near the onset.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "status",
+    "service": "api",
+    "since": "09:00",
+    "until": "09:17"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "event",
+    "level": "ERROR",
+    "since": "09:00",
+    "until": "09:17"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "level": "ERROR",
+    "limit": 20,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:17"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  }
+ ],
+ "id": "7edfe386-7ee8-41ca-b4b8-a6e37006cc50",
+ "latency_ms": 4547.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4384,
+  "input_tokens": 2,
+  "output_tokens": 569
+ }
+}

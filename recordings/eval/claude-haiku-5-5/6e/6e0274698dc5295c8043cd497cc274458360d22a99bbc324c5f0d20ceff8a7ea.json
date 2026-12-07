@@ -1,0 +1,58 @@
+{
+ "content": [
+  {
+   "text": "The evidence so far points to an external payment-provider slowdown starting at 09:08, with no deploy or platform event at that time. Before submitting, I'll confirm the 5xx onset in the http_requests metric and check that successful checkouts drop at the same minute.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:05",
+    "until": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_1",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "2xx"
+    },
+    "name": "http_requests",
+    "since": "09:05",
+    "until": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_2",
+   "input": {
+    "event": "checkout.completed",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:07",
+    "until": "09:10"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "2baa589f-beb2-4393-97ea-2e820ef2663a",
+ "latency_ms": 12390.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 22153,
+  "input_tokens": 2,
+  "output_tokens": 2210
+ }
+}

@@ -1,0 +1,57 @@
+{
+ "content": [
+  {
+   "text": "The leak in 1d7b1a0 explains the timing and the query-count drop, but I still need to show that exhaustion is pool-wide and that the worker crashes are downstream of it. I'll check GET /products 5xx and 2xx, which share the pool, and group the worker.crashed exception types.",
+   "type": "text"
+  },
+  {
+   "id": "cc10_0",
+   "input": {
+    "labels": {
+     "route": "GET /products/{id}",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc10_1",
+   "input": {
+    "labels": {
+     "route": "GET /products/{id}",
+     "status": "2xx"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc10_2",
+   "input": {
+    "event": "worker.crashed",
+    "group_by": "exception_type",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3a5f499b-f800-4f13-bce4-f342b135b01e",
+ "latency_ms": 12275.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 20110,
+  "input_tokens": 2,
+  "output_tokens": 2225
+ }
+}

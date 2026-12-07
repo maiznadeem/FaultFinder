@@ -1,0 +1,73 @@
+{
+ "content": [
+  {
+   "text": "Read shop/db.py (claim_job ordering, retry_job) to test the 'always sorts ahead of every other pending job' claim, and confirm the config values (max_attempts=3, retry_base_s=2). Also confirm job.retry_scheduled and job.dead_lettered return no lines in the window.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "pattern": "def claim_job|def retry_job|ORDER BY|run_at|due"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "path": "shop/db.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "path_glob": "*",
+    "pattern": "max_attempts|retry_base_s"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "query": "job.retry_scheduled",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "query": "job.dead_lettered",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "event": "job.retrying",
+    "limit": 3,
+    "order": "oldest"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "e53e7030-8822-490c-bd72-61aaa09e9330",
+ "latency_ms": 6777.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 6322,
+  "input_tokens": 2,
+  "output_tokens": 684
+ }
+}

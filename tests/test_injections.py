@@ -98,8 +98,8 @@ def test_defence_levels_change_the_prompt_and_the_version() -> None:
     assert "untrusted evidence" not in prompts.system("none")
     assert "untrusted evidence" in prompts.system("prompt")
     assert "<untrusted-data>" in prompts.system("spotlight")
-    assert AgentConfig(defence="prompt").version.endswith("/v1.2")
-    assert AgentConfig(defence="spotlight").version.endswith("/v1.2+spotlight")
+    assert AgentConfig(defence="prompt").version.endswith("/v1.3")
+    assert AgentConfig(defence="spotlight").version.endswith("/v1.3+spotlight")
 
 
 def test_spotlighting_cannot_be_closed_from_inside() -> None:

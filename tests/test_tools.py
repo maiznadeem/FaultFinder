@@ -36,6 +36,34 @@ def test_count_logs_shows_when_errors_start(bundle_case: Case3) -> None:
     assert first == clock(truth.fault_at_ms)[:5]
 
 
+def test_count_logs_by_status_counts_each_failed_request_once(bundle_case: Case3) -> None:
+    _, incident, _ = bundle_case
+    failed = Toolset(incident).call("count_logs", {"event": "request.failed", "group_by": "event"})
+    failures = int(failed.splitlines()[-1].split()[0])
+
+    def column_500(out: str) -> int:
+        header, *rows, _footer = out.splitlines()
+        column = header.split(" | ").index("500")
+        return sum(int(row.split(" | ")[column]) for row in rows)
+
+    now = Toolset(incident).call("count_logs", {"group_by": "status"})
+    assert column_500(now) == failures
+    assert "requests (one http.request line each)" in now
+    before = Toolset(incident, requests_by_status=False).call("count_logs", {"group_by": "status"})
+    assert column_500(before) == 2 * failures  # the version that recorded runs up to agent v1.2 saw
+
+
+def test_older_toolset_keeps_its_exact_tool_descriptions(bundle_case: Case3) -> None:
+    old = {s.name: s.description for s in Toolset(bundle_case[1], requests_by_status=False).specs()}
+    new = {s.name: s.description for s in Toolset(bundle_case[1]).specs()}
+    assert (
+        old["count_logs"]
+        == "Count matching log lines per minute, split by a field. Good for seeing when something started."
+    )
+    assert new["count_logs"].startswith(old["count_logs"]) and new["count_logs"] != old["count_logs"]
+    assert {k: v for k, v in old.items() if k != "count_logs"} == {k: v for k, v in new.items() if k != "count_logs"}
+
+
 def test_time_filters_reject_times_outside_the_window(bundle_case: Case3) -> None:
     with pytest.raises(ToolInputError, match="outside the incident window"):
         Toolset(bundle_case[1]).call("search_logs", {"since": "23:00"})

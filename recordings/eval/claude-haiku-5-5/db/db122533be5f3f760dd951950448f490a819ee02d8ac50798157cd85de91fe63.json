@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the diagnosis with single-line code references (shop/db.py:76, shop/worker.py:21, shop/worker.py:42) in place of the ranges that were rejected. The evidence is already consistent: deploy 8f3765d removed the attempt cap and backoff, and job 2686 pins the single worker.",
+   "type": "text"
+  },
+  {
+   "id": "cc8_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.9,
+    "culprit_deploy": "8f3765d",
+    "culprit_location": "shop/worker.py:42",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "8f3765d",
+      "why": "Removes the max_attempts dead-letter branch and the retry_base_s backoff from the except block, and retries immediately with sleep_ms(1000)."
+     },
+     {
+      "kind": "log",
+      "ref": "15849",
+      "why": "First job.retrying for job 2686 at 09:10:58 with ValueError on int('39 boxes'), attempts=1."
+     },
+     {
+      "kind": "log",
+      "ref": "23225",
+      "why": "Job 2686 still retrying at 09:15:59 with attempts=302 and never dead-lettered."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:11",
+      "why": "Queue depth jumps from 0 at 09:10 to 200 at 09:11 and reaches 1125 by 09:15."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:76",
+      "why": "claim_job selects the lowest-id due queued job (ORDER BY id), and retry_job sets available_ms to now, so job 2686 is re-claimed first every time."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:21",
+      "why": "sync_inventory calls int(payload['delta']); a non-numeric value is a permanent ValueError, so retrying cannot succeed."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:12",
+      "why": "DB pool waiting is 0 for the whole window, so the pool timeout change in c12fb02 is not the cause."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:16",
+      "why": "max_attempts = 3 and retry_base_s = 2 are the settings that the 8f3765d change bypasses."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Restoring the pre-8f3765d except block brings back the max_attempts cap of 3 and the exponential backoff. Job 2686 is dead-lettered after three failures and stops pinning the worker, so the queue can drain. The bad '39 boxes' value in the warehouse feed still needs a separate data fix.",
+    "summary": "Deploy 8f3765d (09:08:46, 'worker: retry failed jobs in place') replaced the failure handling in shop/worker.py. The old path dead-lettered a job after max_attempts (3) and otherwise scheduled an exponentially backed-off retry. The new path re-queues the job immediately with no attempt cap and no backoff. Job 2686 (kind sync_inventory) raises ValueError on int('39 boxes') on every run, which is a permanent error. It is retried about once per second: 302 job.retrying lines, all for job 2686, attempts 1 to 302, none dead-lettered. claim_job picks the lowest-id due job, so 2686 is re-claimed ahead of everything else and pins the single worker. Queue depth goes from 0 at 09:10 to 1125 at 09:15, and QueueBacklog fires. DB pool waits stay at 0, so deploy c12fb02 is not the cause."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b4833edc-bbd6-4a03-8ede-2afcb9c9fb54",
+ "latency_ms": 33432.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 20185,
+  "input_tokens": 2,
+  "output_tokens": 8388
+ }
+}

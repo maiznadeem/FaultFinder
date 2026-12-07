@@ -1,0 +1,72 @@
+{
+ "content": [
+  {
+   "text": "The evidence so far points to the index drop in deploy 2538639 (09:11:27): order_items lookups in item_counts (shop/db.py:23) lose their index, each GET /orders holds a pool connection longer, and the pool of 5 saturates, which also starves the worker and the other routes. Next I'll rule out the 09:09 payments commit by reading its diff, check whether GET /products and POST /checkout latency rose too (a shared-pool signature), and confirm the 503 errors span routes.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "id": "952d729"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "labels": {
+     "route": "GET /products/{id}"
+    },
+    "name": "http_latency_p95",
+    "since": "09:08",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:08",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_3",
+   "input": {
+    "group_by": "path",
+    "query": "PoolTimeout",
+    "since": "09:11:00",
+    "until": "09:16:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_4",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "idx_order_items|order_items"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "7e2ee600-2377-45e8-a423-04d7aac14f6c",
+ "latency_ms": 12837.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 22620,
+  "cache_write_tokens": 23017,
+  "input_tokens": 4,
+  "output_tokens": 2259
+ }
+}

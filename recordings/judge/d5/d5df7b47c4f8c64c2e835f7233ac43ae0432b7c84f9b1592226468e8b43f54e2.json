@@ -1,0 +1,59 @@
+{
+ "content": [
+  {
+   "text": "Verify the ~50s pool exhaustion timing (first PoolTimeout and pool metrics) and the 300 ms timeout, checking the two config deploys for pool_timeout changes.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "PoolTimeout",
+    "since": "09:11"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "id": "53ba045"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "id": "2636f03"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "path": "shop/config.toml"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c52f50f8-53be-47de-bc82-db224dea7712",
+ "latency_ms": 7082.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 5875,
+  "input_tokens": 2,
+  "output_tokens": 638
+ }
+}

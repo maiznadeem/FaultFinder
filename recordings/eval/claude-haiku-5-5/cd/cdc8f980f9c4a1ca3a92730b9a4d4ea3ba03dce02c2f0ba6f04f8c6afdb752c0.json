@@ -1,0 +1,35 @@
+{
+ "content": [
+  {
+   "text": "Deploy 0e604a8 looks like the cause: it removed the max_attempts dead-letter path, so job 2561 (sync_inventory, '24 units') is retried in place at the head of the queue (attempts reached 298 by 09:14:59, log 22303). Next I'll find where sync_inventory jobs are enqueued to see whether the malformed '24 units' payload comes from our code, and read api.py to check for other producers or dead-letter handling.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "enqueue\\(|sync_inventory"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "path": "shop/api.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "4f0a697f-cd81-4217-8882-1f7538309c0b",
+ "latency_ms": 18754.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 23706,
+  "input_tokens": 2,
+  "output_tokens": 3722
+ }
+}

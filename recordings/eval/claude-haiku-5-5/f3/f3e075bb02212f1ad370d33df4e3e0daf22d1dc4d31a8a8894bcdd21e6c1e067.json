@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "The previous submission was rejected only because it had 12 evidence items (max 10). I'm resubmitting with the 10 strongest items, lowering confidence to 0.7, and stating that the connection-leak mechanism is inferred because the pool implementation is not visible in the deployed tree.",
+   "type": "text"
+  },
+  {
+   "id": "cc12_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.7,
+    "culprit_deploy": "c6a98e5",
+    "culprit_location": "shop/worker.py:21",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "c6a98e5",
+      "why": "Replaced the with-block in sync_inventory with acquire()/release() and no try/finally, so an exception before release leaks the connection."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:21",
+      "why": "conn = rt.pool.acquire() runs before int(payload['delta']) on line 22, and release() on line 24 is skipped when that parse raises."
+     },
+     {
+      "kind": "log",
+      "ref": "3966",
+      "why": "Pre-deploy dead-letter of job 650 with the same ValueError ran under the old with-block, and no pool saturation followed."
+     },
+     {
+      "kind": "log",
+      "ref": "16898",
+      "why": "Dead-letter of job 2854 at 09:11:33 after the deploy, with the same ValueError now raised after acquire."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:11",
+      "why": "Pool reaches 5 of 5 connections in use at 09:11, right after the post-deploy job 2854 failures."
+     },
+     {
+      "kind": "log",
+      "ref": "21954",
+      "why": "Dead-letter of job 3728 at 09:15:09 after three failed attempts, each of which is a post-deploy failure on the acquire path."
+     },
+     {
+      "kind": "log",
+      "ref": "22436",
+      "why": "First worker.crashed PoolTimeout at 09:15:30.767 (5 in use, 4 waiting), the start of pool exhaustion."
+     },
+     {
+      "kind": "log",
+      "ref": "22437",
+      "why": "First user-facing 503 at 09:15:30.865 (POST /checkout PoolTimeout), the onset of the outage."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests{route=GET /orders,status=5xx}@09:15",
+      "why": "GET /orders 5xx goes from 0 to 204 at 09:15 and stays at 337-362 per minute through 09:19, so the alert is 100% 5xx on that route."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:14",
+      "why": "Payment ok calls were about 250 per minute with p95 near 500 ms and no timeouts or errors before onset, so the payment provider is not the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    delta = int(payload[\"delta\"])\n    with rt.pool.connection() as conn:\n        conn.execute(\"UPDATE products SET stock = stock + ? WHERE id = ?\", (delta, payload[\"product_id\"]))",
+      "old": "    conn = rt.pool.acquire()\n    delta = int(payload[\"delta\"])\n    conn.execute(\"UPDATE products SET stock = stock + ? WHERE id = ?\", (delta, payload[\"product_id\"]))\n    rt.pool.release(conn)",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Restoring the with pool.connection() block, as run_once, api.py and db.py already use, returns the connection even when the handler raises. Valid payloads behave the same. This does not reclaim connections already held since 09:11. Those need a worker and API restart, or whatever reclaim the pool supports, which is not visible in the deployed tree. Rejecting or sanitising the '27 pcs' payload is a separate data-quality fix. The 953ed90 timeout change (250 to 300 ms) is not causal and can stay.",
+    "summary": "Deploy c6a98e5 (dana, 09:09:10) rewrote sync_inventory in shop/worker.py from a with pool.connection() block to a manual conn = rt.pool.acquire() ... rt.pool.release(conn) with no try/finally. The payload parse int(payload['delta']) sits between acquire and release, so jobs carrying the bad delta '27 pcs' raise ValueError after acquire and skip release. Post-deploy failures: job 2854 (09:11), jobs 3728 and 3834 (09:15). Pool in-use reached 5 of 5 by 09:11. At 09:15:30 PoolTimeouts began (pool size 5, all in use), and GET /orders, POST /checkout and GET /products/{id} returned 503s, which is the alert. The worker also crash-loops on PoolTimeout and the queue grows from 0 to 15. Caveat: the pool implementation is not in the deployed tree, so leak-on-exception is inferred from the code path and timing, not observed directly. The 5-of-5 in-use at 09:11-09:13 without failures and the 09:14 dip to 3 are not fully explained by a permanent leak."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "188d7207-1dd5-4f39-9425-2246abe2b838",
+ "latency_ms": 23564.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 38381,
+  "input_tokens": 2,
+  "output_tokens": 5430
+ }
+}

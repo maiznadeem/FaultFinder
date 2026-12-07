@@ -1,0 +1,76 @@
+{
+ "content": [
+  {
+   "text": "Check the remaining numbers against telemetry: payment p95 and timeouts per minute from 09:13, pool in-use and waiting counts, 5xx per route (/checkout and /orders), and PoolTimeout errors in the api and worker logs.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:08"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:08"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:08"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:08"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "labels": {
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:08"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "group_by": "service",
+    "query": "PoolTimeout",
+    "since": "09:08"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "caa4f1c9-6bd5-47ee-b99c-1fdcdf078411",
+ "latency_ms": 6364.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 5755,
+  "input_tokens": 2,
+  "output_tokens": 668
+ }
+}

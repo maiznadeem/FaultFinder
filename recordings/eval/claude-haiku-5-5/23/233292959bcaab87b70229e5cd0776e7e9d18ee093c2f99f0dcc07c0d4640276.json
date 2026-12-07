@@ -1,0 +1,95 @@
+{
+ "content": [
+  {
+   "text": "The evidence is sufficient to conclude. Submitting the diagnosis: the 09:11:22 payments timeout reduction (1500ms to 250ms, deploy ff02238) causes healthy-but-slow payment calls to time out and return 502. The two other deploys (ee90338, 4a8bb34) are harmless to checkout.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "config_change",
+    "confidence": 0.93,
+    "culprit_deploy": "ff02238",
+    "culprit_location": "shop/config.toml:8",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "ff02238",
+      "why": "Changed [payments] timeout_ms from 1500 to 250 at 09:11:22, directly before the first failures."
+     },
+     {
+      "kind": "log",
+      "ref": "16419",
+      "why": "First payments.charge_failed at 09:11:22.895 with error 'did not answer within 250 ms', seconds after the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "16453",
+      "why": "Checkout request.failed at 09:11:24 with status 502 and PaymentTimeout, showing the timeout becomes a 502."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:11",
+      "why": "outcome=timeout jumps from 0 at 09:10 to 139 at 09:11 and 238 at 09:12, while outcome=ok drops from 232 to 188 to 135."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:05",
+      "why": "Provider p95 spiked to 780-967ms at 09:05-09:06 under the 1500ms timeout with only 0-1 timeouts, so normal provider latency exceeds 250ms and the provider did not slow down during the incident."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout 5xx goes from 0 before 09:11 to 52-104 per minute from 09:11 onward, matching the timeout rise."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "The configured timeout_ms is passed directly to rt.payments.charge, so the config value is the live provider timeout."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:47",
+      "why": "payments.charge is called with no fallback, and the except at lines 48-51 marks the order payment_failed and re-raises, which produces the 502."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:13",
+      "why": "DB pool in use is at most 3 and waiting is always 0, which rules out the database as the cause."
+     },
+     {
+      "kind": "deploy",
+      "ref": "ee90338",
+      "why": "Comment-only change to the product_ttl_s line, with no behavioural effect on checkout."
+     },
+     {
+      "kind": "deploy",
+      "ref": "4a8bb34",
+      "why": "Changed product_ttl_s from 120 to 180; the only reader is the product-page cache at shop/api.py:21, not the checkout path."
+     }
+    ],
+    "fix": [
+     {
+      "new": "[payments]\ntimeout_ms = 1500",
+      "old": "[payments]\ntimeout_ms = 250",
+      "path": "shop/config.toml"
+     }
+    ],
+    "fix_rationale": "Restoring timeout_ms to 1500 reverts the single change that introduced the failures. Under 1500ms the provider's observed spikes of about 950ms were absorbed without timeouts, so checkout should return to about 0% 5xx. The old snippet is written with the [payments] header to make it unique, since 'timeout_ms = 250' also appears in pool_timeout_ms; if the file uses CRLF line endings the match may need adjusting. A later decision about the right timeout value should be made with the provider's latency SLO, not as part of this rollback. Leave the cache and comment commits alone.",
+    "summary": "POST /checkout 5xx began at 09:11 and is caused by deploy ff02238 (dana, 09:11:22), which cut the payment provider timeout from 1500ms to 250ms in shop/config.toml. The provider's normal p95 latency is about 500ms, with spikes to about 950ms at 09:05-09:06 that the 1500ms timeout absorbed without any timeouts. With a 250ms limit, most healthy payment calls now time out. Each checkout attempt retries once after a 200ms backoff, so about 700ms total, and when both attempts time out, PaymentTimeout is re-raised with no fallback and the API returns 502. The 5xx ratio climbs from 0 to about 41-43% and matches the timeout count. DB pool and queue are not involved. The two other deploys in the window are harmless to checkout."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8fc12c93-5d7a-4fce-997e-7b8f3ae5eed3",
+ "latency_ms": 20522.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16184,
+  "input_tokens": 2,
+  "output_tokens": 4305
+ }
+}

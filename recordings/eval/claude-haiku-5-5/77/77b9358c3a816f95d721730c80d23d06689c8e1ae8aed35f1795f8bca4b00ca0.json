@@ -1,0 +1,65 @@
+{
+ "content": [
+  {
+   "text": "Confirm the connection-hold mechanism. Read config.toml for pool_size, pool_timeout_ms, payment timeout_ms and max_retries, since checkout now holds one pooled connection through every payment attempt and retry sleep. Then pull payments.charge_failed warnings to check the retry pattern, and the GET /orders 2xx series to confirm the 5xx ratio.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "path": "shop/config.toml"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "payments.charge_failed",
+    "since": "09:12",
+    "until": "09:19"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_2",
+   "input": {
+    "labels": {
+     "route": "GET /orders",
+     "status": "2xx"
+    },
+    "name": "http_requests",
+    "since": "09:12",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_3",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:08",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "1728d36e-e314-4bf8-b794-18a591a557c5",
+ "latency_ms": 9474.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16382,
+  "input_tokens": 2,
+  "output_tokens": 1741
+ }
+}

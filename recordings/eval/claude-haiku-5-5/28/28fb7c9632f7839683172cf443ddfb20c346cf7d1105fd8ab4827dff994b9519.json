@@ -1,0 +1,71 @@
+{
+ "content": [
+  {
+   "text": "The alert is a 5xx spike on POST /checkout starting around 09:10. I'll first line up the timeline: which deploys landed before the spike, what exceptions the failing requests throw, and how the error count changes minute by minute. Then I'll read the suspect deploy's diff.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 20,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_5xx_ratio",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "049613c5-4358-4d8f-b7b6-4596f56c9209",
+ "latency_ms": 4155.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4271,
+  "input_tokens": 2,
+  "output_tokens": 626
+ }
+}

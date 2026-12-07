@@ -49,7 +49,10 @@ def import_labels(downloaded: str, keys: dict[str, dict[str, str]], labeller: st
     for line in downloaded.splitlines():
         if line.strip():
             row = json.loads(line)
-            labels.append(Label(**keys[row["key"]], passed=bool(row["passed"]), labeled_by=labeller))
+            item = keys[row["key"]]
+            labels.append(
+                Label(case_id=item["case_id"], agent=item["agent"], passed=bool(row["passed"]), labeled_by=labeller)
+            )
     return labels
 
 

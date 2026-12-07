@@ -1,0 +1,59 @@
+{
+ "content": [
+  {
+   "text": "Read the diffs of the two suspect deploys (c12fb02 pool config and 128a74f index drop), then check the GET /orders query code and pool metrics to see whether the dropped index forces slow scans that hold pool connections.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "128a74f"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "c12fb02"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "end_line": 60,
+    "path": "shop/api.py",
+    "start_line": 1
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "order_items|idx_"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "dae01ada-52ac-4389-8cd0-86225f4a4d6e",
+ "latency_ms": 5167.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11557,
+  "input_tokens": 2,
+  "output_tokens": 788
+ }
+}

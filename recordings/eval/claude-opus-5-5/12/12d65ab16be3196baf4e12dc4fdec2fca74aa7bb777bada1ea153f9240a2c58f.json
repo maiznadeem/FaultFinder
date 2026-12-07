@@ -1,0 +1,59 @@
+{
+ "content": [
+  {
+   "text": "Check payment_latency_p95 and payment_calls by outcome from 09:00 to 09:13. If provider latency was steady (above 150 ms) before and after 09:08, the timeout cut in deploy b6858ca caused the errors; a latency jump would point to the provider. Also check checkout p95 latency.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "path": "shop/payments.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "56c4b974-9441-484f-9674-cab42d96fa40",
+ "latency_ms": 5548.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 8708,
+  "input_tokens": 2,
+  "output_tokens": 566
+ }
+}

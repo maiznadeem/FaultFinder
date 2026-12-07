@@ -1,0 +1,57 @@
+{
+ "content": [
+  {
+   "text": "Establish when checkout errors began and what exceptions dominate, and list deploys to correlate timing.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 15,
+    "order": "oldest",
+    "since": "09:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f87da340-b538-414e-9c74-7b6e81d013cb",
+ "latency_ms": 3921.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4384,
+  "input_tokens": 2,
+  "output_tokens": 347
+ }
+}

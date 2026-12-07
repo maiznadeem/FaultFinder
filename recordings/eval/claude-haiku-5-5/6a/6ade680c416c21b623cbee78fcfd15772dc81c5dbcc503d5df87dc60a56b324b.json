@@ -1,0 +1,51 @@
+{
+ "content": [
+  {
+   "text": "Check for log or code references to the dropped indexes and for any other query on orders.customer_id or order_items.order_id. Also pull platform events in the window to confirm the migration was applied at 09:10:33. This tests whether restoring the two indexes with a new migration is the right fix, and whether checkout's own queries depend on them.",
+   "type": "text"
+  },
+  {
+   "id": "cc12_0",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "idx_",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc12_1",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "customer_id|order_id"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc12_2",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "service": "platform",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "1a8f1481-f987-48dc-a40b-7974c0adc4bd",
+ "latency_ms": 20256.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 1340,
+  "cache_write_tokens": 47103,
+  "input_tokens": 4,
+  "output_tokens": 3710
+ }
+}

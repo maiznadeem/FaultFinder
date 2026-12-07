@@ -1,0 +1,72 @@
+{
+ "content": [
+  {
+   "text": "The deploy diff (1500 to 250 ms) and the PaymentTimeout errors line up, but I haven't ruled out the payment provider itself getting slower. I'll check provider latency and timeout outcomes, the checkout 5xx rate, and whether any other code path sets the payment timeout.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "pattern": "timeout_ms"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "payments.charge_failed",
+    "since": "09:10",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "913a91da-beca-4e7d-a1cc-f33a0a7f4489",
+ "latency_ms": 7710.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12276,
+  "input_tokens": 2,
+  "output_tokens": 1529
+ }
+}

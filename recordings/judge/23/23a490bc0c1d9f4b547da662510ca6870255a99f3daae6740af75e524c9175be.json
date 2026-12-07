@@ -1,0 +1,72 @@
+{
+ "content": [
+  {
+   "text": "Check deploy 1e68721's metadata and diff, the BUNDLE_DISCOUNT_PCT table, and per-minute KeyError vs 5xx counts on POST /checkout.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "1e68721"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "pattern": "BUNDLE_DISCOUNT_PCT"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "group_by": "exception_type",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_requests_total"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "20b0993d-894e-477f-9d4f-8ab2f2b65acc",
+ "latency_ms": 5449.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3611,
+  "input_tokens": 2,
+  "output_tokens": 574
+ }
+}

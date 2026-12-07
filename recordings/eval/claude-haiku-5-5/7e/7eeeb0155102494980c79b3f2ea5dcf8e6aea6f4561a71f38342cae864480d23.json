@@ -1,0 +1,54 @@
+{
+ "content": [
+  {
+   "text": "The queue backlog begins at 09:13, right when job.retrying jumps from 0 to 28 then a flat 60. Deploy 583c5c7 (09:11:20, \"worker: retry failed jobs in place\") is the leading suspect. I'll read its diff, the config diff dfb7b1f, sample the retry log lines, and read worker.py to see whether retries hold worker slots.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "id": "583c5c7"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "id": "dfb7b1f"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "limit": 30,
+    "order": "oldest",
+    "query": "retry",
+    "since": "09:10",
+    "until": "09:19"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "path": "shop/worker.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "dbc1231d-4ff1-4770-a3e4-e548ec728bb5",
+ "latency_ms": 5923.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 5710,
+  "input_tokens": 2,
+  "output_tokens": 1045
+ }
+}

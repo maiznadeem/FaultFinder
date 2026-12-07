@@ -1,0 +1,32 @@
+{
+ "content": [
+  {
+   "text": "Query the http_requests metric (5xx, POST /checkout) to get a valid metric reference, then resubmit the diagnosis with corrected evidence.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:08",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f7fe73c1-7879-4712-aa47-6bdcc1358f0f",
+ "latency_ms": 4680.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12140,
+  "input_tokens": 2,
+  "output_tokens": 449
+ }
+}

@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "The diff, config, retry wrapper and metrics agree: d09dfaf moved payments.charge inside the pooled connection block, so a stalled provider pins one of 5 connections for about 3.2 s (1500 ms timeout, one retry, 200 ms sleep) against a 250 ms pool timeout. Submitting the diagnosis now, with a fix that restores the pre-d09dfaf checkout structure for review.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "d09dfaf",
+    "culprit_location": "shop/api.py:41-57",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "d09dfaf",
+      "why": "Diff moves payments.charge and the status updates inside the pooled connection block; commit message claims no functional change."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:50",
+      "why": "payments.charge is called while the conn from rt.pool.connection() at line 41 is still checked out."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "charge retries once with a 200 ms sleep, so a stalled call holds the connection for about 3.2 s."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:5",
+      "why": "pool_timeout_ms = 250 with pool_size = 5, so waiters fail fast once all connections are held."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Pool usage jumped from 2 to 5 in the minute after d09dfaf, before any 5xx."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:11",
+      "why": "Up to 4 requests were queued for a connection while the provider was still healthy."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:14",
+      "why": "Provider latency hit the 1500 ms cap at 09:14 and stayed there, matching the onset of pool exhaustion."
+     },
+     {
+      "kind": "log",
+      "ref": "20251",
+      "why": "First GET /orders 503 at 09:14:03.891: PoolTimeout, pool size 5, in use 5."
+     },
+     {
+      "kind": "log",
+      "ref": "20614",
+      "why": "POST /checkout 502 at 09:14:18 from PaymentTimeout after the charge held the connection."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    try:\n        charge_id = payments.charge(rt, order_id, total)\n    except (PaymentTimeout, PaymentDeclined):\n        with rt.pool.connection() as conn:\n            db.set_status(conn, order_id, \"payment_failed\")\n        raise\n\n    with rt.pool.connection() as conn:\n        db.set_status(conn, order_id, \"paid\", charge_id)\n        db.enqueue(",
+      "old": "        # Reuse the connection for the status updates instead of checking out two more.\n        try:\n            charge_id = payments.charge(rt, order_id, total)\n        except (PaymentTimeout, PaymentDeclined):\n            db.set_status(conn, order_id, \"payment_failed\")\n            raise\n        db.set_status(conn, order_id, \"paid\", charge_id)\n        db.enqueue(",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restores the pre-d09dfaf structure. The order row is created and the connection released before the provider call, so the charge no longer pins a pooled connection. The status updates check out a connection again, as before. Raising pool_size would only hide the problem, since any slow provider stall would still starve reads. Lowering the payment timeout or retry is a separate tuning decision and is not needed to remove the cause. Note: this leaves an order in an unpaid state if the process dies between create_order and the charge, which was already true before d09dfaf.",
+    "summary": "Deploy d09dfaf (sam, 09:10:13), labelled 'no functional change', moved payments.charge inside the `with rt.pool.connection()` block in checkout (shop/api.py:41-57). Each checkout now holds one of the 5 pooled connections for the whole provider call. payments.charge retries once after a 1500 ms timeout with a 200 ms sleep (shop/payments.py:13-18, shop/config.toml:8-9), so one stalled charge pins a connection for roughly 3.2 s, while the pool timeout is 250 ms (shop/config.toml:4-5). Pool pressure appeared at 09:10, right after the deploy: db_pool_in_use_max reached 5 and db_pool_waiting_max reached 4 at 09:11, even though the provider was healthy and there were no 5xx yet. At 09:14 the provider slowed (payment_latency_p95 at 1500 ms, 10 timeouts that minute). Checkouts then held all 5 connections, and GET /orders requests failed waiting for one (PoolTimeout, pool size 5, in use 5), producing 503s starting at 09:14:03 (log 20251). The 5xx ratio on GET /orders rose from 25 to 69 per minute over 09:14-09:17. The deploy 5af8fd0 only added a docstring and a comment and is not implicated."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "519aa6bf-c8b3-4b59-877c-14711cfe3609",
+ "latency_ms": 40178.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 19035,
+  "input_tokens": 2,
+  "output_tokens": 9327
+ }
+}

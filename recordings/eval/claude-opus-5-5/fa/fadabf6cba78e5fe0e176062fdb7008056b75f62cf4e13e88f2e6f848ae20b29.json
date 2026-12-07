@@ -1,0 +1,77 @@
+{
+ "content": [
+  {
+   "text": "Rule out the payment provider and confirm the pool is saturated: read payment_latency_p95 and payment_calls, db_pool_in_use_max, and /orders p50 latency. Also look for slow /orders logs after 09:09.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "name": "payment_latency_p95"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {
+    "name": "payment_calls"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_2",
+   "input": {
+    "name": "db_pool_in_use_max"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_3",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_latency_p50"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_4",
+   "input": {
+    "level": "WARN",
+    "limit": 5,
+    "order": "oldest",
+    "query": "/orders",
+    "since": "09:09:22"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_5",
+   "input": {
+    "limit": 5,
+    "query": "orders",
+    "service": "api",
+    "since": "09:10",
+    "until": "09:11"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "e6fe1406-4d00-471c-a09a-5a63eabccb9e",
+ "latency_ms": 9119.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11185,
+  "input_tokens": 2,
+  "output_tokens": 882
+ }
+}

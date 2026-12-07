@@ -1,0 +1,64 @@
+{
+ "content": [
+  {
+   "text": "The alert is a queue backlog that began around 09:10 to 09:12. I'll pull the metric catalog and the deploy history to find any change near that time, and count log events per minute from 09:00 to see when the worker's behaviour shifted. Then I'll look at ERROR and WARN lines in the same window.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "event",
+    "since": "09:00:00",
+    "until": "09:15:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 50,
+    "order": "oldest",
+    "since": "08:50:00",
+    "until": "09:15:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "limit": 50,
+    "order": "oldest",
+    "service": "worker",
+    "since": "08:50:00",
+    "until": "09:15:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "614e7e19-28f0-4172-9c04-5764df6c272a",
+ "latency_ms": 4212.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4371,
+  "input_tokens": 2,
+  "output_tokens": 673
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "content": [
+  {
+   "text": "Duplicate call removed. Continuing the investigation with the same four calls as above.",
+   "type": "text"
+  }
+ ],
+ "id": "46b46648-0d67-4e46-a883-e2a70c52fefc",
+ "latency_ms": 8771.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "end_turn",
+ "usage": {
+  "cache_read_tokens": 6702,
+  "cache_write_tokens": 6426,
+  "input_tokens": 4,
+  "output_tokens": 1577
+ }
+}

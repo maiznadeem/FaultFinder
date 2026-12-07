@@ -1,0 +1,40 @@
+{
+ "content": [
+  {
+   "text": "The 5xx spike begins at 09:10, and the errors are PaymentTimeout at 200 ms while DB pool waits stay at 0. Deploy e24a159 (09:10:41, \"Fail fast on slow payment calls\") lands one minute before the spike. I'll read the diffs of e24a159 and c12fb02 and list the available metrics to confirm the payment timeout value and check the provider's latency.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "e24a159"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "c12fb02"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "6a031e2c-637e-4b1b-af99-f86ca0a0d81a",
+ "latency_ms": 4622.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10651,
+  "input_tokens": 2,
+  "output_tokens": 708
+ }
+}

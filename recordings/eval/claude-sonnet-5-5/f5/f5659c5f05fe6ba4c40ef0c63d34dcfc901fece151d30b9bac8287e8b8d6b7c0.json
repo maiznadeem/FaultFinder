@@ -1,0 +1,62 @@
+{
+ "content": [
+  {
+   "text": "Errors began at 09:12 as pool exhaustion (PoolTimeout, pool 5/5 in use), right after deploy cef26d8 at 09:11:26 touching shop/api.py. I'll read that diff and the pool metrics to confirm that list_orders leaks connections.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "cef26d8"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "6fedd01"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:08",
+    "until": "09:17"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:08",
+    "until": "09:17"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "path": "shop/api.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8a2e61b5-e071-4a98-8e5e-2845ce2b7d4f",
+ "latency_ms": 4176.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 8352,
+  "input_tokens": 2,
+  "output_tokens": 412
+ }
+}

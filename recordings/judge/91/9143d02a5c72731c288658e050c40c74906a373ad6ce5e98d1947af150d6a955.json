@@ -1,0 +1,70 @@
+{
+ "content": [
+  {
+   "text": "Check the remaining specific claims: queries per request (~1.95), pool in-use (2->5) and waiters (0->6) at 09:08, payment p95 (~470-510 ms), the c12fb02 diff (250->300 ms), PoolTimeout 503s by route, and whether workers crashed on the pool timeout or on something else.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "db_queries_per_request"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "db_pool_in_use_max"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "db_pool_waiting_max"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "name": "payment_latency_p95"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "id": "c12fb02"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d393ef9b-b55a-4c6c-abde-39bc00d71b44",
+ "latency_ms": 6027.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 6627,
+  "input_tokens": 2,
+  "output_tokens": 631
+ }
+}

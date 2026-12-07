@@ -1,0 +1,54 @@
+{
+ "content": [
+  {
+   "text": "Check that a timed-out charge is retried once in the code (max_retries=1), and that the request.failed logs are all PaymentTimeout with the message 'did not answer within 150 ms'.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "pattern": "max_retries|retries|PaymentTimeout|timeout_ms"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "event": "request.failed",
+    "group_by": "exception_type"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "event": "request.failed",
+    "limit": 5
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "did not answer within"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "832d46f0-9bd4-4efa-b0e7-a8782a68bd6d",
+ "latency_ms": 6978.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 5115,
+  "input_tokens": 2,
+  "output_tokens": 616
+ }
+}

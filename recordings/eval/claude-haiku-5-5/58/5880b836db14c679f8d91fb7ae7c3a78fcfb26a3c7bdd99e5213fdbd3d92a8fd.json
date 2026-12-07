@@ -1,0 +1,53 @@
+{
+ "content": [
+  {
+   "text": "Check the queue depth metric and the deploy list together to see when the backlog started and which changes landed before it. Then pull worker logs from 09:00 onward to find the first failure or slowdown.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "limit": 50,
+    "order": "oldest",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "event",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "993305b3-6e63-4e8e-849d-585853ff8aed",
+ "latency_ms": 3527.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4372,
+  "input_tokens": 2,
+  "output_tokens": 434
+ }
+}

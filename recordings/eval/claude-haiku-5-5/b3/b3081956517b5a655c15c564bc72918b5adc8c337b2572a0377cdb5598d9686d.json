@@ -1,0 +1,89 @@
+{
+ "content": [
+  {
+   "text": "The evidence is consistent: the payment provider began timing out and returning 503s at 09:08, and every local signal stayed normal. The only deploy (318b672) predates the window and its config defaults are unchanged. Submitting an external_dependency diagnosis with no code fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc8_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.8,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:08",
+      "why": "p95 payment latency jumps from about 500 ms (09:00-09:07) to 1500 ms at 09:08 and stays there, matching the provider timeout."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "outcome=timeout rises to 266 and outcome=error to 65 per minute, while outcome=ok falls to 112; at 09:08 there were 24 timeouts and 12 errors."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:08",
+      "why": "POST /checkout 5xx goes from 0 at 09:07 to 16 at 09:08 and 142 at 09:09, and 2xx drops from 246 to 111, so the onset is the 09:08 minute."
+     },
+     {
+      "kind": "log",
+      "ref": "12795",
+      "why": "First payments.charge_failed in the incident: PaymentTimeout, 'did not answer within 1500 ms', at 09:08:51.971."
+     },
+     {
+      "kind": "log",
+      "ref": "12847",
+      "why": "request.failed 502 at 09:08:54.423 with PaymentTimeout after the retry; the checkout path raises it unchanged."
+     },
+     {
+      "kind": "log",
+      "ref": "12822",
+      "why": "request.failed 502 at 09:08:53.558 caused by 'payment provider returned 503 Service Unavailable', which is provider-side and not our code."
+     },
+     {
+      "kind": "deploy",
+      "ref": "318b672",
+      "why": "The only deploy is the 2026-11-12 initial import, before the window; nothing deployed near 09:08."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:12",
+      "why": "Waiting stays at 0 across 09:00-09:12, so local DB pressure is not involved."
+     },
+     {
+      "kind": "log",
+      "ref": "cc5_0",
+      "why": "Platform WARN/ERROR search for 09:00-09:13 returns no lines, so no platform or infrastructure event is reported."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "timeout_ms = 1500 and max_retries = 1 are part of the deployed baseline and were not changed; the 1500 ms value is what turns the slowdown into 502s."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/routes.py:20",
+      "why": "PaymentTimeout and PaymentDeclined both map to HTTP 502, which is how provider failures reach clients."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "The root cause is outside this codebase, and no local change is implicated, so there is no code fix to apply. The mitigation is operational: engage the payment provider and watch its status. Tuning timeout_ms or max_retries or adding a circuit breaker might reduce user impact, but that is a resilience decision for a human, not a fix for the cause. Separately, a provider 503 is classified as PaymentDeclined in payments.py:14 and api.py:48, which is a misleading name for a transient failure and worth a follow-up.",
+    "summary": "The payment provider degraded starting at 09:08. Its p95 latency jumped from about 500 ms to 1500 ms (the cap we hit), with roughly two-thirds of calls timing out (PaymentTimeout) and the rest returning 503 (surfaced as PaymentDeclined). Each checkout gets one retry (max_retries=1) and then fails with a 502. Checkout 5xx went from 0 at 09:07 to 142 at 09:09 while 2xx dropped from about 250 to about 110 per minute, which is the alert. No change of ours explains it: the only deploy is the 2026-11-12 initial import, nothing changed at or before 09:08, DB pool waiting is 0, queue depth is flat, and there are no worker or platform WARN/ERROR events. The most likely cause is the external provider, but we have no provider-side telemetry to confirm it directly."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "eb8b8cab-30e1-4bed-ab20-5d06b7ac1f5e",
+ "latency_ms": 20024.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 23137,
+  "input_tokens": 2,
+  "output_tokens": 4224
+ }
+}

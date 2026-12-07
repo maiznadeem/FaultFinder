@@ -1,0 +1,67 @@
+{
+ "content": [
+  {
+   "text": "The leak hypothesis is strong: c6a98e5 moved pool.acquire() above int(payload[\"delta\"]), so a ValueError now skips release(). The pre-deploy dead-letter (3966, old line 21, before any acquire) did not leak, while the post-deploy ones (16898, 21954) did. Next I'll confirm the pool in-use timeline, count the retries per job to see how many connections each bad job leaks, and check the GET /orders path in shop/api.py to confirm it draws from the same pool.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:00",
+    "until": "09:20"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {
+    "event": "job.retry_scheduled",
+    "limit": 50,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:20"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_2",
+   "input": {
+    "group_by": "event",
+    "query": "sync_inventory",
+    "since": "09:00",
+    "until": "09:20"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_3",
+   "input": {
+    "end_line": 60,
+    "path": "shop/api.py",
+    "start_line": 1
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_4",
+   "input": {},
+   "name": "list_files",
+   "type": "tool_use"
+  }
+ ],
+ "id": "2c250cc5-0abd-4c80-84c8-abc7b15ec614",
+ "latency_ms": 14912.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 15941,
+  "input_tokens": 2,
+  "output_tokens": 2936
+ }
+}

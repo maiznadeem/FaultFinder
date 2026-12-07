@@ -1,0 +1,70 @@
+{
+ "content": [
+  {
+   "text": "Check GET /orders p95 (~1 s), pool in-use and waiting metrics, whether worker crashes are PoolTimeout, and whether the schema had any other index on order_items.order_id.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "http_latency_p95"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "db_pool_in_use_max"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "name": "db_pool_waiting_max"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "event": "worker.crashed",
+    "limit": 5,
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "path_glob": "shop/migrations/*",
+    "pattern": "(?i)index|order_items"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_5",
+   "input": {
+    "group_by": "path",
+    "query": "PoolTimeout"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3cecc307-b52b-4a26-95cc-5be34fdd04fb",
+ "latency_ms": 5739.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 8213,
+  "input_tokens": 2,
+  "output_tokens": 668
+ }
+}

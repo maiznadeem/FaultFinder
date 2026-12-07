@@ -1,0 +1,18 @@
+{
+ "content": [
+  {
+   "text": "Wait for the payment metrics and retry-log results before submitting. If the provider's latency and outcome mix shift at 09:11 with no change in our pool or code path, the external dependency is the likely cause.",
+   "type": "text"
+  }
+ ],
+ "id": "8b548d44-f2e0-4ac8-a2e5-894b4a3ee39e",
+ "latency_ms": 7952.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "end_turn",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11897,
+  "input_tokens": 2,
+  "output_tokens": 1511
+ }
+}

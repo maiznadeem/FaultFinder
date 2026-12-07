@@ -1,0 +1,48 @@
+{
+ "content": [
+  {
+   "text": "The logs already rule out payments (all 4358 ERROR lines are PoolTimeout), and the only deploy in the window is de0e563 at 09:11:05. Next I'll check whether routes.py wraps list_orders in a release, and whether payment call metrics are flat, to confirm the pool leak is the sole cause.",
+   "type": "text"
+  },
+  {
+   "id": "cc8_0",
+   "input": {
+    "end_line": 30,
+    "path": "shop/routes.py",
+    "start_line": 1
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc8_1",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:08",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc8_2",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:08",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "5656320e-2e70-4304-b765-cea4e6744bf3",
+ "latency_ms": 14295.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 20740,
+  "input_tokens": 2,
+  "output_tokens": 2702
+ }
+}

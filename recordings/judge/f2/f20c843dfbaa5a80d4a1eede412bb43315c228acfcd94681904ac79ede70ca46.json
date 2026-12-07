@@ -1,0 +1,54 @@
+{
+ "content": [
+  {
+   "text": "Find and read the config file to check pool_acquire timeout, payment timeout_ms and max_retries. Also check the payment timeout calls per minute and the GET /orders 5xx counts.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {},
+   "name": "list_files",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "path_glob": "*.toml",
+    "pattern": "timeout|retries|pool"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:10"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_requests",
+    "since": "09:10"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a0fc80d4-b1c2-4110-9622-f1983b95551e",
+ "latency_ms": 6403.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 9655,
+  "input_tokens": 2,
+  "output_tokens": 568
+ }
+}

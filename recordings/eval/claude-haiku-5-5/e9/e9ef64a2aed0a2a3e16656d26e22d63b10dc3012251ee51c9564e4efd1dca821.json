@@ -1,0 +1,60 @@
+{
+ "content": [
+  {
+   "text": "Establish the onset of the 5xx errors and list the deploys around 09:00-09:12 to find candidate changes. Then pull the error logs and the checkout-related metrics to see which failure mode is involved.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout",
+    "since": "09:00:00",
+    "until": "09:15:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "level": "ERROR",
+    "limit": 30,
+    "order": "oldest",
+    "since": "09:00:00",
+    "until": "09:15:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "cb09465e-9596-43c6-ae6c-0aaf21d5db1b",
+ "latency_ms": 3897.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 1002,
+  "cache_write_tokens": 4126,
+  "input_tokens": 2,
+  "output_tokens": 561
+ }
+}

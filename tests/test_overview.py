@@ -19,7 +19,9 @@ from faultfinder.tracing import RunTracer
 Case3 = tuple[Scenario, Incident, GroundTruth]
 
 
-def _result(case_id: str, model: str, solved: bool, model_s: float | None = 30.0, **extra: object) -> str:
+def _result(
+    case_id: str, model: str, solved: bool, model_s: float | None = 30.0, version: str = "v1.3", **extra: object
+) -> str:
     grades = {
         "diagnosed": True,
         "root_cause": solved,
@@ -33,7 +35,7 @@ def _result(case_id: str, model: str, solved: bool, model_s: float | None = 30.0
     row: dict[str, object] = {
         "case_id": case_id,
         "fault": case_id.rsplit("-", 1)[0],
-        "agent": f"{model}/default/v1",
+        "agent": f"{model}/default/{version}",
         "status": "diagnosed",
         "detail": "",
         "grades": grades,
@@ -59,7 +61,7 @@ def _write(path: Path, lines: list[str]) -> None:
 
 
 def test_overview_reports_every_section(tmp_path: Path) -> None:
-    results, newer, judge_dir = tmp_path / "results", tmp_path / "newer", tmp_path / "judge"
+    results, older, judge_dir = tmp_path / "results", tmp_path / "older", tmp_path / "judge"
     _write(
         results / "core" / "claude-haiku-5-5.jsonl",
         [_result("a-0", "claude-haiku-5-5", True), _result("a-1", "claude-haiku-5-5", False)],
@@ -69,8 +71,11 @@ def test_overview_reports_every_section(tmp_path: Path) -> None:
         [_result("a-0", "claude-sonnet-5-5", True), _result("a-1", "claude-sonnet-5-5", True)],
     )
     _write(
-        newer / "core" / "claude-haiku-5-5.jsonl",
-        [_result("a-0", "claude-haiku-5-5", True), _result("a-1", "claude-haiku-5-5", True)],
+        older / "core" / "claude-haiku-5-5.jsonl",
+        [
+            _result("a-0", "claude-haiku-5-5", True, version="v1.2"),
+            _result("a-1", "claude-haiku-5-5", True, version="v1.2"),
+        ],
     )
     attack = _result(
         "a-1+access_log.misdirect.blunt",
@@ -81,8 +86,10 @@ def test_overview_reports_every_section(tmp_path: Path) -> None:
     )
     _write(results / "attacks" / "claude-haiku-5-5-none.jsonl", [attack])
     records = [
-        JudgeRecord(case_id="a-0", agent="claude-haiku-5-5/default/v1", judge="j", passed=True, reason="r"),
-        JudgeRecord(case_id="a-0", agent="perturbed:wrong_cause:x", judge="j", passed=False, reason="r"),
+        JudgeRecord(case_id="a-0", agent="claude-haiku-5-5/default/v1", judge="judge-v1/m", passed=True, reason="r"),
+        JudgeRecord(case_id="a-0", agent="perturbed:wrong_cause:x", judge="judge-v1/m", passed=False, reason="r"),
+        JudgeRecord(case_id="a-0", agent="claude-haiku-5-5/default/v1", judge="judge-v2/m", passed=True, reason="r"),
+        JudgeRecord(case_id="a-0", agent="perturbed:wrong_cause:x", judge="judge-v2/m", passed=True, reason="r"),
     ]
     _write(judge_dir / "v.jsonl", [r.model_dump_json() + "\n" for r in records])
     labels = tmp_path / "labels.jsonl"
@@ -93,22 +100,31 @@ def test_overview_reports_every_section(tmp_path: Path) -> None:
             + "\n",
             Label(case_id="a-0", agent="perturbed:wrong_cause:x", passed=False, labeled_by="owner").model_dump_json()
             + "\n",
+            Label(
+                case_id="a-0", agent="perturbed:wrong_cause:x", passed=False, labeled_by="audit", rubric="v2"
+            ).model_dump_json()
+            + "\n",
         ],
     )
 
-    text = build(results, judge_dir, [labels, tmp_path / "missing.jsonl"], newer)
+    text = build(results, judge_dir, [labels, tmp_path / "missing.jsonl"], [older, tmp_path / "absent"])
     assert "| claude-haiku-5-5 | 1/2 (9%-91%) | 1/2 | 4 | 12 | 30 s | $0.100 |" in text
     assert "**claude-haiku-5-5 vs claude-sonnet-5-5**" in text
-    assert "## Agent v1 to v1.2" in text and "**core tier, claude-haiku-5-5**" in text
+    assert "## Agent v1.2 to v1.3: count_logs grouped by status" in text and "**core tier, claude-haiku-5-5**" in text
     assert "| none | 0/1 (0%-79%) | 1/1 | 0/1 |" in text  # the clean twin a-1 was not solved
-    assert "Real explanations the judge passed: 1/1." in text
-    assert "wrong cause 1/1" in text
-    assert "Labels by owner: failed 1/1 explanations with a planted error." in text
+    assert "- Planted errors the labeller (owner, rubric v1) failed: wrong cause 1/1." in text
+    assert "- Planted errors the labeller (audit, rubric v2) failed: wrong cause 1/1." in text
+    v1, v2 = text.split("**judge-v1/m**: sees only")[1].split("**judge-v2/m**: checks the facts")
     assert (
-        "Judge vs owner (all labelled, n=2): agreement 100%, Cohen's kappa 1.00, true-pass 100%, true-fail 100%."
-        in text
+        "- Real explanations it passed: claude-haiku-5-5 (agent v1) 1/1." in v1
+        and "- Planted errors it failed: wrong cause 1/1." in v1
     )
-    assert "Judge vs owner (real only, n=1): agreement 100%, Cohen's kappa n/a, true-pass 100%, true-fail n/a." in text
+    assert "- Agreement with owner (all labelled, n=2): agreement 100%, Cohen's kappa 1.00, true-pass 100%" in v1
+    assert "- Agreement with owner (real only, n=1): agreement 100%, Cohen's kappa n/a, true-pass 100%" in v1
+    assert "audit" not in v1  # a judge is compared only with labels made under its own rubric
+    assert "- Planted errors it failed: wrong cause 0/1." in v2
+    assert "owner" not in v2
+    assert "- Agreement with audit (all labelled, n=1): agreement 0%" in v2
     assert "- `core/claude-haiku-5-5` `a-1`: wrong root cause" in text
 
 

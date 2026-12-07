@@ -1,0 +1,62 @@
+{
+ "content": [
+  {
+   "text": "Check payment_calls, checkout latency, and payments/config code to separate the deploy's connection-holding effect from the payment provider slowdown.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "path": "shop/payments.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "path_glob": "*",
+    "pattern": "pool|timeout_ms|size"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {},
+   "name": "list_files",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f8b4b21d-ce97-45d2-a3a1-d89a2b829ab0",
+ "latency_ms": 6892.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10504,
+  "input_tokens": 2,
+  "output_tokens": 770
+ }
+}

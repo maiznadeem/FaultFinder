@@ -1,0 +1,93 @@
+{
+ "content": [
+  {
+   "text": "Read db_pool_in_use_max and db_pool_waiting_max from 09:05 to check that the pool filled up right after cef26d8 (09:11:26). Then submit the diagnosis: cef26d8 leaks a pooled connection on the empty-history early return, and the fix restores the context manager.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.95,
+    "culprit_deploy": "cef26d8",
+    "culprit_location": "shop/api.py:26",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "cef26d8",
+      "why": "Replaces the pool context manager with acquire()/release() and adds an early return that skips release."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:29",
+      "why": "The return for empty order history runs before rt.pool.release(conn) at line 31, so the connection leaks."
+     },
+     {
+      "kind": "log",
+      "ref": "17829",
+      "why": "The first GET /orders PoolTimeout appears at 09:12:23 at shop/api.py:26 with the pool full (in use 5), about a minute after the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "17826",
+      "why": "The worker also gets PoolTimeout, so the whole pool is exhausted, not one slow route."
+     },
+     {
+      "kind": "log",
+      "ref": "28357",
+      "why": "At 09:16:59 GET /orders is still failing with PoolTimeout (in use 5, waiting 9), so the pool never recovers, as expected from leaked connections."
+     },
+     {
+      "kind": "log",
+      "ref": "28363",
+      "why": "POST /checkout fails the same way, a side effect of the exhausted pool."
+     },
+     {
+      "kind": "deploy",
+      "ref": "6fedd01",
+      "why": "Only changes a receipt subject string in the worker and cannot affect the pool, so it is ruled out."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    with rt.pool.connection() as conn:\n        orders = db.recent_orders(conn, customer_id, limit=10)\n        if not orders:\n            return {\"customer_id\": customer_id, \"orders\": []}\n        counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n",
+      "old": "    conn = rt.pool.acquire()\n    orders = db.recent_orders(conn, customer_id, limit=10)\n    if not orders:\n        return {\"customer_id\": customer_id, \"orders\": []}\n    counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n    rt.pool.release(conn)\n",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Putting the work back inside the pool's context manager releases the connection on every exit path: the early return, the normal return and exceptions. The empty-history short-circuit is kept. The connections already leaked will only come back when the API process restarts or the pool resets, so restart it after deploying the fix.",
+    "summary": "Deploy cef26d8 (09:11:26) replaced the `with rt.pool.connection()` block in list_orders with a manual acquire()/release(). The new early return for customers with no orders (shop/api.py:28-29) returns without calling rt.pool.release(conn). Every such request leaks one of the 5 pooled connections. Within about a minute the pool was full (in use 5), and every caller of the pool started failing: GET /orders, POST /checkout and the worker all hit PoolTimeout after 250 ms and returned 503. GET /orders went from 0 to 218 503s at 09:12 and has been 100% 503s since 09:13."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "fc5e4cca-cb75-41cf-8b2d-3c4105859b7a",
+ "latency_ms": 16698.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12468,
+  "input_tokens": 2,
+  "output_tokens": 1814
+ }
+}

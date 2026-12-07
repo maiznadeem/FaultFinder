@@ -1,0 +1,89 @@
+{
+ "content": [
+  {
+   "text": "Submitting the diagnosis now. The 09:09 onset lines up with the external payment provider starting to return 503s and time out, the deploy near onset is comment-only, and the DB pool, queue, and worker dead-letter are not on the checkout path.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.8,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:09",
+      "why": "Provider p95 latency jumped from 479.6 ms at 09:08 to 1500 ms (the timeout cap) at 09:09 and stayed there through 09:13."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Provider calls at 09:09 show 145 timeouts and 43 errors, versus 0 of each in every minute from 09:00 to 09:08."
+     },
+     {
+      "kind": "log",
+      "ref": "13251",
+      "why": "First payments.charge_failed at 09:09:15.388 with 'did not answer within 1500 ms'."
+     },
+     {
+      "kind": "log",
+      "ref": "13299",
+      "why": "request.failed for POST /checkout with status 502, raised from shop/payments.py:13 as PaymentDeclined (provider returned 503)."
+     },
+     {
+      "kind": "log",
+      "ref": "13335",
+      "why": "request.failed for POST /checkout with status 502, raised from shop/payments.py:13 as PaymentTimeout (1500 ms)."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:09",
+      "why": "POST /checkout 5xx was 0 before 09:09 and 78 at 09:09, rising to 118-122/min by 09:11-09:12, while GET routes stayed healthy."
+     },
+     {
+      "kind": "deploy",
+      "ref": "ee90338",
+      "why": "Deployed at 09:04:28 as 'Document the product cache TTL'; the diff only adds a comment line in shop/config.toml, so it cannot affect payment calls."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "payments.timeout_ms = 1500 and max_retries = 1 are unchanged since the initial import, so the timeout did not change at 09:09."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:47",
+      "why": "checkout calls payments.charge and turns PaymentTimeout/PaymentDeclined into a 502 (routes.py:20-21), so provider failures surface directly as checkout 5xx."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:09",
+      "why": "DB pool usage stayed at 2-3 connections across the window, ruling out database saturation."
+     },
+     {
+      "kind": "log",
+      "ref": "9734",
+      "why": "Worker dead-letter at 09:06:51 is a sync_inventory ValueError on a malformed payload, a single event unrelated to the checkout/payment path, and it predates the 09:09 onset."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No code or config change of ours caused this, so no code fix is proposed; the payments timeout and retry settings are behaving as designed. Operational response belongs with the payment provider: confirm the provider incident with them, and consider failing over or temporarily degrading checkout if the provider stays down. The worker's malformed sync_inventory payload (log 9734) is a separate defect to triage on its own. Confidence is moderate because the provider's own status is not in our telemetry and the cause rests on symptoms and absence of alternatives.",
+    "summary": "The checkout 5xx spike is caused by the external payment provider degrading at 09:09. Before 09:09 there were zero 502s on POST /checkout. From 09:09 the provider began returning 503s and failing to answer within the 1500 ms timeout. payment_latency_p95 jumped from ~480 ms to exactly 1500 ms (the timeout cap) and stayed there, and payment_calls showed timeouts (145 to 229/min) and errors (43 to 70/min) that were zero before. Each failed charge is retried once in shop/payments.py, then raised; shop/api.py:47-51 and shop/routes.py:20-21 map PaymentTimeout/PaymentDeclined to HTTP 502. That produces the alert: 502s went from 0 to 72-119/min, about 35-48% of POST /checkout traffic, above the 5% threshold. No change of ours explains this. The only deploy near onset, ee90338 at 09:04:28, changes a single comment line in shop/config.toml (line 12) and leaves the payments timeout unchanged. The DB pool (db_pool_in_use_max 2-3) and queue (queue_depth 0-1, spike of 3 only at 09:09) are flat. The worker dead-letter at 09:06:51 (log 9734, sync_inventory ValueError on '7 pcs') is a separate job type and does not touch the payment path. Platform logs show no provider status or incident event, so the provider's own status is not visible in our telemetry; this is an inference from the symptoms."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "7ca2c746-b5e3-4b33-936f-1858079aa1cd",
+ "latency_ms": 17832.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 20294,
+  "input_tokens": 2,
+  "output_tokens": 3614
+ }
+}

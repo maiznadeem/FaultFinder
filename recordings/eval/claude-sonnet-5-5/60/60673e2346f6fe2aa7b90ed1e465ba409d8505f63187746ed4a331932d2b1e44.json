@@ -1,0 +1,51 @@
+{
+ "content": [
+  {
+   "text": "Check deploys, metrics list, and error/log counts around the alert to find when the backlog began and what changed.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "event",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:17"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "level",
+    "since": "09:00",
+    "until": "09:17"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d5739dae-463b-4dba-be54-8e5e5bbc8e3c",
+ "latency_ms": 3194.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4376,
+  "input_tokens": 2,
+  "output_tokens": 287
+ }
+}

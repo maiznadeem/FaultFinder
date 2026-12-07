@@ -1,0 +1,59 @@
+{
+ "content": [
+  {
+   "text": "Find when the POST /checkout 5xx errors started and what changed near then: count requests by status per minute, list deploys, and sample the error logs by exception type.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout",
+    "service": "api",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 15,
+    "order": "oldest",
+    "service": "api",
+    "since": "09:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b2578818-ff4a-4f71-b95b-288d61f45d56",
+ "latency_ms": 5025.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4384,
+  "input_tokens": 2,
+  "output_tokens": 462
+ }
+}

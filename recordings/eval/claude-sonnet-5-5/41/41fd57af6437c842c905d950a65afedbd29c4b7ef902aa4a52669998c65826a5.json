@@ -1,0 +1,50 @@
+{
+ "content": [
+  {
+   "text": "Check when errors started, what the errors are, and the deploy list around that time.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "status",
+    "since": "09:00",
+    "until": "09:17"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "level": "ERROR",
+    "limit": 15,
+    "order": "oldest"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a6611ef6-5c79-4f6a-83d1-316d6eb48d64",
+ "latency_ms": 3801.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4386,
+  "input_tokens": 2,
+  "output_tokens": 262
+ }
+}

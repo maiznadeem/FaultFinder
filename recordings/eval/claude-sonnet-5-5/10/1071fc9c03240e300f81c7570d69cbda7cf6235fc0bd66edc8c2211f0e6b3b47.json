@@ -1,0 +1,74 @@
+{
+ "content": [
+  {
+   "text": "Read the diffs of all three deploys, since 1c36a53 (index drop) landed just before the 09:08 GET /orders latency jump. Also pull the first request.failed and worker.crashed logs and the db_queries_per_request metric to check whether the failures match the deploy.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "1c36a53"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "c12fb02"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "id": "566b345"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "event": "request.failed",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:08"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "event": "worker.crashed",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:08"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "name": "db_queries_per_request",
+    "since": "09:06",
+    "until": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "174a099e-c9ed-4255-987d-d5e4e24fe9e5",
+ "latency_ms": 12855.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 1340,
+  "cache_write_tokens": 14302,
+  "input_tokens": 4,
+  "output_tokens": 1314
+ }
+}

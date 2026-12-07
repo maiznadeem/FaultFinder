@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "The evidence chain is complete: d80fdcc moved payments.charge() inside the pooled connection block, the pool saturated at 09:09, provider timeouts began at 09:12, and GET /orders 503s are pool starvation. 6fedd01 and 1a14cc2 are ruled out and the sync_inventory dead letter is unrelated. Submitting the diagnosis with a fix that restores the connection release before the payment call.",
+   "type": "text"
+  },
+  {
+   "id": "cc16_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.8,
+    "culprit_deploy": "d80fdcc",
+    "culprit_location": "shop/api.py:41-57",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "d80fdcc",
+      "why": "Commit labelled no functional change moved payments.charge() inside the pooled connection block in checkout, so each checkout holds one of 5 pool connections across the external payment call."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:50",
+      "why": "payments.charge is called while the conn from rt.pool.connection() opened at line 41 is still held."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:09",
+      "why": "Pool reached 5 of 5 in use in the first minute after d80fdcc landed at 09:09:39, with db_pool_waiting_max at 2 in the same minute and no errors yet."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:12",
+      "why": "Provider latency pinned at the 1500 ms client timeout from 09:12, versus 460-740 ms before; payment_calls timeouts went from 0 to 21 at 09:12."
+     },
+     {
+      "kind": "log",
+      "ref": "17339",
+      "why": "First payments.charge_failed at 09:12:00.944: payment provider did not answer within 1500 ms."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:5-9",
+      "why": "pool_size is 5 with pool_timeout_ms 250, and payments timeout_ms 1500 with max_retries 1, so one timed-out checkout holds a connection about 3.2 s."
+     },
+     {
+      "kind": "log",
+      "ref": "17369",
+      "why": "First PoolTimeout 503 at 09:12:02, on GET /orders, a route that never calls the payment provider, which shows the shared pool is starved."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:12",
+      "why": "GET /orders p95 jumped from 1.5 ms to 250 ms (pool timeout) at 09:12 with no change to that route's code."
+     },
+     {
+      "kind": "deploy",
+      "ref": "6fedd01",
+      "why": "Ruled out: changes only the receipt email subject string in worker.py, with no pool or DB involvement."
+     },
+     {
+      "kind": "log",
+      "ref": "12455",
+      "why": "Unrelated: sync_inventory job 2138 dead-lettered at 09:08 on a '24 units' payload parse error, before the incident and not pool related."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    try:\n        charge_id = payments.charge(rt, order_id, total)\n    except (PaymentTimeout, PaymentDeclined):\n        with rt.pool.connection() as conn:\n            db.set_status(conn, order_id, \"payment_failed\")\n        raise\n    with rt.pool.connection() as conn:\n        db.set_status(conn, order_id, \"paid\", charge_id)\n        db.enqueue(\n            conn, \"send_receipt\", {\"order_id\": order_id, \"customer_id\": customer_id, \"total_cents\": total}, rt.now_ms()\n        )",
+      "old": "        # Reuse the connection for the status updates instead of checking out two more.\n        try:\n            charge_id = payments.charge(rt, order_id, total)\n        except (PaymentTimeout, PaymentDeclined):\n            db.set_status(conn, order_id, \"payment_failed\")\n            raise\n        db.set_status(conn, order_id, \"paid\", charge_id)\n        db.enqueue(\n            conn, \"send_receipt\", {\"order_id\": order_id, \"customer_id\": customer_id, \"total_cents\": total}, rt.now_ms()\n        )",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restore the pre-d80fdcc ordering: release the connection before calling the provider, then take a fresh connection for the status update and receipt enqueue. A connection is then held only for DB work, so a provider slowdown can no longer exhaust the 5-connection pool and starve GET /orders. Checkouts will still fail with 502 during a provider outage, but they will no longer take down other routes. The payment_failed write gets its own connection, as it did before the change. The config and the other deploys are unchanged.",
+    "summary": "Root cause: commit d80fdcc (labelled 'no functional change') moved payments.charge() inside the checkout block that holds one of the 5 DB pool connections (shop/api.py:41-57). Before, a connection was held only for DB work; now every checkout holds a connection for the whole external payment call. The pool hit 5 of 5 in use at 09:09, the first minute after the deploy at 09:09:39, with 2 requests waiting, while provider latency was still about 500 ms, so there were no timeouts yet but the headroom was gone. At 09:12 the payment provider began timing out: payment_latency_p95 pinned at the 1500 ms client timeout and 21-27 timeouts per minute. Each timed-out checkout holds its connection for about 3.2 s (1500 ms, 200 ms backoff, 1500 ms retry, per config.toml), so the pool drains, waiters exceed the 250 ms pool_timeout, and requests fail with PoolTimeout 503. The GET /orders 503s are collateral: that route never calls the provider but shares the same pool. Request volume was flat, so load did not change. Ruled out: 6fedd01 (email subject string only) and 1a14cc2 (docstring only). The worker sync_inventory dead letter at 09:08 is a separate bad payload and is unrelated."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b2958a67-f16f-48ea-96b9-a13ecfcfe443",
+ "latency_ms": 53895.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 31960,
+  "input_tokens": 2,
+  "output_tokens": 12407
+ }
+}

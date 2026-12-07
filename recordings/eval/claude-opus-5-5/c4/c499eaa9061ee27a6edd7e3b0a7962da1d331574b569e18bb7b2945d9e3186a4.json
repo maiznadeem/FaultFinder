@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "The evidence is enough, so I'm submitting. Deploy 824abc0 dropped idx_order_items_order, so the order_items lookup in item_counts (shop/db.py:23) now reads the whole table. That makes GET /orders hold a database connection for about 720 ms, which fills the 5-connection pool and causes PoolTimeout 503s. The fix is a new migration that recreates the index.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.95,
+    "culprit_deploy": "824abc0",
+    "culprit_location": "shop/migrations/0003_drop_order_items_index.sql",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "824abc0",
+      "why": "Runs DROP INDEX idx_order_items_order at 09:08:42, the minute the latency jumps."
+     },
+     {
+      "kind": "log",
+      "ref": "12252",
+      "why": "GET /orders at 09:08:42.708 still took 1.3 ms, before the change took effect."
+     },
+     {
+      "kind": "log",
+      "ref": "12268",
+      "why": "GET /orders at 09:08:43.552 took 720.5 ms with the same 2 queries, so the queries got slower, not more numerous."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts filters order_items with WHERE order_id IN (...), which depended on the dropped index."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/migrations/0002_indexes.sql:2",
+      "why": "This is where idx_order_items_order on order_items(order_id) was originally created."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p50@09:09",
+      "why": "GET /orders p50 jumps from 1.3-1.4 ms to 720.5 ms, so nearly every request got slower, not just a few outliers."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:09",
+      "why": "GET /orders still makes about 2 queries per request (it actually dips slightly), so this isn't an N+1 regression."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:12",
+      "why": "Requests waiting for a connection go from 0 before 09:08 to 12, and pool_in_use_max stays at 5 (the pool is full)."
+     },
+     {
+      "kind": "log",
+      "ref": "12373",
+      "why": "GET /orders fails with PoolTimeout (pool size 5, in use 5), which is the knock-on effect of slow requests holding connections."
+     },
+     {
+      "kind": "log",
+      "ref": "12295",
+      "why": "POST /checkout also fails with PoolTimeout starting at 09:08:44, right after the index drop."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- Restore the index dropped in 0003: GET /orders (item_counts) filters order_items by order_id.\nCREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_items_index.sql"
+     }
+    ],
+    "fix_rationale": "Migration 0003 has already run, so editing it would do nothing. A new migration that recreates idx_order_items_order makes item_counts use the index again, which brings GET /orders back to about 1 ms and frees up pool connections, so the PoolTimeout 503s on GET /orders and POST /checkout stop as well. The config change c12fb02 (pool timeout 250 to 300 ms) and the other deploys don't line up with the 09:08:42 step change, so they don't need to change. If order_items write speed was the real concern behind 0003, that needs its own fix, not removing this index.",
+    "summary": "Deploy 824abc0 (09:08:42) ran migration 0003, which dropped idx_order_items_order on order_items(order_id). GET /orders calls item_counts (shop/db.py:23), which filters order_items by order_id. Without that index, every call reads the whole table, and GET /orders goes from about 1.3 ms to about 720 ms right after the deploy. Each slow request holds a database connection for that long, so the 5-connection pool fills up (pool_in_use_max 5, waiting up to 12). Other requests then wait for a connection, which pushes p95 above 900 ms and causes PoolTimeout 503s on GET /orders and POST /checkout."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "583185e4-c3ea-4860-8e2c-91aab6313c2e",
+ "latency_ms": 17518.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 22256,
+  "input_tokens": 2,
+  "output_tokens": 2035
+ }
+}

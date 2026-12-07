@@ -1,0 +1,28 @@
+{
+ "content": [
+  {
+   "text": "Every other claim is already backed by evidence. Pull a few PoolTimeout log lines to confirm the 250 ms wait before deciding.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "limit": 3,
+    "order": "oldest",
+    "query": "PoolTimeout"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "58eb0cbe-d06c-4f02-838b-41a8764db5ce",
+ "latency_ms": 7636.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 10387,
+  "input_tokens": 2,
+  "output_tokens": 702
+ }
+}

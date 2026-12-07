@@ -1,0 +1,28 @@
+{
+ "content": [
+  {
+   "text": "Fetch the newest job.retrying log lines to get real log ids, then resubmit the diagnosis with valid evidence refs.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "event": "job.retrying",
+    "limit": 3,
+    "order": "newest"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "4be5f41e-311b-4b09-86a4-f1c783599c9f",
+ "latency_ms": 4913.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12752,
+  "input_tokens": 2,
+  "output_tokens": 486
+ }
+}

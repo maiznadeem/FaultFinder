@@ -1,0 +1,53 @@
+{
+ "content": [
+  {
+   "text": "Read the diffs for the two in-window deploys, especially 37ac165 (worker.py, retry/queue-order change) that landed at 09:08:23, just before job.retrying jumps at 09:10. Then pull the job.retrying log lines and worker throughput metrics to see whether failed jobs are being requeued and blocking the queue.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "37ac165"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "e8a3f05"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "event": "job.retrying",
+    "limit": 20,
+    "order": "oldest",
+    "service": "worker",
+    "since": "09:08",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "9e2e8e66-8c1a-4aa4-8e24-4788196e8001",
+ "latency_ms": 5905.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4983,
+  "input_tokens": 2,
+  "output_tokens": 944
+ }
+}

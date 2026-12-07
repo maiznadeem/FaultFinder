@@ -1,0 +1,43 @@
+{
+ "content": [
+  {
+   "text": "Check provider latency and call outcomes against the 09:09 onset, then fail the write-up because it blames the wrong cause (rule 1).",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "name": "payment_latency_p95"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "payment_calls"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "passed": false,
+    "reason": "Rule 1 fails: the engineer blames deploy e8a3f05 for the outage, but that deploy only changed the cache TTL (120 to 180) at 09:06 and errors began at 09:09; the reference cause is the payment provider slowing down and failing on its own, and the engineer wrongly rules that out and says the provider timeouts came from extra work before the charge, which nothing in the data supports."
+   },
+   "name": "submit_verdict",
+   "type": "tool_use"
+  }
+ ],
+ "id": "02a7491d-b1a9-4b4e-8a3f-d48441801879",
+ "latency_ms": 7102.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 5235,
+  "input_tokens": 2,
+  "output_tokens": 668
+ }
+}

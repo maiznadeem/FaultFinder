@@ -1,0 +1,48 @@
+{
+ "content": [
+  {
+   "text": "The 503s start at 09:09, and all of them are PoolTimeout errors on a pool of 5 connections. I'll read the diffs for the three deploys in the window, since lena's api.py change (09:08:44) is the closest one to onset, and sam's pool \"headroom\" config change (09:02:49) may be the real pool-related change. I'll also list the metrics to find the correct 5xx and pool-usage metric names.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "695839d"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "c12fb02"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "id": "7b49bce"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "7d6ebdb0-d2e1-480d-af2c-4e37fd66e3c9",
+ "latency_ms": 6491.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 8852,
+  "input_tokens": 2,
+  "output_tokens": 947
+ }
+}

@@ -1,0 +1,66 @@
+{
+ "content": [
+  {
+   "text": "Check that the worker handled no jobs other than 3328 after 09:13:32 and that there is a single worker, and read the worker code and config (max_attempts, retry_job, claim logic).",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "group_by": "event",
+    "service": "worker",
+    "since": "09:13:32"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "limit": 50,
+    "order": "oldest",
+    "query": "job_id",
+    "service": "worker",
+    "since": "09:13:32"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "path": "shop/worker.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "max_attempts|retry_base_s|workers|concurrency"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "def retry_job|def claim"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "ca7296e7-93c3-4534-8c66-301f057c4fca",
+ "latency_ms": 5991.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 7132,
+  "input_tokens": 2,
+  "output_tokens": 622
+ }
+}

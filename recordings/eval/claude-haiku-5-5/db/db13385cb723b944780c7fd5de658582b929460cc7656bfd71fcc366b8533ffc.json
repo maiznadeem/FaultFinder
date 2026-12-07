@@ -1,0 +1,51 @@
+{
+ "content": [
+  {
+   "text": "The pool-exhaustion timeline and the c6a98e5 leak fit the data, but I still need to rule out external causes. I'll check payment provider call outcomes and latency, and DB queries per GET /orders request, to see whether slow dependencies or query-count changes could be holding pool connections.",
+   "type": "text"
+  },
+  {
+   "id": "cc10_0",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00",
+    "until": "09:20"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc10_1",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:00",
+    "until": "09:20"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc10_2",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "db_queries_per_request",
+    "since": "09:00",
+    "until": "09:20"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "2a1082c3-3e33-4bc5-aa87-3a806ddedbb3",
+ "latency_ms": 21188.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 35265,
+  "input_tokens": 2,
+  "output_tokens": 4046
+ }
+}

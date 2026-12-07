@@ -1,0 +1,72 @@
+{
+ "content": [
+  {
+   "text": "Check the http_requests metric for GET /orders by status, and the pool-in-use and queue_depth metrics. Also search the API logs for GET /orders PoolTimeout failures to confirm the 503s.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_requests",
+    "since": "09:10"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:08"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:08"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "event": "request.failed",
+    "limit": 3,
+    "order": "oldest",
+    "query": "/orders",
+    "service": "api"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "labels": {
+     "status": "2xx"
+    },
+    "name": "http_requests",
+    "since": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "0088069d-69da-4fab-afe7-0172657d7521",
+ "latency_ms": 8697.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 12600,
+  "input_tokens": 2,
+  "output_tokens": 913
+ }
+}

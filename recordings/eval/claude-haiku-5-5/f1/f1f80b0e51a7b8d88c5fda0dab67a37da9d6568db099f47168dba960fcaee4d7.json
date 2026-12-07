@@ -1,0 +1,49 @@
+{
+ "content": [
+  {
+   "text": "The leading suspect is lena's deploy 1d7b1a0 at 09:09:54. Its early return in list_orders (shop/api.py:28-29) skips rt.pool.release(conn), which would leak a connection on every zero-order request and fill the pool of 5 by 09:10. Next I'll find where acquire/release are defined, since my earlier search only covered shop/*, and check db.py for any other path that can raise before release.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "path_glob": "**/*.py",
+    "pattern": "acquire|release"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "end_line": 80,
+    "path": "shop/db.py",
+    "start_line": 1
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_2",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "no orders",
+    "since": "09:09",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "af8882cb-ddb3-4dd2-ba9e-65c720c27ea3",
+ "latency_ms": 10023.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9663,
+  "input_tokens": 2,
+  "output_tokens": 1776
+ }
+}

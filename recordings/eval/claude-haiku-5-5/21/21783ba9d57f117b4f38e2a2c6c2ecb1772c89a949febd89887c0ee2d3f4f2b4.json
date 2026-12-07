@@ -1,0 +1,51 @@
+{
+ "content": [
+  {
+   "text": "The root cause looks like dca93bd. Its new lookup BUNDLE_DISCOUNT_PCT[len(items)] at shop/api.py:48 has no key for 3-item carts, so those requests 500 from 09:11:38 onward. Next I'll check that the payment provider is healthy so it can be ruled out as a second failure source, and that successful checkouts continue after the deploy, which would show the failure is limited to certain cart sizes.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "group_by": "event",
+    "query": "checkout.completed",
+    "since": "09:09",
+    "until": "09:16"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "KeyError",
+    "since": "09:11:00",
+    "until": "09:11:38"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "9b70d7a8-74a2-415f-b086-ed72e8eaa39a",
+ "latency_ms": 9386.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16601,
+  "input_tokens": 2,
+  "output_tokens": 1750
+ }
+}

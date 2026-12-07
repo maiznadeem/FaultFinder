@@ -1,0 +1,59 @@
+{
+ "content": [
+  {
+   "text": "Check the pool metrics around the 09:10:25 deploy of 803f42a to confirm connections were leaked and never released. If they confirm it, submit a diagnosis that puts the try/finally (context manager) release back.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_requests",
+    "since": "09:05"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "limit": 10,
+    "query": "deploy",
+    "service": "platform",
+    "since": "09:08"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3777ffd5-5aa0-4577-a361-7bf0a8e015dd",
+ "latency_ms": 7333.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10331,
+  "input_tokens": 2,
+  "output_tokens": 691
+ }
+}

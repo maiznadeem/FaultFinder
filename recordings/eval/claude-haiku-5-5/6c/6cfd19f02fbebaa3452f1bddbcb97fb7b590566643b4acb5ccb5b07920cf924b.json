@@ -1,0 +1,42 @@
+{
+ "content": [
+  {
+   "text": "Rule out the payment provider as the trigger by checking payment call outcomes, and confirm GET /orders 2xx volume drops at the 09:10 onset, which fits pool starvation. I'll then submit the diagnosis.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_1",
+   "input": {
+    "labels": {
+     "route": "GET /orders",
+     "status": "2xx"
+    },
+    "name": "http_requests",
+    "since": "09:08",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "03ed2ff4-e5ee-42ad-b186-e53dba6cff8b",
+ "latency_ms": 23827.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 17093,
+  "input_tokens": 2,
+  "output_tokens": 4638
+ }
+}

@@ -1,0 +1,67 @@
+{
+ "content": [
+  {
+   "text": "Check the deploy id, its time and diff, and the payment client config (timeout, max_retries). Then look at the provider errors and per-route 5xx counts to test the engineer's numbers.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "4c3f03b"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "pattern": "timeout|max_retries|retries"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "service": "api",
+    "since": "09:05"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "group_by": "status",
+    "query": "/orders",
+    "service": "api"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "9df43e99-e4f0-44ff-8bd9-f753d4200cfc",
+ "latency_ms": 5141.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3513,
+  "input_tokens": 2,
+  "output_tokens": 516
+ }
+}

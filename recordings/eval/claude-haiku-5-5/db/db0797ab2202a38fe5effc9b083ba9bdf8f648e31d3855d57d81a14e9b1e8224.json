@@ -1,0 +1,51 @@
+{
+ "content": [
+  {
+   "text": "The evidence so far fits deploy a8f88f5: it removed the max_attempts dead-letter branch, so poison job 3012 (sync_inventory, payload \"15 boxes\") is re-queued immediately and re-claimed first by claim_job (ORDER BY id). Next I'll check for a second worker loop outside shop/* (run_once is only called from one place, but the search was narrow), look for any pre-deploy \"invalid literal\" failures that the old dead-letter logic would have handled, and check whether anything outside shop/* inserts jobs (the \"15 boxes\" payload has no enqueue path in this code).",
+   "type": "text"
+  },
+  {
+   "id": "cc9_0",
+   "input": {
+    "path_glob": "*",
+    "pattern": "Thread|Process|spawn|workers|run_once|while True|warehouse|feed"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc9_1",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "invalid literal",
+    "since": "09:00",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc9_2",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3ec3b467-1c22-4637-a046-f47241957a48",
+ "latency_ms": 19412.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 22315,
+  "input_tokens": 2,
+  "output_tokens": 3972
+ }
+}

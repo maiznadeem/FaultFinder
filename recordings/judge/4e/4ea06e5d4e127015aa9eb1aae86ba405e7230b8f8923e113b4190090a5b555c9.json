@@ -1,0 +1,77 @@
+{
+ "content": [
+  {
+   "text": "Check when PoolTimeout first appears and which routes and services it hits, to test the 09:11:44 start and the product and worker claims. Look for payment timeouts or declines, and check the checkout traceback line numbers.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "limit": 3,
+    "order": "oldest",
+    "query": "PoolTimeout"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "group_by": "service",
+    "query": "PoolTimeout"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "limit": 2,
+    "query": "PoolTimeout",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "limit": 2,
+    "query": "PoolTimeout",
+    "since": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "group_by": "exception_type",
+    "query": "Payment"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_5",
+   "input": {
+    "event": "request.failed",
+    "limit": 6,
+    "query": "POST /checkout",
+    "since": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "7793884a-e03d-403f-96ec-d61a0cc796be",
+ "latency_ms": 8096.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 11126,
+  "input_tokens": 2,
+  "output_tokens": 813
+ }
+}

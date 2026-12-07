@@ -1,0 +1,74 @@
+{
+ "content": [
+  {
+   "text": "Check the deploy's id, author, time and diff, the queue_depth values over time, and the worker logs for job 3328 (start time, payload, attempt count) and for the earlier bad payload at 09:07.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "583c5c7"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "name": "queue_depth"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "3328",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "limit": 5,
+    "order": "newest",
+    "query": "3328",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "limit": 40,
+    "order": "oldest",
+    "service": "worker",
+    "since": "09:06",
+    "until": "09:11"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "73ce3308-2263-4bb2-abb4-c2287ca428e2",
+ "latency_ms": 4898.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3561,
+  "input_tokens": 2,
+  "output_tokens": 548
+ }
+}

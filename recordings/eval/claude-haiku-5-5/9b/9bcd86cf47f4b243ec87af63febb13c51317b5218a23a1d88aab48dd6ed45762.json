@@ -1,0 +1,50 @@
+{
+ "content": [
+  {
+   "text": "The 503s begin at 09:10 with PoolTimeout (pool size 5, all in use), and the only API-code deploy before that is 0a4d0b8 at 09:09:30 in shop/api.py. I'll read that diff, the config deploy e8a3f05, and the current api.py to see whether a connection acquired on the new path is never released. I'll also search for pool acquire/release calls to confirm.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "0a4d0b8"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "e8a3f05"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "path": "shop/api.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "pattern": "pool\\.(acquire|release|connection)|release\\("
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "9bdfc0b3-4608-4644-9ece-08e2e2464aa0",
+ "latency_ms": 7477.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10754,
+  "input_tokens": 2,
+  "output_tokens": 1071
+ }
+}

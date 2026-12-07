@@ -1,0 +1,55 @@
+{
+ "content": [
+  {
+   "text": "Deploy 4ee2766 moved payments.charge() inside the pooled connection block in shop/api.py checkout(), so each checkout holds one of 5 connections for the whole payment call. Payment p95 jumped from about 500 ms to about 1.4 s at 09:12-09:13, the same minute the PoolTimeouts start. I'll check payment outcomes, the pool size config, and the payments code to confirm the hold-time mechanism.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "pool|max_size|pool_size"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "payment",
+    "since": "09:10",
+    "until": "09:14"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {},
+   "name": "list_files",
+   "type": "tool_use"
+  }
+ ],
+ "id": "dcd8e83c-4af9-4480-b0c7-54e00713a515",
+ "latency_ms": 9217.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 13900,
+  "input_tokens": 2,
+  "output_tokens": 1844
+ }
+}

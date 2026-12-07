@@ -1,0 +1,65 @@
+{
+ "content": [
+  {
+   "text": "Check which paths got PoolTimeout (including GET /products/{id}), whether POST /checkout 5xx went up at 09:10, and whether payment call outcomes stayed flat.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "group_by": "path",
+    "query": "PoolTimeout",
+    "since": "09:09"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "labels": {
+     "status": "5xx"
+    },
+    "name": "http_requests"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "name": "payment_calls"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "name": "db_queries_per_request"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:09"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "e79eb7fb-df6d-44e6-9a79-2a951b564399",
+ "latency_ms": 6284.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 9222,
+  "input_tokens": 2,
+  "output_tokens": 603
+ }
+}

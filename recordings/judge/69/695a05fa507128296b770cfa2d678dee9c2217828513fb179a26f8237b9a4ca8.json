@@ -1,0 +1,28 @@
+{
+ "content": [
+  {
+   "text": "Read claim_job and retry_job in shop/db.py to check how the next job is picked. This confirms whether job 2961, due again immediately, keeps being picked ahead of the waiting jobs.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "end_line": 100,
+    "path": "shop/db.py",
+    "start_line": 60
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "27898e71-9c49-4957-a1e6-9101dabc7c91",
+ "latency_ms": 5485.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 8572,
+  "input_tokens": 2,
+  "output_tokens": 506
+ }
+}

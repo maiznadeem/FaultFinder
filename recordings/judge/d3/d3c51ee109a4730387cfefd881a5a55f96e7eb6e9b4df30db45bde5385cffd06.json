@@ -1,0 +1,69 @@
+{
+ "content": [
+  {
+   "text": "Check the deploy 0e604a8 diff and author, then compare the logs and metrics with the engineer's claims: job 2561 and its payload, 60 job.retrying per minute, queue_depth 209\u21921210, and jobs 1019 and 1814 being dead-lettered.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "0e604a8"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "2561",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "event",
+    "service": "worker"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "query": "dead",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "81f3d988-390a-48bc-b7df-c1e5e4c1a6ca",
+ "latency_ms": 5352.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3626,
+  "input_tokens": 2,
+  "output_tokens": 542
+ }
+}

@@ -1,0 +1,60 @@
+{
+ "content": [
+  {
+   "text": "Check the queue_depth values at 09:13, 09:15 and 09:18. Check log 20482 (attempts=30 at 09:14:01) and the job 1908 retry/dead-letter lines (11370, 11429, 11549). Confirm that dfb7b1f changes only product_ttl_s from 120 to 180.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:10"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "event": "job.retrying",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:14:00",
+    "until": "09:14:02"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "1908",
+    "service": "worker",
+    "since": "09:07",
+    "until": "09:08"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "id": "dfb7b1f"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  }
+ ],
+ "id": "dd887d15-537b-48df-a791-d9e6d9136f6b",
+ "latency_ms": 5704.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 6329,
+  "input_tokens": 2,
+  "output_tokens": 543
+ }
+}

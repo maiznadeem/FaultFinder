@@ -1,0 +1,79 @@
+{
+ "content": [
+  {
+   "text": "Check whether GET /orders p95 and DB pool saturation begin at 09:10, matching the index drop in deploy 128a74f. Read that diff and the earlier pool-config deploy c12fb02, and sample request.failed errors to confirm the mechanism.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "db_pool_waiting_max",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "id": "128a74f"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "id": "c12fb02"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "event": "request.failed",
+    "limit": 10,
+    "order": "oldest",
+    "since": "09:09",
+    "until": "09:15"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "62ca9d9a-e305-45f6-bd8e-74714cdd0c13",
+ "latency_ms": 5682.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 6600,
+  "input_tokens": 2,
+  "output_tokens": 989
+ }
+}

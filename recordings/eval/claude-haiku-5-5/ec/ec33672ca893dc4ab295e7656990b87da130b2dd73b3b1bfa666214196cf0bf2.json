@@ -1,0 +1,62 @@
+{
+ "content": [
+  {
+   "text": "Distinguish a too-tight client timeout (200 ms, deploy 3c663ed) from a real provider outage. Check payment latency p95 against the 200 ms limit, payment call outcomes, and the POST /checkout 5xx series, then read the API handler to confirm how PaymentTimeout becomes a 502.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "end_line": 60,
+    "path": "shop/api.py",
+    "start_line": 35
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "e17ab009-4181-4d38-81fa-43f014edd4ac",
+ "latency_ms": 6679.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11559,
+  "input_tokens": 2,
+  "output_tokens": 1167
+ }
+}

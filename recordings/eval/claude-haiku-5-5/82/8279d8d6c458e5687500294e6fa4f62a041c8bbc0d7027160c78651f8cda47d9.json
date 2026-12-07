@@ -1,0 +1,63 @@
+{
+ "content": [
+  {
+   "text": "The evidence so far points to dana's 128a74f (09:10:03), which dropped idx_order_items_order. GET /orders runs item_counts (db.py:23, a WHERE order_id IN ... GROUP BY query on order_items), which needs that index, so each request now scans the table while holding a pool connection. Pool saturation (in_use 5, waiting ~10) then produces the PoolTimeout 503s. Next I'll check whether the pool impact is shared across routes, confirm the migration as deployed, and check whether /orders latency shows any other signature.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:06",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {
+    "labels": {
+     "route": "GET /products/{id}"
+    },
+    "name": "http_latency_p95",
+    "since": "09:06",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_2",
+   "input": {
+    "end_line": 10,
+    "path": "shop/migrations/0003_drop_order_items_index.sql",
+    "start_line": 1
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_3",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "item_counts|recent_orders"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "015b9e79-8fcc-446b-99be-0dea68f673b4",
+ "latency_ms": 11582.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16192,
+  "input_tokens": 2,
+  "output_tokens": 2076
+ }
+}

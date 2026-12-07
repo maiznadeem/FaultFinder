@@ -1,0 +1,71 @@
+{
+ "content": [
+  {
+   "text": "Confirm when the backlog started using queue_depth, then read deploy 583c5c7's diff and shop/worker.py. Pull sample job.retrying lines to see whether the worker keeps retrying the same bad job in place and blocks the queue.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "name": "queue_depth"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "583c5c7"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "path": "shop/worker.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "event": "job.retrying",
+    "limit": 5,
+    "order": "oldest",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "event": "job.retrying",
+    "limit": 5,
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "id": "dfb7b1f"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  }
+ ],
+ "id": "4621ec55-230a-4226-8b58-30eaaa73f652",
+ "latency_ms": 5986.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 6072,
+  "input_tokens": 2,
+  "output_tokens": 616
+ }
+}

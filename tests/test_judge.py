@@ -8,8 +8,11 @@ from pathlib import Path
 import pytest
 from conftest import ScriptedProvider, call, reply, text
 
-from faultfinder.evals.judge import JudgeError, agreement, judge
+from faultfinder.evals.judge import NUDGE_V2, JudgeError, agreement, judge, judge_with_tools
 from faultfinder.sandbox.faults import CATALOGUE
+from faultfinder.sandbox.scenario import GroundTruth, Incident, Scenario
+
+Case3 = tuple[Scenario, Incident, GroundTruth]
 
 
 def test_judge_returns_the_submitted_verdict() -> None:
@@ -24,6 +27,44 @@ def test_judge_returns_the_submitted_verdict() -> None:
 def test_judge_without_a_verdict_is_an_error() -> None:
     with pytest.raises(JudgeError):
         judge(ScriptedProvider([reply(text("looks fine"), stop="end_turn")]), "m", "ref", "exp")
+
+
+def test_judge_v2_checks_facts_with_tools_before_its_verdict(bundle_case: Case3) -> None:
+    _, incident, _ = bundle_case
+    provider = ScriptedProvider(
+        [
+            reply(call("count_logs", "t1", group_by="status"), call("read_file", "t2", path="no/such.py")),
+            reply(text("Checking done."), stop="end_turn"),
+            reply(call("submit_verdict", "t3", passed=False, reason="rule 3: 98 errors a minute; data shows 49")),
+        ]
+    )
+    verdict = judge_with_tools(provider, "m", "ref", "exp", incident)
+    assert not verdict.passed and "rule 3" in verdict.reason
+    first, second, third = provider.requests
+    assert "submit_diagnosis" not in [t.name for t in first.tools] and "submit_verdict" in [t.name for t in first.tools]
+    assert "every concrete fact" in first.system
+    assert incident.alert.summary in first.messages[0].content[0].text  # type: ignore[union-attr]  # the engineer saw it
+    results = second.messages[-1].content
+    assert [r.is_error for r in results] == [False, True]  # type: ignore[union-attr]
+    assert "requests (one http.request line each)" in results[0].content  # type: ignore[union-attr]
+    assert third.messages[-1].content[0].text == NUDGE_V2  # type: ignore[union-attr]
+
+
+def test_judge_v2_enforces_its_tool_call_limit(bundle_case: Case3) -> None:
+    _, incident, _ = bundle_case
+    provider = ScriptedProvider(
+        [
+            reply(call("list_deploys", "t1"), call("list_files", "t2")),
+            reply(call("submit_verdict", "t3", passed=True, reason="ok")),
+        ]
+    )
+    assert judge_with_tools(provider, "m", "ref", "exp", incident, max_calls=1).passed
+    results = provider.requests[1].messages[-1].content
+    assert results[1].is_error and "limit" in results[1].content  # type: ignore[union-attr]
+    with pytest.raises(JudgeError, match="within 2 turns"):
+        judge_with_tools(
+            ScriptedProvider([reply(text("hmm"), stop="end_turn")] * 2), "m", "ref", "exp", incident, max_turns=2
+        )
 
 
 def test_agreement_statistics() -> None:

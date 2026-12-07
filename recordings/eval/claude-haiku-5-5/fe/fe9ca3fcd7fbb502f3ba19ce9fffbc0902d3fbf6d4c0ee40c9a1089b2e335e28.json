@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "Evidence is sufficient: all 5xx since 09:10 are KeyError: 3 at shop/api.py:48, introduced by deploy 1390753, while payments and the config deploy don't fit. Submitting the diagnosis with a minimal guarded-lookup fix for review.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.93,
+    "culprit_deploy": "1390753",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "log",
+      "ref": "14862",
+      "why": "First POST /checkout 500 at 09:10:19.522Z, with traceback at shop/api.py:48 and KeyError: 3."
+     },
+     {
+      "kind": "deploy",
+      "ref": "1390753",
+      "why": "Adds BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12} and the lookup BUNDLE_DISCOUNT_PCT[len(items)] for carts with more than one item, deployed at 09:10:19 just before the error onset."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "Unguarded dict index by len(items); 3- and 4-item carts have no key and raise KeyError."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "The discount table defines only keys 2 and 5, so the lookup fails for 3 and 4 items."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:10",
+      "why": "POST /checkout 5xx goes from 0 at 09:09 to 59 at 09:10 and stays at 75 to 87 per minute through 09:14."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout 2xx drops from 276 at 09:08 to about 150 per minute, consistent with the failing carts being a large share of traffic."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:12",
+      "why": "All payment calls are outcome=ok with zero timeouts or errors from 09:08 to 09:14, so the payment provider did not cause the failures."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:11",
+      "why": "Payment p95 stays about 450 to 555 ms across the window with no spike at the onset."
+     },
+     {
+      "kind": "deploy",
+      "ref": "c12fb02",
+      "why": "Config change of pool_timeout_ms 250 to 300 at 09:05 is ruled out: all errors are KeyError, not pool timeouts, and the failures start at 09:10 when the bundle deploy landed."
+     }
+    ],
+    "fix": [
+     {
+      "new": "total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get(len(items), 0) stops the KeyError, so 3- and 4-item carts checkout again with no bundle discount instead of returning 500. This is the smallest code change that removes the crash. Whether 3- and 4-item carts should get a discount is a product decision: if they should, add the percentages to BUNDLE_DISCOUNT_PCT. The alternative is to roll back deploy 1390753, which also restores checkout. The fix needs review before it is applied.",
+    "summary": "Deploy 1390753 (marco, 09:10:19) added a bundle discount in shop/api.py. The discount table BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12} (shop/api.py:12) has no entry for 3 or 4 items, but checkout indexes it with len(items) for any cart with more than one line (shop/api.py:48). Any 3-item cart raises KeyError: 3, which returns HTTP 500. The first failure is log 14862 at 09:10:19.522Z, and every 500 from 09:10 to 09:14 is this same KeyError (59, 81, 80, 75, 87 per minute). Successful checkouts dropped from about 270/min to about 150/min over the same minutes, so roughly a third of checkout traffic (the 3-item carts) now fails, which matches the 34% 5xx ratio in the alert."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "277600b6-f974-4886-baaa-eb2fc0f2a78f",
+ "latency_ms": 16708.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14343,
+  "input_tokens": 2,
+  "output_tokens": 3559
+ }
+}

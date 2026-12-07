@@ -1,0 +1,46 @@
+{
+ "content": [
+  {
+   "text": "Check the deploy's id, author, time and diff. Then check the code for pool size, acquire timeout and payment timeout, retries and sleep. Then list metrics so I can test the claims that the pool was saturated from 09:10 and that payment p95 went from 500 to 860 ms to 1.4 s.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "4ee2766"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "pattern": "(?i)(pool_size|max_size|timeout|retries|attempt|sleep)"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "bb11a0fa-eb5c-4ac4-a542-f5da61a0e827",
+ "latency_ms": 5504.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3570,
+  "input_tokens": 2,
+  "output_tokens": 545
+ }
+}

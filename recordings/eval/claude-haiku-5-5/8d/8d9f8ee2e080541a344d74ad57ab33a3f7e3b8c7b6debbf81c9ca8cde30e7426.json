@@ -1,0 +1,51 @@
+{
+ "content": [
+  {
+   "text": "The evidence points to ec727f7 (dropping idx_orders_customer and idx_order_items_order), with checkout 503s as pool victims. Next I'll check whether the platform logged the migration being applied at 09:10:33, and whether a migration runner exists outside shop/*, since the fix must be a new migration that actually runs.",
+   "type": "text"
+  },
+  {
+   "id": "cc11_0",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "service": "platform",
+    "since": "09:09",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc11_1",
+   "input": {
+    "path_glob": "*",
+    "pattern": "migrat|DROP INDEX|CREATE INDEX|executescript"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc11_2",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "query": "migrat",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "c9f6af0c-fad7-43e7-a091-447146fd705f",
+ "latency_ms": 13968.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 22589,
+  "input_tokens": 2,
+  "output_tokens": 2659
+ }
+}

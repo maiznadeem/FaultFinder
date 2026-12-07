@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "Evidence is conclusive: the index drop in deploy 2538639 lines up with the latency jump and pool exhaustion. Submitting the diagnosis with a fix that restores the index.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.95,
+    "culprit_deploy": "2538639",
+    "culprit_location": "shop/migrations/0003_drop_order_items_index.sql:3",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "2538639",
+      "why": "Deployed at 09:11:27 and drops idx_order_items_order. The commit message says the reports do not filter on order_id, but the API does."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:11",
+      "why": "GET /orders p95 jumped from 1.4 ms at 09:10 to 914 ms at 09:11 and stayed near 1000 ms. Other routes did not change at the same point."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts filters and groups order_items by order_id. That column is no longer indexed, so the query full-scans the table."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:26",
+      "why": "list_orders holds a pool connection while it runs the slow item_counts query."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:11",
+      "why": "Pool use went from 2 to 5, which is the full pool size, and stayed there. db_pool_waiting_max rose from 0 to 8."
+     },
+     {
+      "kind": "log",
+      "ref": "16503",
+      "why": "GET /orders returns 503 with PoolTimeout after 250 ms (pool size 5, in use 5). That is the first error, at 09:11:30, just after the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "17243",
+      "why": "GET /orders at 09:12 takes 799.8 ms with only 2 DB queries, which fits one slow scan and not extra queries."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:12",
+      "why": "Queries per request for GET /orders stayed near 2, so the cause is slower queries and not more of them."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/migrations/0002_indexes.sql:2",
+      "why": "Shows the index existed to serve order_items lookups by order_id and was removed in 0003."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- GET /orders (db.item_counts) filters order_items by order_id; restore the index dropped in 0003.\nCREATE INDEX idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_items_index.sql"
+     }
+    ],
+    "fix_rationale": "A new migration recreates the dropped index. item_counts then uses an index lookup again, GET /orders goes back to about 1 ms, and connections are released quickly. That clears pool exhaustion, the 503s and the worker crashes. Adding a new migration is safer than editing 0003, which has already been applied. The write-speed concern behind the original drop should be handled another way, for example by batching inserts, and not by removing an index the read path needs.",
+    "summary": "Deploy 2538639 (migration 0003) dropped idx_order_items_order, the only index on order_items.order_id. GET /orders calls db.item_counts, which runs SELECT ... FROM order_items WHERE order_id IN (...) GROUP BY order_id. Without the index that query full-scans order_items, so each request takes about 800 ms to 1 s. Each request holds a pooled connection for that whole time, and the pool has only 5 connections. The pool saturates, other requests wait and hit PoolTimeout after 250 ms, and checkout, product and worker calls fail with 503s or crash. p95 on GET /orders rose from 1.4 ms to over 900 ms at 09:11, right after the deploy. The payments change (952d729) only adds a log field and is unrelated."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "371eae44-885f-43e2-85f1-ca56c978b1c8",
+ "latency_ms": 13617.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 16533,
+  "input_tokens": 2,
+  "output_tokens": 1837
+ }
+}

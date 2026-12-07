@@ -1,0 +1,44 @@
+{
+ "content": [
+  {
+   "text": "Check the 'single worker' claim using the metrics list and platform/worker startup logs, then submit a verdict if nothing contradicts it.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "worker",
+    "service": "platform"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "path_glob": "**/*",
+    "pattern": "(?i)run_once|workers|concurrency"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "fca68ad4-9756-44d0-afb9-33d353a21d4f",
+ "latency_ms": 6679.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 7653,
+  "input_tokens": 2,
+  "output_tokens": 625
+ }
+}

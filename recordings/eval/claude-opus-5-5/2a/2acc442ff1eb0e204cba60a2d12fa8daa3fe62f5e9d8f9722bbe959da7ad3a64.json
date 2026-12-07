@@ -1,0 +1,79 @@
+{
+ "content": [
+  {
+   "text": "The evidence points to the payment provider degrading at 09:11, with no deploy of ours at that time. Both nearby deploys are harmless (a docstring change and a cache TTL change made after onset), so I'll submit an external-dependency diagnosis with no code fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.9,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:11",
+      "why": "Provider outcomes went from 215 ok / 0 timeout / 0 error at 09:10 to 114 ok / 287 timeout / 21 error at 09:11, and stayed degraded through 09:15."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:11",
+      "why": "Provider p95 latency jumped from about 486 ms to 1500 ms, which is our client timeout, so the provider stopped answering in time."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:11",
+      "why": "Checkout p95 became 3203.7 ms: two 1500 ms timeouts plus a 200 ms backoff. Requests are spending their whole retry budget on the provider."
+     },
+     {
+      "kind": "log",
+      "ref": "16208",
+      "why": "First payments.charge_failed timeout at 09:11:12, marking the onset."
+     },
+     {
+      "kind": "log",
+      "ref": "16247",
+      "why": "First checkout 502 caused by PaymentTimeout, raised from shop/payments.py:13 after the retry."
+     },
+     {
+      "kind": "log",
+      "ref": "16357",
+      "why": "The provider also returned '503 Service Unavailable', which points to an outage on the provider's side."
+     },
+     {
+      "kind": "deploy",
+      "ref": "5af8fd0",
+      "why": "Deployed at 09:05:51, before onset, but only adds a docstring to db.recent_orders. No behavior change."
+     },
+     {
+      "kind": "deploy",
+      "ref": "91d3ccb",
+      "why": "Product cache TTL change deployed at 09:13:02, after errors began at 09:11, and unrelated to payments."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "Payment call with timeout_ms=1500 and one retry. This code has not changed since the initial import."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "The root cause is a payment provider outage (timeouts and 503s), not a change in our code or config. Neither deploy touches the payment path, and the 09:13 deploy came after onset, so rolling one back would not help. Escalate to the payment provider and check their status page. Optionally show a friendly 'payment temporarily unavailable' message, or queue the checkout for retry. Do not raise the timeout or retry count: that would tie up workers longer without making the provider respond.",
+    "summary": "The payment provider began failing at about 09:11:12. Its calls started timing out at our 1500 ms limit, and some returned 503 Service Unavailable. payments.charge (shop/payments.py:13) tries twice (max_retries=1). When both tries fail it raises PaymentTimeout or PaymentDeclined, and /checkout turns that into a 502. Checkout 5xx went from 0 at 09:10 to 132 at 09:11 and about 60-70% after that. No change of ours explains it. The only deploy before onset (5af8fd0 at 09:05:51) adds a docstring. The other (91d3ccb, product cache TTL 120->180) shipped at 09:13:02, two minutes after errors began, and touches nothing in the payment path."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a48944bb-be62-4944-b04e-d5e43ab10bdb",
+ "latency_ms": 15104.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12985,
+  "input_tokens": 2,
+  "output_tokens": 1660
+ }
+}

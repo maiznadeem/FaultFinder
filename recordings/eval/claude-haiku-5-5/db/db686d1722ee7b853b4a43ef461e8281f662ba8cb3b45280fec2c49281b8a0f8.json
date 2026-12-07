@@ -1,0 +1,66 @@
+{
+ "content": [
+  {
+   "text": "Confirm how many worker processes exist, since a single blocked worker is the key assumption. Then check platform logs for worker startup and whether checkout latency is affected, to scope the user impact. Job 3012 is already tied to every job.retrying line, and there are no dead-letter or done events.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "service": "platform",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_1",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "worker|sleep_ms|pool_size"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:08",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_3",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:08",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d7d9998a-f394-4083-93c1-18eab115a698",
+ "latency_ms": 16147.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 20261,
+  "input_tokens": 2,
+  "output_tokens": 3035
+ }
+}

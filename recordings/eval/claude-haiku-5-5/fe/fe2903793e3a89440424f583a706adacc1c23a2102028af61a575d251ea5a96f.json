@@ -1,0 +1,64 @@
+{
+ "content": [
+  {
+   "text": "Start from the alert: QueueBacklog fired at 09:11 with about 446 waiting jobs. I'll list deploys to see what changed shortly before the backlog, list metrics to find queue and worker names, and count log events from 09:00 to see when the worker or queue behaviour first diverged.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "event",
+    "service": "worker",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "level": "WARN",
+    "limit": 30,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "47fd12fc-b341-486c-88c0-e8b50d2f4081",
+ "latency_ms": 4346.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 989,
+  "cache_write_tokens": 4127,
+  "input_tokens": 2,
+  "output_tokens": 623
+ }
+}

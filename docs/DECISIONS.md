@@ -191,8 +191,47 @@ labels can be added later beside these.
   details, but it spotted the false number in each. The rubric fails only false claims about the cause or
   mechanism, so a wrong error count is allowed. The test was wrong, not either reader: planting a detail
   the rubric doesn't cover can't measure the rubric. Failing any false number would need a rubric change
-  and a re-run of the judge; this is not done yet.
+  and a re-run of the judge. Done later as judge v2 (#18).
 - Three real explanations quote wrong error counts, and two are exactly double. The cause is a tool:
   `count_logs` grouped by status counts log lines, and a failed request writes two lines with status 500,
   the access line and the failure line. The tool's output is accurate, but it invites the misreading.
-  Changing it would change every recorded run, so it is listed as a limit until the next full re-run.
+  Changing it changes every recorded run, so it became agent v1.3 with a full re-run (#17).
+
+## 17. Agent v1.3: count requests, not log lines, and re-run everything
+
+**Decided:** `count_logs` grouped by status counts `http.request` lines only, one per request, and says so in
+its output and description. That is agent v1.3. Every case was run again for all three models, and the
+attacks for Haiku. The tables in the README and the report are v1.3; v1 and v1.2 stay committed and are
+compared in the report.
+
+**Why not just fix the tool:** the tool's description and output are part of every model request, so any
+change makes the recorded runs unreplayable. The older behaviour stays selectable (`requests_by_status=False`,
+used by agent versions 1 and 1.2), so every committed run still replays exactly.
+
+**What changed:** almost nothing in accuracy. Haiku still solved 14 of 16 hard cases, but two different
+cases failed each time. That is run-to-run variation, which a single run per case cannot separate from the
+effect of a change. Repeated runs are the next thing to add.
+
+## 18. Judge v2 checks every fact with the agent's tools
+
+**Decided:** the judge gets the same read-only tools the agent had, the alert text the agent was given, and a
+rubric whose third rule covers every concrete fact: numbers, times, ids, files, config values, routes. It
+must check claims before it rules. Judge v1 stays for comparison; the report shows each separately.
+
+**Why:** judge v1 could only compare two texts, so it could not tell a made-up number from a real one, and
+the blind reader (#16) showed that real explanations do contain wrong figures. On 39 planted errors judge v2
+failed all 39, against 20 for judge v1. The planted set includes 30 new ones (10 of each kind) made from v1.3
+explanations.
+
+**Checked against:** the same blind reader re-labelled the same 30 explanations under the new rubric,
+without seeing any verdict. They agree on 28 of 30 (Cohen's kappa 0.86). One difference is a rounding call;
+in the other, judge v2 says "every request failed" is contradicted by successful requests the reader didn't
+count.
+
+**A flaw caught before use:** the first judge v2 runs called a correct alert threshold "unsupported". The
+threshold is in the alert text the agent saw, and the judge had been given only the alert's name. The judge
+now gets the full alert text, a test checks it, and every judge v2 verdict and recording from before the fix
+was deleted and re-run.
+
+**What it found:** 143 of 171 real v1.3 explanations pass. The diagnosis is right in all of them; the fails
+are wrong figures, wrong details about the code, wrong times, and overclaims.

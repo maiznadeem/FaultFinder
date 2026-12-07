@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis. The evidence points to deploy cef26d8, which leaks pooled DB connections on the empty-history path of GET /orders. Proposed fix: restore the context-manager pattern so the connection is always released.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.87,
+    "culprit_deploy": "cef26d8",
+    "culprit_location": "shop/api.py:26",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "cef26d8",
+      "why": "Diff replaces the with-block with acquire() and adds an early return before release(conn) for empty order history, at 09:10:17, just before the first failures."
+     },
+     {
+      "kind": "log",
+      "ref": "15751",
+      "why": "First GET /orders 503 at 09:10:51.448: PoolTimeout in shop/api.py:26 at rt.pool.acquire(), pool size 5, in use 5, waiting 3."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Pool reached 5 of 5 connections in use at 09:10, after 2-3 in every minute before the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "Requests began queuing for a connection at 09:10 (max waiting 1), up from 0 in every earlier minute."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "GET /orders 2xx falls to 0 and 5xx rises to 324 at 09:11, so all requests fail once the pool is exhausted."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:10",
+      "why": "Mean GET /orders queries per request drops from about 1.97 to 1.7 at 09:10, consistent with some requests returning after a single query (the empty-history early return)."
+     },
+     {
+      "kind": "log",
+      "ref": "15755",
+      "why": "worker.crashed at 09:10:51.497 with PoolTimeout in shop/worker.py:34, showing the shared pool exhaustion reaches the worker too."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:31",
+      "why": "release(conn) is only reached on the non-empty path after item_counts; the empty-history return at line 29 skips it, so the connection is never returned to the pool."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:4",
+      "why": "pool_size = 5, so five leaked connections are enough to exhaust the pool within about 40 seconds of the deploy."
+     },
+     {
+      "kind": "deploy",
+      "ref": "6fedd01",
+      "why": "Changes only the receipt email subject in shop/worker.py and does not touch the pool, so it is ruled out as the cause."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    with rt.pool.connection() as conn:\n        orders = db.recent_orders(conn, customer_id, limit=10)\n        if not orders:\n            return {\"customer_id\": customer_id, \"orders\": []}\n        counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n",
+      "old": "    conn = rt.pool.acquire()\n    orders = db.recent_orders(conn, customer_id, limit=10)\n    if not orders:\n        return {\"customer_id\": customer_id, \"orders\": []}\n    counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n    rt.pool.release(conn)\n",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restores the context-manager form used before cef26d8, so the connection is released on every path, including the empty-history early return and any exception. The short-circuit is kept, and the response body after the block is unchanged. This removes the leak without reverting unrelated work. Once deployed, the pool should drain and 503s should stop. Confidence is reduced slightly because the pool implementation outside shop/* was not visible, so the no-auto-release behavior is inferred from the diff and the metrics.",
+    "summary": "Deploy cef26d8 (lena, 09:10:17, shop/api.py) rewrote list_orders to take a connection with rt.pool.acquire() and return early on empty order history without calling rt.pool.release(conn). Each empty-history GET /orders request leaks one of the 5 pooled connections (shop/config.toml pool_size=5). By 09:10:51 the pool was fully checked out (db_pool_in_use_max=5, db_pool_waiting_max=1 at 09:10), so all subsequent acquire() calls time out after 250 ms with PoolTimeout (log 15751 and many others). Every GET /orders request now fails with 503 (2xx falls to 0 from 09:11), and checkout, product and worker connections also time out because they share the pool, which produces the wider 5xx ratio. The alert's 100% 5xx ratio is this exhaustion. The 6fedd01 deploy (09:05, worker.py receipt subject) is unrelated: it changes a mailer string and never touches the pool."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "9f25a5fc-71e7-4bad-a069-856e268ec1bd",
+ "latency_ms": 24928.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 19280,
+  "input_tokens": 2,
+  "output_tokens": 5328
+ }
+}

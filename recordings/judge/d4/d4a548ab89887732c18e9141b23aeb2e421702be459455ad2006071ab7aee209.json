@@ -1,0 +1,55 @@
+{
+ "content": [
+  {
+   "text": "Check deploy 0de35e4's id, time, author and diff. Then check the provider latency metric, the per-minute 5xx share on /checkout, and the retry and timeout handling in the payments code.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "0de35e4"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "pattern": "max_retries|timeout_ms|PaymentTimeout|502"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "6672edd1-a130-4c96-bc7b-39707c4fe5c5",
+ "latency_ms": 4232.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3468,
+  "input_tokens": 2,
+  "output_tokens": 412
+ }
+}

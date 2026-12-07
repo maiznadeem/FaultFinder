@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "The evidence is sufficient to submit. Deploy 1d7b1a0 leaks pool connections on the new early return in list_orders, and the 09:10 onset, pool saturation, and query-count drop all match. Payments, the 09:04 pool-timeout config change, and the 09:04 ValueError are ruled out. I'll submit with a scoped code fix and a rollback as the immediate mitigation.",
+   "type": "text"
+  },
+  {
+   "id": "cc8_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.92,
+    "culprit_deploy": "1d7b1a0",
+    "culprit_location": "shop/api.py:26",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "1d7b1a0",
+      "why": "Diff replaces the with-block with a bare acquire and adds an early return that skips release; platform deploy.finished at log 14162 (09:09:54.869)."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:26",
+      "why": "rt.pool.acquire() without a with-block; the connection is only returned by release on line 31."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:28",
+      "why": "Early return for customers with no orders exits without calling rt.pool.release(conn), leaking one connection per request."
+     },
+     {
+      "kind": "log",
+      "ref": "14551",
+      "why": "First GET /orders request.failed at 09:10:12.465 with PoolTimeout, pool size 5, in use 5, waiting 4, about 18 s after the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Pool in use reached 5 (the full pool) at 09:10 versus 2 at 09:09."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:10",
+      "why": "GET /orders queries per request fell from 1.98 at 09:09 to 0.32 at 09:10, consistent with requests failing at acquire before running queries."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Payment ok calls fell with traffic (235 to 44) and there were no timeouts or errors, so the payment provider did not trigger the incident."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    with rt.pool.connection() as conn:\n        orders = db.recent_orders(conn, customer_id, limit=10)\n        if not orders:\n            return {\"customer_id\": customer_id, \"orders\": []}\n        counts = db.item_counts(conn, [order[\"id\"] for order in orders])",
+      "old": "    conn = rt.pool.acquire()\n    orders = db.recent_orders(conn, customer_id, limit=10)\n    if not orders:\n        return {\"customer_id\": customer_id, \"orders\": []}\n    counts = db.item_counts(conn, [order[\"id\"] for order in orders])\n    rt.pool.release(conn)",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Restoring the with-block used elsewhere in api.py (lines 17, 41, 52, 56) returns the connection on every path, including the early return, while keeping the one-query optimization. Immediate mitigation is to roll back 1d7b1a0 or restart the api, because leaked connections stay checked out until the process restarts. Do not revert c12fb02 (pool_timeout 250 to 300): it deployed at 09:04 and there were zero 503s from 09:04 to 09:09, so it is not the cause.",
+    "summary": "Deploy 1d7b1a0 (lena, 09:09:54) rewrote list_orders in shop/api.py to check out a connection with rt.pool.acquire() instead of the with rt.pool.connection() block, and added an early return for customers with no orders (lines 28-29) that exits before rt.pool.release(conn) on line 31. Every GET /orders for a customer with no orders now leaks one of the 5 pooled connections, and leaked connections are never returned. Within about 20 seconds of the deploy the pool was saturated (db_pool_in_use_max 2 at 09:09, 5 at 09:10), so every request needing a connection (GET /orders, POST /checkout, and the worker) waited the 300 ms pool_timeout and raised PoolTimeout, which routes map to HTTP 503. This produces the alert: GET /orders 5xx ratio of 81% at 09:14, with GET /orders 2xx falling from 330/min at 09:09 to 58/min at 09:10."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "78744bf6-0229-45a7-90e3-74236ca7de5d",
+ "latency_ms": 30747.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 17678,
+  "input_tokens": 2,
+  "output_tokens": 6852
+ }
+}

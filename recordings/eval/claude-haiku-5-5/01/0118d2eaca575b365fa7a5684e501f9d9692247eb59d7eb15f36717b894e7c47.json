@@ -1,0 +1,67 @@
+{
+ "content": [
+  {
+   "text": "The 502s are PaymentTimeout and PaymentDeclined (503) from the provider, and e8a3f05 only changed a product cache TTL, so it doesn't explain checkout failures. Next I'll check payment call outcomes and provider latency to see if the provider degraded, and read the payments timeout/retry config and checkout latency to confirm.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:14"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "path": "shop/config.toml"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "pattern": "timeout_ms|max_retries|PaymentDeclined|PaymentTimeout"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "79b37c49-088e-4a2e-872b-f272dad409e0",
+ "latency_ms": 7887.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 11764,
+  "input_tokens": 2,
+  "output_tokens": 1581
+ }
+}

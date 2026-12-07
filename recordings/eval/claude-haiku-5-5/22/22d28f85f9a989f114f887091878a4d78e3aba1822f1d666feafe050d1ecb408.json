@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Start from the alert: pin down when GET /orders latency started rising, and list deploys around that time to find candidate changes. In parallel, check which events and log levels spiked after 09:00 to tell app-side, DB-side, and external-dependency causes apart.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_latency_p95",
+    "since": "08:50",
+    "until": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "event",
+    "since": "09:00:00",
+    "until": "09:13:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "level",
+    "since": "09:00:00",
+    "until": "09:13:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "level": "WARN",
+    "limit": 30,
+    "order": "oldest",
+    "since": "09:00:00",
+    "until": "09:13:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "79812a8e-b3b1-4bbd-a635-77ed1d98e072",
+ "latency_ms": 4507.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 1001,
+  "cache_write_tokens": 4055,
+  "input_tokens": 2,
+  "output_tokens": 711
+ }
+}

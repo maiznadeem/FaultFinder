@@ -1,0 +1,68 @@
+{
+ "content": [
+  {
+   "text": "Check the deploy list and diff for 33f737b and the config change, find which failed jobs leaked connections, and read the pool metrics. This tests the job ids, the times and the claim that all 5 connections were in use at 09:13.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "33f737b"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "level": "ERROR",
+    "limit": 30,
+    "order": "oldest",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "order": "oldest",
+    "query": "pool_timeout"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "group_by": "status",
+    "service": "api",
+    "since": "09:10"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "0cf65e63-fab5-40c0-8f21-872cb3bd2ed4",
+ "latency_ms": 6176.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3571,
+  "input_tokens": 2,
+  "output_tokens": 578
+ }
+}

@@ -1,0 +1,48 @@
+{
+ "content": [
+  {
+   "text": "Confirm the 150ms timeout is below real payment latency by checking payment_latency_p95 and payment_calls around 09:08, and checkout latency.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:00"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "df54d1e6-3f6e-44c7-aedf-da8328ac4b9a",
+ "latency_ms": 3617.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10362,
+  "input_tokens": 2,
+  "output_tokens": 305
+ }
+}

@@ -1,0 +1,38 @@
+{
+ "content": [
+  {
+   "text": "The evidence points to deploy 99fd027, which moved the payment call inside a pooled connection (pool_size=5), with the payment slowdown at 09:13 turning normal holds into PoolTimeouts. Next I'll confirm that no other code path holds a pooled connection across an external call, and count the payment retry warnings to see how long each checkout holds its connection.",
+   "type": "text"
+  },
+  {
+   "id": "cc8_0",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "payments\\.charge|rt\\.pool\\.connection"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc8_1",
+   "input": {
+    "group_by": "event",
+    "query": "payments.charge_failed",
+    "since": "09:08",
+    "until": "09:19"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a2ea08f8-3bfe-431e-a784-f25aa94d4a17",
+ "latency_ms": 13855.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 20068,
+  "input_tokens": 2,
+  "output_tokens": 2536
+ }
+}

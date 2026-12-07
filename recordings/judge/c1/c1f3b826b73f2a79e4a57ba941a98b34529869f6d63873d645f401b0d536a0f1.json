@@ -1,0 +1,71 @@
+{
+ "content": [
+  {
+   "text": "Check the remaining specific claims: p50 latency on GET /orders, the pool's in-use and waiting maximums, the 824abc0 diff, payment latency, and when the sync_inventory ValueError retries started.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "http_latency_p50"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "db_pool_in_use_max"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "db_pool_waiting_max"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "id": "824abc0"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "name": "payment_latency_p95"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "sync_inventory"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "e4af182a-290b-40d4-b8e6-94bd6a70eb45",
+ "latency_ms": 5660.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 8533,
+  "input_tokens": 2,
+  "output_tokens": 575
+ }
+}

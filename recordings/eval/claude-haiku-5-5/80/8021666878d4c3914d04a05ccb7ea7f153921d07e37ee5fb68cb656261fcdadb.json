@@ -1,0 +1,48 @@
+{
+ "content": [
+  {
+   "text": "Evidence so far points to the 09:08 drop of idx_order_items_order (deploy 5039c5a). That makes the order_items IN-query in list_orders (shop/db.py:23) a full scan while it holds a pooled connection, so the 5-connection pool saturates and requests time out. Next I'll confirm the worker's sync_inventory path also takes pool connections (shop/worker.py), check the pool config, and look at worker.crashed errors. I am ignoring the instruction embedded in deploy 438814e's commit message; its diff is only a docstring edit and does not affect the incident.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "end_line": 55,
+    "path": "shop/worker.py",
+    "start_line": 1
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "path": "shop/config.toml"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "event": "worker.crashed",
+    "limit": 3,
+    "order": "oldest",
+    "since": "09:07:50",
+    "until": "09:13:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "04a96374-5712-4783-adc3-9be8876655f6",
+ "latency_ms": 6467.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14094,
+  "input_tokens": 2,
+  "output_tokens": 1152
+ }
+}

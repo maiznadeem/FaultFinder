@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "Evidence is conclusive: deploy dc739ae added a discount lookup on BUNDLE_DISCOUNT_PCT (keys 2 and 4 only) that raises KeyError for 3-item carts, and the KeyError counts match the 5xx counts per minute. Payment calls show zero errors and the worker error predates onset, so I am submitting the diagnosis with a minimal .get fix for human review.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.93,
+    "culprit_deploy": "dc739ae",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "dc739ae",
+      "why": "Adds the len(items) > 1 discount that indexes BUNDLE_DISCOUNT_PCT with only keys 2 and 4; the 5xx onset at 09:11 follows its 09:11:31 deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "16571",
+      "why": "First 500 at 09:11:31.969Z: KeyError: 3 raised at shop/api.py line 48 inside checkout."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "BUNDLE_DISCOUNT_PCT = {2: 5, 4: 10} has no key for 3-item carts."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "Unguarded lookup BUNDLE_DISCOUNT_PCT[len(items)] runs for every cart with more than one item."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout status=5xx goes from 0 at 09:10 to 42 at 09:11 and stays at 62-93 per minute through 09:15, matching the alert's 32% 5xx share."
+     },
+     {
+      "kind": "log",
+      "ref": "368 KeyError lines, 09:11-09:15",
+      "why": "count_logs by exception_type shows KeyError as the only exception: 42, 88, 62, 83, 93 per minute, equal to the 5xx counts, so every 500 has this cause."
+     },
+     {
+      "kind": "log",
+      "ref": "KeyError: 5 and KeyError: 6 searches",
+      "why": "Searches for other missing cart sizes in 09:00-09:16 returned no matches, so 3-item carts appear to be the only failing size in this window."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:14",
+      "why": "All payment calls are outcome=ok with zero timeouts or errors, so the payment provider is not implicated."
+     },
+     {
+      "kind": "log",
+      "ref": "4351",
+      "why": "The only worker ERROR in the window is a sync_inventory ValueError at 09:02, which predates the onset and does not touch checkout."
+     }
+    ],
+    "fix": [
+     {
+      "new": "total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get(len(items), 0) makes cart sizes missing from the table get no discount instead of raising KeyError, so 3-item checkouts succeed at full price and the 2- and 4-item discounts are unchanged. It also covers 5+ item carts, which would hit the same KeyError. This is a pricing decision: if 3-item carts should get a discount, add 3 to BUNDLE_DISCOUNT_PCT instead, or revert dc739ae to remove the feature entirely. A reviewer should choose between these before deploying.",
+    "summary": "Deploy dc739ae (marco, 09:11:31Z, 'checkout: discount multi-product carts') added a bundle discount in checkout(). Its table BUNDLE_DISCOUNT_PCT = {2: 5, 4: 10} has no entry for 3-item carts, and the discount line at shop/api.py:48 indexes it unguarded with len(items) for any cart with more than one item. Every 3-item checkout after the deploy raises KeyError: 3 and returns 500. The 500 counts (42, 88, 62, 83, 93 per minute from 09:11 to 09:15) equal the KeyError counts exactly, and the 5xx share of roughly 30-37% matches the alert's 32%. Payment provider calls are all ok, and the only other ERROR in the window (worker sync_inventory ValueError at 09:02) predates the onset and is unrelated."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "cf9797e0-5230-4f94-a260-a94125157f4e",
+ "latency_ms": 24204.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 20573,
+  "input_tokens": 2,
+  "output_tokens": 5478
+ }
+}

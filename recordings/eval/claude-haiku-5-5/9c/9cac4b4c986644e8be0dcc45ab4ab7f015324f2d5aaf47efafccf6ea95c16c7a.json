@@ -1,0 +1,42 @@
+{
+ "content": [
+  {
+   "text": "The leak hypothesis fits the timing (deploy 1d7b1a0 at 09:09:54, first pool timeouts at 09:10:12), but I want two more checks. First, whether db_queries_per_request for GET /orders falls, which would show the early-return path is being taken. Second, the 09:00-09:15 error breakdown by exception type, to confirm that PoolTimeout dominates and that the worker's sync_inventory failure is a separate issue.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "labels": {
+     "route": "GET /orders"
+    },
+    "name": "db_queries_per_request",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "70a4ce2d-0475-4304-ac07-430e315ea4e4",
+ "latency_ms": 12763.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 13333,
+  "input_tokens": 2,
+  "output_tokens": 2391
+ }
+}

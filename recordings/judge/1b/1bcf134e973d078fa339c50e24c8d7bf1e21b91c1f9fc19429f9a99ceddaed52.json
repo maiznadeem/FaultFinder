@@ -1,0 +1,27 @@
+{
+ "content": [
+  {
+   "text": "Cause, mechanism and figures check out, but the claim that job 1908 was dead-lettered after 5 attempts is false (config max_attempts = 3, log 11549 shows attempt 3), so this fails rule 3.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "passed": false,
+    "reason": "Rule 3: the cause and mechanism match the reference, but the claim that the 09:07 bad payload was dead-lettered after 5 attempts is false; config max_attempts = 3 and log 11549 shows job 1908 dead-lettered at attempt 3."
+   },
+   "name": "submit_verdict",
+   "type": "tool_use"
+  }
+ ],
+ "id": "dd369084-086e-4b50-ba1c-062ec7a81401",
+ "latency_ms": 7387.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 7726,
+  "input_tokens": 2,
+  "output_tokens": 688
+ }
+}

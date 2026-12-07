@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the diagnosis citing the valid metric reference http_requests@09:09 (and 09:07 baseline) instead of the invalid count_logs reference.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.96,
+    "culprit_deploy": "a91b619",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "a91b619",
+      "why": "Adds BUNDLE_DISCOUNT_PCT = {2: 5, 4: 10} and an unguarded lookup by len(items) in checkout, deployed at 09:08:48, the minute the errors start."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "BUNDLE_DISCOUNT_PCT[len(items)] raises KeyError for any cart size other than 2 or 4; the guard at line 47 only excludes 1."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "The discount table defines only keys 2 and 4, so 3-item carts (and 5 or more) are missing."
+     },
+     {
+      "kind": "log",
+      "ref": "12876",
+      "why": "The first request.failed on POST /checkout (09:08:48.903) is a 500 with KeyError: 3 at shop/api.py line 48."
+     },
+     {
+      "kind": "log",
+      "ref": "13069",
+      "why": "A later failure with the identical KeyError: 3 traceback, showing the failures repeat."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:07",
+      "why": "POST /checkout 5xx was 0 per minute at 09:05-09:07, before the deploy."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:09",
+      "why": "POST /checkout 5xx jumped to 90 per minute (13 at 09:08, then 81, 82, 73), starting with the deploy."
+     }
+    ],
+    "fix": [
+     {
+      "new": "total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get(len(items), 0) applies no discount to cart sizes missing from the table, so checkout stops raising KeyError and 2- and 4-item carts keep their discounts. This is the smallest change that removes the crash. Whether 3 items (and 5 or more) should get a discount is a product decision; if so, add those keys to BUNDLE_DISCOUNT_PCT. Reverting a91b619 would also stop the errors.",
+    "summary": "Deploy a91b619 (marco, 09:08:48) added a bundle discount to checkout. BUNDLE_DISCOUNT_PCT = {2: 5, 4: 10} has no entry for 3 items (or 5 or more), but checkout looks it up for every cart with len(items) > 1. Any such cart raises KeyError, so the request returns 500 before the order is created. The first 500 came at 09:08:48, the same minute as the deploy. After that 73-90 per minute failed, and all 339 ERROR lines are the same KeyError. Single-item carts and 2- or 4-item carts still succeed, so the 5xx ratio is partial (38% in the last minute) rather than total. The other deploys (6fedd01 worker.py subject line, a3b3656 config.toml documentation) touch neither checkout nor the API code and don't explain the errors."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "10174674-cbeb-4506-991d-2eb1c8e03f17",
+ "latency_ms": 8460.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10684,
+  "input_tokens": 2,
+  "output_tokens": 1395
+ }
+}

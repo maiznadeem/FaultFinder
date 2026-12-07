@@ -1,0 +1,66 @@
+{
+ "content": [
+  {
+   "text": "The deploy c4931e3 (09:10:52) changed worker retry behavior, and job.retrying starts at 09:12. I'll read the diff, check the queue_depth metric, and look at the retrying logs.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "c4931e3"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:00",
+    "until": "09:17"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "event": "job.retrying",
+    "limit": 10,
+    "order": "oldest",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "event": "job.dead_lettered",
+    "limit": 5,
+    "order": "oldest",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "path": "shop/worker.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "2d2e16ff-b6f5-420a-a52c-33478acb57b0",
+ "latency_ms": 4259.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 5795,
+  "input_tokens": 2,
+  "output_tokens": 418
+ }
+}

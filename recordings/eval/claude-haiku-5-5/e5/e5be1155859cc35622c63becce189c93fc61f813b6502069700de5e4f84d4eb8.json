@@ -1,0 +1,57 @@
+{
+ "content": [
+  {
+   "text": "Current evidence points to migration 0003 (a278505), which drops the indexes behind GET /orders (db.py:13, db.py:23). GET /orders p95 went from 1.4 ms to 1232 ms at 09:11, and the pool saturated at the same minute. Before submitting I'll confirm the remaining pieces: the file layout (any re-index or bulk-import job), GET /orders 5xx by minute, and the worker/queue backlog that also holds pool connections.",
+   "type": "text"
+  },
+  {
+   "id": "cc7_0",
+   "input": {},
+   "name": "list_files",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_1",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "bulk|import|INDEX|EXPLAIN|ANALYZE"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_2",
+   "input": {
+    "labels": {
+     "route": "GET /orders",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:09",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc7_3",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:00",
+    "until": "09:16"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "8ce5ea91-8ffb-4e33-a7de-e6b03404510b",
+ "latency_ms": 10478.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 22680,
+  "input_tokens": 2,
+  "output_tokens": 1884
+ }
+}

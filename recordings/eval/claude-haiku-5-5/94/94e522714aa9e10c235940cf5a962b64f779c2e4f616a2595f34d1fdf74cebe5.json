@@ -1,0 +1,57 @@
+{
+ "content": [
+  {
+   "text": "My last call failed schema validation because I added a stray \"query\" key to one call. The only deploy is the initial import on 2026-11-12, so I suspect an external payment-provider slowdown, with our 1500 ms timeout turning slow calls into 502s. Next I'll check latency and payment metrics, read the payment client and its timeout setting, and look for platform events around 09:08.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "timeout_ms|PaymentTimeout|PaymentDeclined"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "limit": 30,
+    "order": "oldest",
+    "service": "platform",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "query": "payment",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a82288a3-a511-4410-b32c-bb5a928491a0",
+ "latency_ms": 10398.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 1340,
+  "cache_write_tokens": 21389,
+  "input_tokens": 4,
+  "output_tokens": 1668
+ }
+}

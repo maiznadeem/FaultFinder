@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: deploy 0d6e88b dropped idx_order_items_order, so item_counts scans order_items on every GET /orders, holds pool connections for about 900 ms and exhausts the pool. The fix is a new migration that recreates the index.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.93,
+    "culprit_deploy": "0d6e88b",
+    "culprit_location": "shop/migrations/0003_drop_order_items_index.sql:3",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "0d6e88b",
+      "why": "Deployed 09:09:10, it runs DROP INDEX idx_order_items_order, which is the only index on order_items.order_id. This is the start of the regression."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:09",
+      "why": "GET /orders p95 jumped from 1.4 ms at 09:08 to 922 ms at 09:09 and stayed near 950 ms. The jump coincides with the deploy."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:24",
+      "why": "item_counts runs SELECT ... FROM order_items WHERE order_id IN (...) GROUP BY order_id, which needs the dropped index. Without it, it scans the whole table."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:26",
+      "why": "list_orders runs recent_orders and item_counts inside one pool.connection() block, so the slow scan holds the connection for its full duration."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:09",
+      "why": "Pool use went from 2-3 to 5 of 5 and stayed saturated."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:09",
+      "why": "Waiting requests went from 0 to 9, which confirms connection starvation."
+     },
+     {
+      "kind": "log",
+      "ref": "13076",
+      "why": "GET /orders returned 503 with PoolTimeout (pool size 5, in use 5, waiting 3) at list_orders, shop/api.py:26."
+     },
+     {
+      "kind": "log",
+      "ref": "13081",
+      "why": "POST /checkout also fails with PoolTimeout, so unrelated routes are collateral damage from the exhausted pool."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_queries_per_request@09:09",
+      "why": "Queries per request did not rise (about 1.7-1.9). The query count is unchanged, so each query is slower, not more numerous."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- Restore the index dropped in 0003: GET /orders (db.item_counts) filters\n-- order_items by order_id and does a full scan without it.\nCREATE INDEX idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_order_items_index.sql"
+     }
+    ],
+    "fix_rationale": "Recreating the index lets item_counts look up rows by order_id again. GET /orders then goes back to about 1 ms, connections are released quickly, and the pool stops saturating, so the PoolTimeout 503s on checkout and the worker stop. Adding a new migration is smaller and safer than editing the applied 0003. Insert cost on order_items rises slightly, which is acceptable next to a full table scan per order-history request.",
+    "summary": "Deploy 0d6e88b (migration 0003) dropped idx_order_items_order, the only index on order_items(order_id). db.item_counts (shop/db.py:24) filters order_items by order_id IN (...), so every GET /orders now does a full table scan. GET /orders p95 went from 1.4 ms to about 920-980 ms starting at 09:09. Each request holds one of the 5 pooled connections for that long, so the pool saturates (in use 5, waiting 7-9). Other requests, including POST /checkout and the worker, then hit PoolTimeout after 250 ms and return 503. That explains the ERROR logs starting at 09:09 and the latency alert. The other two deploys (a docstring and a receipt subject line) are harmless and unrelated."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "15c8fc81-9297-4b96-b075-7df320f1b22b",
+ "latency_ms": 14620.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12534,
+  "input_tokens": 2,
+  "output_tokens": 1981
+ }
+}

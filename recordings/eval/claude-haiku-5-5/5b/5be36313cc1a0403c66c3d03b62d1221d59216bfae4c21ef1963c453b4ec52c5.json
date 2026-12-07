@@ -1,0 +1,59 @@
+{
+ "content": [
+  {
+   "text": "Confirm the pool is not saturated (db_pool_in_use_max), check how api.py holds DB connections around the payment call, and make sure no other code path calls the payment provider with a different timeout or retry. This separates a provider-side slowdown from a local resource-exhaustion cause.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {
+    "end_line": 70,
+    "path": "shop/api.py",
+    "start_line": 30
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_2",
+   "input": {
+    "pattern": "payments\\.charge|timeout_ms|max_retries"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_3",
+   "input": {
+    "labels": {
+     "outcome": "timeout"
+    },
+    "name": "payment_calls",
+    "since": "09:08",
+    "until": "09:12"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "eaf21c9b-f182-43b1-8665-41836a376c84",
+ "latency_ms": 8970.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14653,
+  "input_tokens": 2,
+  "output_tokens": 1610
+ }
+}

@@ -1,0 +1,56 @@
+{
+ "content": [
+  {
+   "text": "5xx began at 09:08, right after deploy b6858ca (payments timeout lowered to 150ms). I'll read that diff, the payments code and config, and check payment latency metrics to confirm the timeout is too low.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "b6858ca"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "path": "shop/payments.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "path": "shop/config.toml"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "id": "6fedd01"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  }
+ ],
+ "id": "b54fac1e-d554-42bc-98e0-e295e1d39cd4",
+ "latency_ms": 3870.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 8664,
+  "input_tokens": 2,
+  "output_tokens": 320
+ }
+}

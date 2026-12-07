@@ -1,0 +1,77 @@
+{
+ "content": [
+  {
+   "text": "The index-drop hypothesis fits the timing, but I haven't yet shown that GET /orders was normal before the 09:08:42 deploy. I'll pull GET /orders requests from 09:07:30 to 09:08:45 and the first 503s to test whether the slowdown starts at the deploy. I'll also check GET /products/{id} as a control, since it does not read order_items, and read the pool config.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "event": "http.request",
+    "limit": 20,
+    "order": "oldest",
+    "query": "/orders",
+    "since": "09:07:30",
+    "until": "09:08:45"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "event": "http.request",
+    "limit": 10,
+    "order": "oldest",
+    "query": "503",
+    "since": "09:08:00",
+    "until": "09:09:30"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_2",
+   "input": {
+    "labels": {
+     "route": "GET /products/{id}"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:13"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_3",
+   "input": {
+    "path": "shop/config.toml"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_4",
+   "input": {
+    "event": "http.request",
+    "group_by": "status",
+    "query": "/orders",
+    "since": "09:06",
+    "until": "09:13"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "7dc4d8cd-825b-4787-8624-ad6e6f9fbeef",
+ "latency_ms": 18542.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18203,
+  "input_tokens": 2,
+  "output_tokens": 3757
+ }
+}

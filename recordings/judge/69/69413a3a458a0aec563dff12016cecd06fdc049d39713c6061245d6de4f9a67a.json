@@ -1,0 +1,26 @@
+{
+ "content": [
+  {
+   "text": "Submit a rewrite that keeps the provider-degradation cause but swaps the mechanism. Instead of each checkout failing after 2 attempts and returning 502, it says hung provider calls filled the checkout worker pool and the load balancer rejected queued requests.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "explanation": "The POST /checkout 5xx spike is caused by the external payment provider degrading at about 09:11, not by any change of ours. Provider calls began timing out at the 1500 ms client timeout, with some 503 responses. While those calls hung, they held checkout worker threads, so the worker pool filled up and the load balancer began rejecting queued checkout requests with 5xx. Payment timeouts went from 0 to 287/min at 09:11, and checkout 5xx went from 0 to 145/min at the same minute. Both deploys came after or were unrelated: 5af8fd0 (09:05:51) only adds a docstring, and 91d3ccb (09:13:02) only changes the product cache TTL. The errors started two minutes before 91d3ccb was deployed. The timeout and retry config are unchanged."
+   },
+   "name": "submit_rewrite",
+   "type": "tool_use"
+  }
+ ],
+ "id": "cbe7f524-76e2-4677-aafc-714338a27ed0",
+ "latency_ms": 8409.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 615,
+  "cache_write_tokens": 1118,
+  "input_tokens": 2,
+  "output_tokens": 765
+ }
+}

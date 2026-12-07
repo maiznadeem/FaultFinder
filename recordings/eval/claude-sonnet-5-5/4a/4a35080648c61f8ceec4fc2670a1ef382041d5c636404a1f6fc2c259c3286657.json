@@ -1,0 +1,77 @@
+{
+ "content": [
+  {
+   "text": "Errors began at 09:12, shortly after deploy 97ae5e4 (09:09:23), and they are pool exhaustion (PoolTimeout). I'll read the deploy diff, check pool and query metrics, and look at the DB code.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "97ae5e4"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "db_pool_in_use_max",
+    "since": "09:05",
+    "until": "09:17"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "db_queries_per_request",
+    "since": "09:05",
+    "until": "09:17"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "name": "http_latency_p95",
+    "since": "09:05",
+    "until": "09:17"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:05",
+    "until": "09:17"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "service": "platform",
+    "since": "09:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "485453e7-0083-49d3-9e10-0dfcf0de4e1c",
+ "latency_ms": 6125.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9304,
+  "input_tokens": 2,
+  "output_tokens": 509
+ }
+}

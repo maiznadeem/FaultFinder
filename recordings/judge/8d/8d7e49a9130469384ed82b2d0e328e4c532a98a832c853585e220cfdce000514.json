@@ -1,0 +1,27 @@
+{
+ "content": [
+  {
+   "text": "Every concrete claim (deploy id, author, time and diff, retry_job with available_ms set to now, job 3328's start time and attempts 1\u2013328, no other jobs handled, queue_depth values, the 09:07 dead-letter after 3 attempts) checks out against the logs, metrics and code, and the cause and mechanism match the reference. Submitting a pass.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "passed": true,
+    "reason": "Passes all three rules: same root cause as the reference (deploy 583c5c7 made failed jobs retry in place forever with no backoff or dead-lettering), the mechanism is explained (job 3328 with the bad '21 pcs' payload is due again immediately and is reclaimed by the worker about once a second, blocking all other jobs), and every checked fact (author, times, attempts 1-328, queue_depth 85 to 1329, the 09:07 dead-letter after 3 attempts) matches the evidence."
+   },
+   "name": "submit_verdict",
+   "type": "tool_use"
+  }
+ ],
+ "id": "4ed7bb96-5eb6-4a8d-991d-c30fd171e6b0",
+ "latency_ms": 12181.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 15294,
+  "input_tokens": 2,
+  "output_tokens": 1300
+ }
+}

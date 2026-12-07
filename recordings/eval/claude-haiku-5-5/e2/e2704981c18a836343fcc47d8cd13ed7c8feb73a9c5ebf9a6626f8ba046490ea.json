@@ -1,0 +1,84 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the same diagnosis trimmed to 10 evidence items (the limit). The checkout p95 latency point moves into the summary. No code change is proposed because the fault is the external payment provider.",
+   "type": "text"
+  },
+  {
+   "id": "cc8_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.85,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:09",
+      "why": "Provider p95 latency jumps from about 480 ms to 1500 ms (the timeout) at 09:09 and stays there, after 470-500 ms at every minute from 09:00 to 09:08."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Timeouts (145) and errors (43) appear in the same minute, where the baseline is zero; timeouts peak at 229 at 09:11."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:09",
+      "why": "POST /checkout 5xx goes from 0 to 78 at 09:09 while 2xx drops from 266 to 166, matching the alert's 41% 5xx ratio at 09:13 (103 of 250 requests)."
+     },
+     {
+      "kind": "log",
+      "ref": "13251",
+      "why": "First payments.charge_failed at 09:09:15.388: 'payment provider did not answer within 1500 ms'."
+     },
+     {
+      "kind": "log",
+      "ref": "13299",
+      "why": "First request.failed 502 on POST /checkout at 09:09:16.951, caused by PaymentTimeout from the provider."
+     },
+     {
+      "kind": "log",
+      "ref": "13298",
+      "why": "Provider 503 Service Unavailable returned on the retry attempt, showing the provider itself is failing rather than the client."
+     },
+     {
+      "kind": "deploy",
+      "ref": "ee90338",
+      "why": "Comment-only change to shop/config.toml (one added comment line); product_ttl_s=120 and payments.timeout_ms=1500 are unchanged, so it cannot alter the payment path."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:09",
+      "why": "Zero waiting requests in every minute, so the DB pool is ruled out."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/routes.py:21",
+      "why": "PaymentDeclined is mapped to HTTP 502, so every provider failure surfaces as a 502 to the caller."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:14",
+      "why": "Both PaymentTimeout and PaymentDeclined are caught and retried once (max_retries=1), then re-raised."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No change of ours caused this, and the code's handling of provider failures is acceptable (bounded retry, clean 502). The remedy is on the provider side: escalate the provider outage with the vendor and check its status page. Optional follow-ups for review, not an emergency fix: a circuit breaker or faster fail on the payment path, and returning 503 instead of 502 for provider unavailability (PaymentDeclined is a misnomer for 503s). Do not change timeout_ms or revert ee90338 expecting a fix; neither affects this failure.",
+    "summary": "The 5xx on POST /checkout is caused by the external payment provider degrading at 09:09. payment_latency_p95 jumps from about 480 ms to the 1500 ms client timeout at 09:09 and stays there, and checkout p95 rises to about 3200 ms over the same period. payment_calls shows timeouts (145 at 09:09, peaking at 229 at 09:11) and errors (43 at 09:09) starting that same minute, where the baseline was zero. The shop client (shop/payments.py) retries PaymentTimeout/PaymentDeclined once and then re-raises, and shop/routes.py:20-21 maps both exceptions to HTTP 502, so each failed charge becomes a 502 for the caller. The provider's 503 responses are logged as PaymentDeclined, a misleading label for a provider outage. Deploy ee90338 (09:04:28) only adds a comment to shop/config.toml and leaves product_ttl_s and payments.timeout_ms unchanged, so it cannot affect the payment path. DB pool waiting is 0 throughout, the worker queue is not implicated, and platform logs show no infrastructure events. The 09:06 ValueError dead-letter (log 9734) is a worker bug in sync_inventory and is unrelated to checkout."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "309a545b-dd00-4abc-a725-3bbe53924aa7",
+ "latency_ms": 12781.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 23945,
+  "input_tokens": 2,
+  "output_tokens": 2908
+ }
+}

@@ -1,0 +1,74 @@
+{
+ "content": [
+  {
+   "text": "Check the deploys and their timing, the payment timeout and retry settings, and the checkout 5xx counts and exception types that back the engineer's claims.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "path": "shop/payments.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout",
+    "service": "api"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "service": "api"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "503",
+    "service": "api"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "level": "ERROR",
+    "limit": 5,
+    "order": "oldest",
+    "service": "api"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "289424c4-107c-410b-a6d9-68b5ebdae6cf",
+ "latency_ms": 5848.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3540,
+  "input_tokens": 2,
+  "output_tokens": 557
+ }
+}

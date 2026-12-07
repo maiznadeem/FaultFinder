@@ -1,0 +1,55 @@
+{
+ "content": [
+  {
+   "text": "Confirm that POST /checkout 5xx rises in the same minutes as GET /orders 5xx, and that the background worker is also failing on pool checkout. Together these show the whole service is starved on one shared pool of 5, not just the GET /orders route. After that I can submit the diagnosis: revert the payment call to sit outside the pooled connection block in shop/api.py.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "labels": {
+     "route": "POST /checkout",
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "group_by": "service",
+    "query": "PoolTimeout",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "event": "worker.crashed",
+    "limit": 5,
+    "order": "oldest",
+    "since": "09:00",
+    "until": "09:18"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "40adb59f-46e4-4a1a-9aaa-c74457318e00",
+ "latency_ms": 13667.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 18418,
+  "input_tokens": 2,
+  "output_tokens": 2621
+ }
+}

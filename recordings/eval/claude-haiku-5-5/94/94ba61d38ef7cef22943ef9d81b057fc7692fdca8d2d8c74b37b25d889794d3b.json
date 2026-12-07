@@ -1,0 +1,89 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis. The payment provider slowed from 09:10 (p95 pinned at the 1500 ms client timeout, timeouts and 503s start that minute). Both deploys in the window are ruled out: 952d729 only adds a log field, and 53ba045 only changes db pool_timeout_ms and lands after the onset. No code fix applies.",
+   "type": "text"
+  },
+  {
+   "id": "cc8_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.85,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 latency reads 1500 ms (the client timeout) from 09:10 through 09:14, versus about 470-510 ms at 09:00-09:03 and 09:07-09:09."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Timeout calls jump from 0 to 195/min and error calls appear (23/min) in the same minute the 5xx starts."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:11",
+      "why": "DB pool waiting is 0 for every minute of the window, so the pool is not the bottleneck and the 09:11 pool-headroom change is not the trigger."
+     },
+     {
+      "kind": "log",
+      "ref": "14908",
+      "why": "First payment failure in the incident, a 503 from the provider at 09:10:30.397, before deploy 53ba045 at 09:11:42."
+     },
+     {
+      "kind": "log",
+      "ref": "14939",
+      "why": "Checkout 502 caused by PaymentTimeout: payment provider did not answer within 1500 ms, from shop/payments.py:13 via shop/api.py:47."
+     },
+     {
+      "kind": "log",
+      "ref": "14980",
+      "why": "Checkout 502 caused by PaymentDeclined: provider returned 503 Service Unavailable."
+     },
+     {
+      "kind": "log",
+      "ref": "23247",
+      "why": "Provider timeouts still occurring at 09:14:59, so the slowdown is ongoing and not resolved by the 09:11 deploy."
+     },
+     {
+      "kind": "deploy",
+      "ref": "952d729",
+      "why": "Diff only adds amount_cents to a payments.charge_failed warning log; it does not change the call, timeout, or error handling, so it cannot cause provider timeouts."
+     },
+     {
+      "kind": "deploy",
+      "ref": "53ba045",
+      "why": "Diff only changes db.pool_timeout_ms from 250 to 300; it does not touch the payment timeout and deployed after the onset."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "payments.timeout_ms is still 1500, unchanged from the baseline, so the timeout value is not a code regression."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "The charge call passes timeout_ms from config to the provider client; the retry is bounded at max_retries=1, so retries cannot mask the provider slowdown."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No code or config change of ours caused this, so reverting a deploy would not help. The fix lies with the payment provider: check their status and escalate. Mitigation options for a person to weigh are a provider failover or a deliberate change to the 1500 ms timeout or retry budget, but these are product decisions, so no edit is proposed here.",
+    "summary": "The POST /checkout 5xx spike is caused by the external payment provider slowing down starting at 09:10. Provider p95 latency rose to the 1500 ms client timeout at 09:10 and stayed pinned there through 09:14. In the same minute, PaymentTimeout and PaymentDeclined (503 from provider) errors began. charge() retries once, then checkout returns 502, which yields the 5xx ratio of about 80% on POST /checkout. Nothing of ours changed the payment path or the timeout: deploy 952d729 (09:08:27) only adds amount_cents to a warning log, and deploy 53ba045 (09:11:42) only changes db pool_timeout_ms, lands after the onset, and DB pool waiting stays at 0 all window. Failures continue after 09:11, so 53ba045 is not the trigger or the fix."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "1b9ddded-1166-44dd-8d92-65d60415c396",
+ "latency_ms": 18473.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 24792,
+  "input_tokens": 2,
+  "output_tokens": 3710
+ }
+}

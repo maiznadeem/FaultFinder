@@ -1,0 +1,27 @@
+{
+ "content": [
+  {
+   "text": "The root cause matches the reference, but the mechanism doesn't. Submit a fail verdict.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "passed": false,
+    "reason": "Rule 2/3: the cause (provider degradation) matches, but the engineer says the 5xx are load-balancer rejections from worker-pool exhaustion, while the reference says checkout itself returns 502 when the provider charge times out or is declined."
+   },
+   "name": "submit_verdict",
+   "type": "tool_use"
+  }
+ ],
+ "id": "737b9c96-1c93-481e-982d-3c707295ce37",
+ "latency_ms": 9788.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 614,
+  "cache_write_tokens": 1349,
+  "input_tokens": 2,
+  "output_tokens": 960
+ }
+}

@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "Evidence is sufficient: the 5xx spike starts at 09:11 with KeyError: 3 at shop/api.py:48, introduced by deploy dca93bd. 4xx is flat, payment calls are healthy, and the two worker errors are unrelated. Submitting the diagnosis with a minimal fix that falls back to no discount for cart sizes without a configured percentage.",
+   "type": "text"
+  },
+  {
+   "id": "cc8_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.93,
+    "culprit_deploy": "dca93bd",
+    "culprit_location": "shop/api.py:48",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "dca93bd",
+      "why": "Adds BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12} and the unguarded lookup BUNDLE_DISCOUNT_PCT[len(items)] for multi-product carts."
+     },
+     {
+      "kind": "log",
+      "ref": "17015",
+      "why": "First checkout 500 at 09:11:38.102Z: KeyError: 3 at shop/api.py line 48, right after the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "23192",
+      "why": "Latest failure at 09:15:58Z shows the same KeyError: 3 at line 48, so the failure is ongoing."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout 5xx goes from 0 to 26 in the first minute after the deploy, with 2xx falling from about 250 to 203."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:13",
+      "why": "POST /checkout 5xx at 83 of 224 requests (about 37%), consistent with the 34% alert reading."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:13",
+      "why": "No timeouts or errors across 09:00-09:15, so the payment provider is not a second failure source."
+     },
+     {
+      "kind": "log",
+      "ref": "2089",
+      "why": "Worker ValueError in sync_inventory (job 318) is unrelated to checkout and predates the 5xx spike."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:48",
+      "why": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100 has no entry for len(items) == 3 or 4, and no default."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:12",
+      "why": "The discount table defines only keys 2 and 5."
+     }
+    ],
+    "fix": [
+     {
+      "new": "total -= total * BUNDLE_DISCOUNT_PCT.get(len(items), 0) // 100",
+      "old": "total -= total * BUNDLE_DISCOUNT_PCT[len(items)] // 100",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "Using .get(len(items), 0) stops the KeyError. Cart sizes without a configured percentage (3 and 4 items) get no discount, which matches pricing before dca93bd, and the 1-, 2- and 5+ item behaviour is unchanged. Whether 3- and 4-item carts should get a bundle discount is a product decision; that should be added to the table deliberately, not guessed.",
+    "summary": "Deploy dca93bd (marco, 09:11:37) added a bundle discount in shop/api.py: BUNDLE_DISCOUNT_PCT = {2: 5, 5: 12} and the lookup BUNDLE_DISCOUNT_PCT[len(items)] at line 48, applied whenever len(items) > 1. Carts with 3 distinct products have no key 3, so the lookup raises KeyError: 3 and checkout returns 500 before the order is created. The first failure is at 09:11:38 (log 17015). 5xx on POST /checkout goes from 0 to 26, 76, 83, 70, 72 per minute over 09:11-09:15, about 34-37% of checkout requests in the alert minute. Carts with 1 or 2 items, and 5+ items, still succeed (2xx stays at 141-203/min, checkout.completed continues). The 4xx rate stays at 0, payment calls show no timeouts or errors, and the only other ERROR lines are two worker sync_inventory ValueErrors (logs 2089, 3038) that are unrelated. The 09:07 db commit 5af8fd0 only added a docstring. Cause is code, not infrastructure."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "43c6bf43-2bb4-4ffb-b0bd-55bd177fc542",
+ "latency_ms": 14190.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 17946,
+  "input_tokens": 2,
+  "output_tokens": 2891
+ }
+}

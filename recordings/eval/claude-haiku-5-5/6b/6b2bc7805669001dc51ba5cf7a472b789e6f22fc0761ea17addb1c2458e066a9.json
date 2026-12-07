@@ -1,0 +1,53 @@
+{
+ "content": [
+  {
+   "text": "The 503s begin at 09:10 with PoolTimeout (pool size 5, all in use), and cef26d8 (shop/api.py, 09:10:17) is the only deploy that touches the order-history path just before that. I'll read its diff and the current order-history code to see whether the short-circuit skips releasing a pooled connection. I'll also check the worker deploy 6fedd01 and the earlier ValueError dead-letters, which predate both deploys and need to be separated from the incident.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "cef26d8"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "6fedd01"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "end_line": 80,
+    "path": "shop/api.py",
+    "start_line": 1
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "path_glob": "shop/*",
+    "pattern": "acquire|release|pool"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "2b4d9d9e-0e2d-4a43-9d26-104cee4863d0",
+ "latency_ms": 6576.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10826,
+  "input_tokens": 2,
+  "output_tokens": 1259
+ }
+}

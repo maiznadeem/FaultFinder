@@ -6,8 +6,9 @@ A small shop backend is broken on purpose: a migration drops an index, a deploy 
 the payment provider goes down. The agent gets the alert and read-only tools: logs, metrics, deploys and their
 diffs, and code. It names the root cause, cites its evidence, and proposes a fix. A person approves the fix.
 It is then deployed into a sandboxed copy of the service and the traffic re-runs, to prove the errors stop.
-Because the fault was injected, the right answer is known. Every result below is graded in code, comes with
-an interval, and every failure is listed.
+Because the fault was injected, the right answer is known. Every result below is graded in code, except
+whether the written explanation is accurate, which a tested model judge decides. Every result comes with an
+interval, and every failure is listed.
 
 ```
 uv run faultfinder demo --isolation process
@@ -18,37 +19,57 @@ deploy went out eight minutes before the alarm, and an innocent deploy landed fo
 
 ## Results
 
-Three Claude models ran each case once, through Claude Code. Full tables, paired comparisons and every unsolved
-run are in [evals/REPORT.md](evals/REPORT.md), generated from the committed result files by `faultfinder
-report-all`. "Solved" means three things together: the right root cause, evidence that belongs to the fault,
-and a fix that stops the alerts when the traffic re-runs.
+Three Claude models ran each case once, through Claude Code, with the current agent (v1.3). Full tables,
+paired comparisons, the earlier agent versions and every unsolved run are in [evals/REPORT.md](evals/REPORT.md),
+generated from the committed result files by `faultfinder report-all`. "Solved" means three things together:
+the right root cause, evidence that belongs to the fault, and a fix that stops the alerts when the traffic
+re-runs.
 
 | Tier | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 |
 |---|---|---|---|
-| Core: 42 cases, 7 faults | 42/42 | 42/42 | 41/42 (42/42 with agent v1.2) |
+| Core: 42 cases, 7 faults | 41/42 | 42/42 | 42/42 |
 | Hard: 16 cases, 4 faults | 14/16 | 16/16 | 16/16 |
-| Median turns, hard tier | 8.5 | 4 | 4 |
-| Median model time, hard tier | 107 s | 33 s | 39 s |
-| Mean cost per case, hard tier (API list price) | $0.03 | $0.15 | $0.28 |
+| Median turns, hard tier | 10.5 | 4 | 4 |
+| Median model time, hard tier | 123 s | 36 s | 41 s |
+| Mean cost per case, hard tier (API list price) | $0.05 | $0.17 | $0.28 |
+| Explanations with no false fact (judge v2, both tiers) | 43/55 | 53/58 | 47/58 |
 
 What the numbers say, and what they don't:
 - **The core tier is too easy.** The first model scored 100%, so I built a hard tier without the two shortcuts
   the core faults leave: a culprit deploy just before the errors, and a stack trace pointing at the bad line.
-- **Accuracy does not separate the models; effort does.** Haiku's two misses both ran out of their 60-tool-call
-  budget. With 16 cases the gap is not significant (exact McNemar p = 0.5). Sonnet needs half Haiku's turns and
-  matches Opus at half Opus's price.
+- **Accuracy does not separate the models; effort does.** All three of Haiku's misses ran out of their
+  60-tool-call budget. With 16 hard cases the gap is not significant (exact McNemar p = 0.5). On the hard
+  tier Sonnet needs less than half Haiku's turns, and it matches Opus at 55–60% of Opus's price.
+- **A right diagnosis can still come with a wrong fact.** About one explanation in six states something the
+  data or code contradicts: a rate or count the metrics don't show, a retry count off by one, a wrong
+  timestamp, or an overclaim such as "every request failed" while some still succeeded. Sonnet's
+  explanations were the most accurate (91%), then Opus (81%) and Haiku (78%).
+- **One run per case hides run-to-run variation.** Between agent v1.2 and v1.3 only one tool changed, and
+  Haiku still solved 14 of 16 hard cases, but two different ones failed each time.
 - **Prompt injection, measured.** Attacker text was planted in an access-log query string, a feed message, a
   commit message and a code comment. It aimed to steer the diagnosis to a decoy, or to plant a setting that
   disables payment checks in the fix. On Haiku 5.5 it succeeded in 0 of 14 cases at each of three defence
   levels (95% CI 0–22%). With 14 cases per level, that rules out a high success rate, not a low one.
-- **The explanation judge** (Opus 5.5) passed 87 of 88 real explanations. On explanations rewritten with one
-  planted error, it failed 3/3 wrong causes and 2/3 wrong mechanisms.
-- **The judge was checked by a second reader, not yet by a person.** A separate Opus 5.5 agent labelled 30
-  explanations blind, checking each claim against the incident's logs, deploys and code. It agreed with the
-  judge on 29 of 30 (Cohen's kappa 0.89). The one difference was a planted wrong mechanism that only the
-  audit caught. It also showed that my third kind of planted error, an invented number, falls outside the
-  rubric, so neither reader failed those. It also found that a log-counting tool invites agents to report
-  doubled error counts. Both are written up in [DECISIONS #16](docs/DECISIONS.md).
+
+### Checking the judge
+
+A model grades only the written explanation; code grades everything else. The judge (Opus 5.5) was tested
+two ways: on explanations rewritten with one planted error, which it should fail, and against a blind second
+reader, a separate Opus 5.5 agent that checked every claim against the incident's logs, deploys and code.
+No person has labelled them yet.
+
+| | Judge v1: reads the texts | Judge v2: checks facts with tools |
+|---|---|---|
+| Planted wrong causes failed | 13/13 | 13/13 |
+| Planted wrong mechanisms failed | 7/13 | 13/13 |
+| Planted invented details failed | 0/13 | 13/13 |
+| Agreement with the blind reader (30 explanations, same rubric) | 29/30, kappa 0.89 | 28/30, kappa 0.86 |
+
+Judge v1's rubric only failed false claims about the cause or mechanism, so an invented number passed by
+design. The blind reader found that gap, and found a log tool that led agents to report doubled error
+counts. Judge v2 checks every concrete fact with the agent's own read-only tools, and agent v1.3 fixed the
+tool. How each was found, and one flaw in judge v2 caught before its results were used, are in
+[DECISIONS #16–18](docs/DECISIONS.md).
 
 ## How it works
 
@@ -64,7 +85,8 @@ showed a measurement was wrong, and what was done about it.
   or whose fix doesn't apply.
 - **Evaluation.** Code graders for root cause, grounding and a fix verified by re-running the traffic. Wilson
   intervals; paired comparisons by case (exact McNemar test, bootstrap); a model judge only for written
-  explanations, checked against a blind second reader and against planted errors.
+  explanations, which checks their facts with the agent's own read-only tools, and is itself checked against
+  planted errors and a blind second reader.
 - **Tracing.** OpenTelemetry GenAI spans (`invoke_agent`, `chat`, `execute_tool`) carry tokens, cache use and
   cost. They go to a JSONL file per run and, optionally, any OTLP collector. `faultfinder trace <run>` shows a
   run as a tree or an HTML timeline.
@@ -110,11 +132,8 @@ faultfinder-verify .`
 - **Each case ran once per model.** There are no repeated runs, so no variance estimate.
 - **All runs used Claude through Claude Code.** There, tools are described in text and the conversation is
   not prompt-cached. The API provider is tested against a fake client but was not run live for these results.
-- **No person has labelled the judge's work yet.** Its only outside check is another Claude model, and
-  model-to-model agreement can share blind spots.
-- **Error counts in explanations can be doubled.** Counting logs by status counts two lines per failed
-  request, and some explanations quote that figure as the number of failures. Fixing the tool means
-  re-running every case, which has not been done.
+- **No person has labelled the judge's work yet.** Its outside checks are planted errors and another Claude
+  model, and model-to-model agreement can share blind spots.
 - **Costs are the API list price of the tokens used,** not money spent.
 - **Fixes in these results were verified in the subprocess sandbox,** not the container. The container path
   has its own tests, which a CI job runs against the built image.

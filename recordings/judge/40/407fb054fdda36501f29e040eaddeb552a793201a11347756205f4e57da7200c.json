@@ -1,0 +1,63 @@
+{
+ "content": [
+  {
+   "text": "Check whether job 3834 exists and was a bad sync_inventory job around 09:15, and confirm that GET /orders returned PoolTimeout 503s.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "query": "3834",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "limit": 30,
+    "order": "oldest",
+    "query": "27 pcs",
+    "service": "worker",
+    "since": "09:09"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "group_by": "status",
+    "query": "GET /orders",
+    "service": "api",
+    "since": "09:10"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "limit": 3,
+    "order": "oldest",
+    "query": "PoolTimeout",
+    "service": "api"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "bcf838bd-a10e-4e57-b438-6a7e5a33d73b",
+ "latency_ms": 6188.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 10614,
+  "input_tokens": 2,
+  "output_tokens": 665
+ }
+}

@@ -1,0 +1,50 @@
+{
+ "content": [
+  {
+   "text": "Confirm the API errors are PoolTimeout and return 503. Then decide.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "service": "api",
+    "since": "09:12"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {
+    "group_by": "status",
+    "service": "api",
+    "since": "09:12"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_2",
+   "input": {
+    "level": "ERROR",
+    "limit": 3,
+    "query": "orders",
+    "service": "api"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "384fe114-4e71-424c-bebe-beb8d3f3c7f3",
+ "latency_ms": 7508.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 9974,
+  "input_tokens": 2,
+  "output_tokens": 661
+ }
+}

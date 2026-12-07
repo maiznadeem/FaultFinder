@@ -1,0 +1,76 @@
+{
+ "content": [
+  {
+   "text": "Check PoolTimeout errors by path and by service, and look at worker error lines to see whether any worker crashed on a pool timeout. Also look at 5xx requests by route.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "group_by": "path",
+    "query": "PoolTimeout"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "group_by": "service",
+    "query": "PoolTimeout"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "level": "ERROR",
+    "limit": 20,
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_3",
+   "input": {
+    "group_by": "event",
+    "service": "worker"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_4",
+   "input": {
+    "labels": {
+     "status": "5xx"
+    },
+    "name": "http_requests"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_5",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "sync_inventory"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "11e9ebf1-5c48-4b5c-8395-db7196473331",
+ "latency_ms": 8090.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 7892,
+  "input_tokens": 2,
+  "output_tokens": 836
+ }
+}

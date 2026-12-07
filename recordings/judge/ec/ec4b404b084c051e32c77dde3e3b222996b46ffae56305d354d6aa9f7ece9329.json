@@ -1,0 +1,65 @@
+{
+ "content": [
+  {
+   "text": "Check the deploy's id, author, time and diff, then the provider latency metrics, the checkout status codes per minute, the PaymentTimeout logs and the retry/502 code.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "ff02238"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "PaymentTimeout"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "pattern": "retry|retries|502|PaymentTimeout|timeout_ms"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "2743fd9b-3fef-45e5-b8be-754df0d8db6f",
+ "latency_ms": 5401.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3457,
+  "input_tokens": 2,
+  "output_tokens": 535
+ }
+}

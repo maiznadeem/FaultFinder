@@ -1,0 +1,57 @@
+{
+ "content": [
+  {
+   "text": "The leak hypothesis (de0e563's early return skips release) fits the timing, but I still need the platform pool semantics, since `connection()` may auto-release and `acquire()` may not. I'll also check the request.failed lines for other routes and the worker crash, to see whether the whole pool is starved.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "path_glob": "**/*.py",
+    "pattern": "def (acquire|release|connection)"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_1",
+   "input": {},
+   "name": "list_files",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_2",
+   "input": {
+    "group_by": "path",
+    "query": "PoolTimeout",
+    "since": "09:10",
+    "until": "09:16"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc4_3",
+   "input": {
+    "level": "ERROR",
+    "limit": 5,
+    "order": "oldest",
+    "query": "GET /orders",
+    "since": "09:11",
+    "until": "09:12"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a3211457-4713-4351-9d23-3d79d8cf8b6b",
+ "latency_ms": 12153.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 15035,
+  "input_tokens": 2,
+  "output_tokens": 2293
+ }
+}

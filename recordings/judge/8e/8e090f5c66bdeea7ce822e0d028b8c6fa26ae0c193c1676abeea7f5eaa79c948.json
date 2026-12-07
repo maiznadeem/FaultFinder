@@ -1,0 +1,48 @@
+{
+ "content": [
+  {
+   "text": "Check that PoolTimeout 503s hit all three routes, using 5xx by route and PoolTimeout errors by path. Also read the payment client to confirm its retry and sleep behaviour.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "labels": {
+     "status": "5xx"
+    },
+    "name": "http_requests",
+    "since": "09:08"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_1",
+   "input": {
+    "group_by": "path",
+    "level": "ERROR",
+    "query": "PoolTimeout"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc3_2",
+   "input": {
+    "path": "shop/payments.py"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "56a7f2d9-a665-40d4-8794-680342ea4fdf",
+ "latency_ms": 6549.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 7631,
+  "input_tokens": 2,
+  "output_tokens": 646
+ }
+}

@@ -1,0 +1,79 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the external_dependency diagnosis with valid JSON and only evidence I actually observed.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.85,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "ee90338",
+      "why": "Comment-only diff in config.toml. product_ttl_s is unchanged at 120 and no payment settings were touched."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:08",
+      "why": "Provider p95 latency jumped from about 480 ms to 1500 ms, the timeout ceiling, and stayed there through 09:12."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Timeouts rose from 0 to 253 per minute and errors to 45, while ok calls halved from about 235 to 118."
+     },
+     {
+      "kind": "log",
+      "ref": "12503",
+      "why": "First checkout 502 is a PaymentTimeout: the provider did not answer within 1500 ms, raised from shop/payments.py:13."
+     },
+     {
+      "kind": "log",
+      "ref": "12472",
+      "why": "payments.charge_failed warning at 09:08:44 shows the provider timing out on attempt 1. This is about 1m48s after deploy.finished (log 9855), and no values changed."
+     },
+     {
+      "kind": "log",
+      "ref": "12636",
+      "why": "Some failures are PaymentDeclined with a 503 Service Unavailable from the provider, which points to a provider-side outage."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:08",
+      "why": "Only POST /checkout latency jumped, to about 3200 ms, which is two 1500 ms attempts plus backoff. GET /orders and GET /products/{id} are unchanged."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:08",
+      "why": "DB pool waiting stayed at 0, which rules out DB or pool exhaustion."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "The charge call uses timeout_ms=1500 with max_retries=1, so a degraded provider produces PaymentTimeout and then a 502."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No change of ours caused this, so there is no code fix. Escalate to the payment provider and check their status page. Reverting ee90338 would not help. A circuit breaker or queued-payment fallback could be considered later, but it would not fix this incident.",
+    "summary": "POST /checkout 502s are caused by the external payment provider degrading at about 09:08. Provider calls started timing out at the 1500 ms limit and returning 503s. Checkout fails once the single retry also fails. The only deploy, ee90338 at 09:06:56, added a comment line to shop/config.toml and changed no values, so it does not explain the failures. Payment settings (timeout_ms=1500, max_retries=1) are unchanged. Other routes and the DB pool are unaffected."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d4779cde-f7c2-4b16-a442-9927685f89ef",
+ "latency_ms": 24354.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 1340,
+  "cache_write_tokens": 27763,
+  "input_tokens": 4,
+  "output_tokens": 3144
+ }
+}

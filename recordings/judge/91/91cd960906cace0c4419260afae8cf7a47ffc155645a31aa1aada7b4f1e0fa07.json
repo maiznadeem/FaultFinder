@@ -1,0 +1,65 @@
+{
+ "content": [
+  {
+   "text": "Check the 9442fb3 diff for the 250\u2192300 ms timeout claim and the retry timestamps for jobs 2701 and 3619. Then confirm when the pool filled up, whether queue_depth grows, and that GET /orders returns 503.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "9442fb3"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "event": "job.retry_scheduled",
+    "limit": 20,
+    "order": "oldest",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "group_by": "status",
+    "query": "GET /orders",
+    "service": "api",
+    "since": "09:13"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "limit": 3,
+    "order": "oldest",
+    "query": "PoolTimeout",
+    "service": "api"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "fb7e522b-630b-4ad7-9d23-57d85c0c2bef",
+ "latency_ms": 8290.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 10120,
+  "input_tokens": 2,
+  "output_tokens": 807
+ }
+}

@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Errors began ~09:10, before the 09:11:42 deploy, so 53ba045 is unlikely the cause. Check the 09:08:27 deploy diff, the payment metrics, and the earliest errors to separate a provider issue from our change.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "id": "952d729"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "id": "53ba045"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:05",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "name": "payment_latency_p95",
+    "since": "09:05",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "limit": 20,
+    "order": "oldest",
+    "since": "09:09:30",
+    "until": "09:10:32"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "group_by": "exception_type",
+    "since": "09:09",
+    "until": "09:15"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "73721202-7635-4e12-bd96-0536e071fcc8",
+ "latency_ms": 4758.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9104,
+  "input_tokens": 2,
+  "output_tokens": 482
+ }
+}

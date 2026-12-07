@@ -1,0 +1,57 @@
+{
+ "content": [
+  {
+   "text": "Check the engineer's numbers: 5xx and 2xx counts for POST /checkout per minute, the mix of exception types, the deploy history, the max_retries setting in the code, and the list of available metrics for provider latency.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout",
+    "service": "api"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "exception_type",
+    "service": "api"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "pattern": "max_retries|timeout|PaymentDeclined|PaymentTimeout"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "fcadcce7-ac1d-4ee6-841a-6d48b60e447d",
+ "latency_ms": 4774.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3619,
+  "input_tokens": 2,
+  "output_tokens": 477
+ }
+}

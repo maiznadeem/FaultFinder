@@ -1,0 +1,79 @@
+{
+ "content": [
+  {
+   "text": "The evidence converges on deploy a8f88f5: poison job 3012 is retried in place with no attempt cap, and claim_job re-picks it first, so the single worker stalls. I'm submitting the diagnosis now, with the revert left for human review.",
+   "type": "text"
+  },
+  {
+   "id": "cc10_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "a8f88f5",
+    "culprit_location": "shop/worker.py:42-47",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "a8f88f5",
+      "why": "Diff removes the max_attempts dead-letter branch and retries in place with sleep_ms(1000) and no cap."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:42",
+      "why": "In-place retry logs job.retrying, sleeps 1s, and requeues with available_ms = now, with no attempts check."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:72",
+      "why": "claim_job takes the lowest-id due queued job, so requeued job 3012 is picked again before any other job."
+     },
+     {
+      "kind": "log",
+      "ref": "18143",
+      "why": "First job.retrying for job 3012 (sync_inventory, ValueError on '15 boxes') at 09:12:43, under two minutes after the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "25914",
+      "why": "Same job 3012 at attempts 316 at 09:17:59, so it is still being retried with no cap."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:14",
+      "why": "Queue depth is 481, up from 28 at 09:12 and 1249 at 09:17, so the worker is not draining."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:14",
+      "why": "No requests waiting and about 2 of 5 connections in use, so the DB pool is not the bottleneck."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:14",
+      "why": "241 ok calls with no timeouts or errors, so the payment provider is not the cause."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:15",
+      "why": "max_attempts=3 is still configured but no longer read by worker.py, which is why the cap was lost."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "Revert the worker.py part of a8f88f5 to restore the max_attempts dead-letter branch and exponential backoff from the pre-deploy code. Job 3012 would then dead-letter after 3 attempts and the worker would drain the queue. Job 3012 also needs a human look: its payload has a non-integer delta, and the origin of sync_inventory jobs is not in shop/* code, so it likely comes from the warehouse feed. Manually dead-lettering it is also a reasonable immediate step. I have not verified the worker process count beyond the single run_once call site.",
+    "summary": "Deploy a8f88f5 (09:11:02) replaced the worker's dead-letter-after-max_attempts logic with immediate retry in place and no attempt cap. Poison job 3012 (sync_inventory, delta payload '15 boxes') fails int() parsing on every run. All 316 job.retrying lines in the window belong to job 3012. retry_job sets available_ms to now and claim_job takes the lowest-id due job, so the single worker re-claims job 3012 about once a second (about 60 retries/min) and never reaches the other queued jobs. Queue depth climbs from 28 at 09:12 to 481 at 09:14 and 1249 at 09:17 while checkout intake stays flat at about 240/min, which fires QueueBacklog. The DB pool and payment provider are healthy, so they are not the cause."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f1031b77-6006-4743-9b41-d91e03a5b91b",
+ "latency_ms": 41484.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 22803,
+  "input_tokens": 2,
+  "output_tokens": 9541
+ }
+}

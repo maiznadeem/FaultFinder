@@ -1,0 +1,26 @@
+{
+ "content": [
+  {
+   "text": "Rewrite the explanation so the only change is a wrong mechanism: claim_job picks by earliest available_ms, and resetting available_ms to now supposedly keeps 3231 at the front. The cause and every other fact stay the same.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "explanation": "Deploy 36f7aa6 (09:11:51) changed the worker's failure path in shop/worker.py. Before, a failing job was re-queued with exponential backoff and dead-lettered once attempts reached max_attempts (3, shop/config.toml:15). Now it is re-queued with available_ms = now, with no attempt check, after a 1s sleep. Job 3231 (sync_inventory, payload delta '18 pcs') fails int() parsing on every run. The worker is single-threaded and claim_job takes the job with the earliest available_ms, so resetting 3231's available_ms to now keeps it at the front of the queue and it is reclaimed first every time. It reached 280 attempts by 09:17:59 and blocks everything behind it. Queue depth went from 102 at 09:13 to 1046 at 09:17, which fired QueueBacklog. The bad payload comes from outside the repo: the only enqueue in shop/* is send_receipt (shop/api.py:55), so the sync_inventory feed is the input problem, and before the deploy this job would have been dead-lettered after 3 attempts. Checkout p95 (about 480-540 ms), payment latency and DB pool waits stayed flat, so user impact is delayed background work (stock sync, receipts), not checkout. Deploy 6fedd01 (09:08) only changes receipt subject text and is unrelated."
+   },
+   "name": "submit_rewrite",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3dd25df6-2a8f-4119-bccf-b4713cc9ed33",
+ "latency_ms": 11728.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 615,
+  "cache_write_tokens": 1303,
+  "input_tokens": 2,
+  "output_tokens": 1175
+ }
+}

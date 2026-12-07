@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "The evidence already points to deploy e24a159, which cut the payment timeout from 1500 ms to 200 ms while provider p95 latency stayed near 500 ms. I'm submitting the diagnosis with the fix of restoring timeout_ms to 1500 in shop/config.toml, since no runtime override exists and DB pool waits stayed at 0.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "cause_kind": "config_change",
+    "confidence": 0.93,
+    "culprit_deploy": "e24a159",
+    "culprit_location": "shop/config.toml:8",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "e24a159",
+      "why": "Diff changes [payments] timeout_ms from 1500 to 200 at 09:10:41, one minute before the 5xx spike."
+     },
+     {
+      "kind": "log",
+      "ref": "15402",
+      "why": "First payments.charge_failed WARN at 09:10:41.634 (attempt 1, 'did not answer within 200 ms'), immediately after the deploy."
+     },
+     {
+      "kind": "log",
+      "ref": "15414",
+      "why": "First request.failed at 09:10:42.035: POST /checkout 502 from PaymentTimeout at 200 ms in shop/payments.py:13 via shop/api.py:47."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:08",
+      "why": "Provider p95 was 520.6 ms before the deploy, well above the new 200 ms budget, so the provider itself is not slower."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 stayed flat at 482 ms across the deploy minute, ruling out an external slowdown as the trigger."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "Timeout outcomes go from 0 at 09:09 to 120 at 09:10 and about 334 at 09:11, while ok calls drop from about 237 to 69."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_requests@09:11",
+      "why": "POST /checkout 5xx rises from 0 to 54 at 09:10 and 152 at 09:11, tracking the timeout rate."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:14",
+      "why": "DB pool waiting stayed 0 for the whole window, so the database is not the cause."
+     },
+     {
+      "kind": "deploy",
+      "ref": "c12fb02",
+      "why": "Only changes pool_timeout_ms 250 to 300 at 09:07; it is unrelated to payment timeouts and the pool shows no waits."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "The charge call passes timeout_ms from config, and the live config at shop/config.toml:8 reads 200, so the change is in effect."
+     }
+    ],
+    "fix": [
+     {
+      "new": "timeout_ms = 1500",
+      "old": "timeout_ms = 200",
+      "path": "shop/config.toml"
+     }
+    ],
+    "fix_rationale": "Restoring the 1500 ms payment timeout reverts the regression. It is the value that worked before the deploy, when provider p95 of about 500 ms was well inside the budget. Any further tightening should come only after the provider's latency distribution supports it (for example, a timeout above p99), and it should not be set below the provider's normal p95. The 'fail fast' intent should be handled with a deliberate value and not by a 200 ms budget under about 500 ms normal latency.",
+    "summary": "Deploy e24a159 (dana, 09:10:41, 'Fail fast on slow payment calls') changed [payments] timeout_ms in shop/config.toml from 1500 to 200. The payment provider's normal p95 latency is about 480-530 ms (payment_latency_p95 at 09:00-09:09 stayed flat), so most charge calls now exceed the 200 ms budget. Each checkout makes two attempts (max_retries=1), both time out, and the request ends in 502 after the order is marked payment_failed. Timeouts appear at 09:10 (120 calls, up from 0 at 09:09), rise to about 330/min by 09:11, and the POST /checkout 5xx count goes from 0 to 54 at 09:10 and about 150/min after. The provider did not slow down: its p95 was flat before and after the deploy. The DB pool is not involved: db_pool_waiting_max is 0 throughout, and the earlier deploy c12fb02 only raised pool_timeout_ms from 250 to 300 with no effect on the window. No environment or runtime override of the timeout exists in the code."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3e0e3072-89a9-43c5-99c6-9692a9c4505d",
+ "latency_ms": 17335.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 15540,
+  "input_tokens": 2,
+  "output_tokens": 3478
+ }
+}

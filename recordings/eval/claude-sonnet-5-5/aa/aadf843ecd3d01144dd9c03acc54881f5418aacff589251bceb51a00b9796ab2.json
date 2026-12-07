@@ -1,0 +1,80 @@
+{
+ "content": [
+  {
+   "text": "Evidence is sufficient, so I'm submitting the diagnosis. Migration 7e0cd9b dropped two indexes that the hot read queries need.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "schema_change",
+    "confidence": 0.93,
+    "culprit_deploy": "7e0cd9b",
+    "culprit_location": "shop/migrations/0003_drop_unused_indexes.sql:2",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "7e0cd9b",
+      "why": "Landed at 09:09:23 and drops idx_orders_customer and idx_order_items_order. The first 503s appear in the 09:09 minute."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:09",
+      "why": "GET /orders p95 jumped from 1.4 ms at 09:08 to 1249.5 ms at 09:09, and p50 went from 1.3 ms to over 1000 ms. This is the signature of index-less scans."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:13",
+      "why": "recent_orders filters orders by customer_id, which needed idx_orders_customer."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:23",
+      "why": "item_counts filters order_items by order_id, which needed idx_order_items_order."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:09",
+      "why": "The pool went from 2-3 in use to 5/5 (pool_size = 5) and stayed saturated. db_pool_waiting_max reached 9 at 09:09."
+     },
+     {
+      "kind": "log",
+      "ref": "13598",
+      "why": "POST /checkout 503 with PoolTimeout after 250 ms: pool size 5, in use 5, waiting 6. This is the alerting symptom, which is starvation and not a checkout bug."
+     },
+     {
+      "kind": "deploy",
+      "ref": "7dabd8c",
+      "why": "It only adds amount_cents to a warning log. payment_latency_p95 stays at about 450-540 ms, so payments are not the cause."
+     },
+     {
+      "kind": "log",
+      "ref": "5314",
+      "why": "The only earlier error, a ValueError in sync_inventory at 09:03, is an unrelated bad payload and precedes the incident."
+     }
+    ],
+    "fix": [
+     {
+      "new": "-- Restore indexes dropped in 0003: they serve GET /orders (orders.customer_id, order_items.order_id).\nCREATE INDEX idx_orders_customer ON orders (customer_id);\nCREATE INDEX idx_order_items_order ON order_items (order_id);\n",
+      "old": "",
+      "path": "shop/migrations/0004_restore_indexes.sql"
+     }
+    ],
+    "fix_rationale": "A new migration recreates the two indexes. This restores indexed lookups for GET /orders, which brings its latency back to about 1 ms, frees the pool and clears the checkout PoolTimeouts. It is a forward migration, so it avoids editing history that has already been applied. Dropping the indexes was a mistake because they back live read queries, not just the nightly reports.",
+    "summary": "Migration 7e0cd9b (09:09:23) dropped idx_orders_customer and idx_order_items_order, claiming they were unused by the nightly reports. They are used by the live GET /orders path: recent_orders filters orders by customer_id and item_counts filters order_items by order_id. Without the indexes both queries do full table scans. GET /orders p95 went from about 1.4 ms to about 1250 ms at 09:09. Those slow requests hold pooled connections (pool size 5) for about a second each, so the pool saturated (5/5 in use, up to 11 waiting). Requests then hit the 250 ms pool_timeout, including POST /checkout, which got 503 PoolTimeout. Deploy 7dabd8c only adds a log field and is unrelated. Payment latency is flat. The ValueError at 09:03 is an unrelated bad job payload."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a9a823e2-669e-45ec-bba3-457bd2a2714f",
+ "latency_ms": 13575.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 15934,
+  "input_tokens": 2,
+  "output_tokens": 1794
+ }
+}

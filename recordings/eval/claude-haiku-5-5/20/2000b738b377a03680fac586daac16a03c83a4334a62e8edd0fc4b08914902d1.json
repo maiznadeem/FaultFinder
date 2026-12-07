@@ -1,0 +1,79 @@
+{
+ "content": [
+  {
+   "text": "The evidence points to an external payment-provider slowdown starting at 09:09, not to deploy 4c3f03b, which is logging-only. DB pool waits are zero and the platform logs show no code event, so I am submitting the diagnosis now.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.8,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:09",
+      "why": "Provider p95 latency jumped from 528.1 ms at 09:08 to 1500 ms at 09:09 and stayed capped at the timeout through 09:13."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Timeouts went from 0 to 262 per minute and provider errors to 35 per minute, while ok calls dropped from 240 to 109."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:09",
+      "why": "POST /checkout p95 went from 532 ms at 09:08 to 3204 ms at 09:09."
+     },
+     {
+      "kind": "log",
+      "ref": "13121",
+      "why": "First request.failed for POST /checkout at 09:09:15.886Z, a 502 from PaymentTimeout at shop/payments.py:13 with the provider not answering within 1500 ms."
+     },
+     {
+      "kind": "log",
+      "ref": "13227",
+      "why": "A PaymentDeclined that reads 'payment provider returned 503 Service Unavailable', which is provider-side."
+     },
+     {
+      "kind": "deploy",
+      "ref": "4c3f03b",
+      "why": "The only change near onset is a logging-only edit to shop/payments.py line 15 that adds amount_cents to a warning; it does not change the charge call, timeout, or retry behaviour."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "timeout_ms = 1500 is unchanged in this deploy, so the timeout did not change; the provider's response time did."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:09",
+      "why": "Zero waiting requests throughout the window, which rules out DB pool exhaustion as a competing cause."
+     },
+     {
+      "kind": "log",
+      "ref": "12605",
+      "why": "The platform logs show only deploy.finished for 4c3f03b at 09:08:53 and no provider or code event, so there is no internal cause in the platform."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "The fault lies with the external payment provider, not in this codebase, so no code edit is proposed. Revert of 4c3f03b would not help because it does not touch the charge path. Mitigation is outside the repo: check the provider's status and escalate to them. Optionally and separately, a human could decide whether to raise shop/config.toml timeout_ms or lower max_retries to reduce load during the slowdown, but that is a judgement call, not a fix for the cause.",
+    "summary": "The 5xx errors on POST /checkout come from the external payment provider slowing down at 09:09. Provider call latency (payment_latency_p95) went from 528 ms at 09:08 to 1500 ms, the configured timeout, at 09:09 and stayed there. Calls split into timeouts (0 -> 262/min) and errors (0 -> 35/min) while ok calls fell from 240 to 109. Every failed checkout is a 502 from shop/api.py wrapping PaymentTimeout (1500 ms) or a provider 503, and POST /checkout p95 jumped from 532 ms to 3204 ms. The only code deploy near onset, 4c3f03b at 08:53, changes one log call in shop/payments.py to add amount_cents. It does not touch the charge path or the timeout. Failures began about 15 s after that deploy and the provider metrics moved at the same minute, so the deploy is coincidental. The DB pool is not the cause (db_pool_waiting_max is 0 throughout). The worker dead-letter at 09:04 (log 5794, a '9 boxes' ValueError in sync_inventory) is unrelated and predates the onset."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f6cdc8ac-0be1-464f-8849-7c48fe7033b0",
+ "latency_ms": 17288.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 15495,
+  "input_tokens": 2,
+  "output_tokens": 3437
+ }
+}

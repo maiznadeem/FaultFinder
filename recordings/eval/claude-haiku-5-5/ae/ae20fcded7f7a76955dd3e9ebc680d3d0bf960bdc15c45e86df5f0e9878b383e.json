@@ -1,0 +1,82 @@
+{
+ "content": [
+  {
+   "text": "The evidence so far points to c51d815 (dropping idx_order_items_order) as the cause. item_counts in shop/db.py:23 filters order_items by order_id, so without the index GET /orders holds a pool connection much longer, and the pool of 5 saturates (db_pool_in_use_max 5 from 09:10). Next I'll check that the slowdown is pool-wide (checkout and product latency), confirm no other migrations or deploys changed the schema, and see which routes the PoolTimeouts hit. The sync_inventory '27 pcs' error stays separate: it predates 09:10 and has no matches in the window.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {},
+   "name": "list_files",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_1",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_2",
+   "input": {
+    "labels": {
+     "route": "GET /products/{id}"
+    },
+    "name": "http_latency_p95",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_3",
+   "input": {
+    "group_by": "path",
+    "query": "PoolTimeout",
+    "since": "09:10:00",
+    "until": "09:15:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_4",
+   "input": {
+    "level": "ERROR",
+    "limit": 5,
+    "order": "oldest",
+    "query": "GET /orders",
+    "since": "09:10:00",
+    "until": "09:15:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc5_5",
+   "input": {
+    "path": "shop/migrations/0003_drop_order_items_index.sql"
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f072a9d5-e8c4-464e-8c35-4a6b827fab85",
+ "latency_ms": 9401.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14921,
+  "input_tokens": 2,
+  "output_tokens": 1806
+ }
+}

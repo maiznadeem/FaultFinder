@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Submit diagnosis: deploy 0e604a8 removed the max_attempts dead-lettering and backoff, so a poison job retries forever in place with a 1s sleep and blocks the single worker.",
+   "type": "text"
+  },
+  {
+   "id": "cc3_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.96,
+    "culprit_deploy": "0e604a8",
+    "culprit_location": "shop/worker.py:42",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "0e604a8",
+      "why": "Diff replaces the attempts >= max_attempts dead-letter and exponential-backoff retry_job with an immediate in-place retry after a 1s sleep, with no attempt cap."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:42",
+      "why": "Current handler logs job.retrying, sleeps 1000 ms, and calls db.retry_job with now_ms() and never dead-letters, so a permanently failing job is always due and blocks the worker."
+     },
+     {
+      "kind": "log",
+      "ref": "14742",
+      "why": "First job.retrying at 09:10:02 for job 2561 (sync_inventory, '24 units' ValueError), attempts=1."
+     },
+     {
+      "kind": "log",
+      "ref": "14850",
+      "why": "The same job 2561 is at attempts=5 about 1s per attempt, which shows an unbounded in-place retry loop on one job."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:14",
+      "why": "Queue depth rose from 0 at 09:09 to 209 at 09:10 and 1210 at 09:14, so the worker is stalled, not slow."
+     },
+     {
+      "kind": "log",
+      "ref": "6000",
+      "why": "Before the deploy, the same bad '24 units' payload (job 1019) was dead-lettered after 3 attempts, so the poison data is not new. The bug is the missing retry cap."
+     },
+     {
+      "kind": "log",
+      "ref": "5830",
+      "why": "Pre-deploy job.retry_scheduled shows the earlier backoff behavior that let other jobs proceed."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Reverting the handler to the pre-0e604a8 logic restores the attempt cap, dead-lettering and exponential backoff. A deterministically failing job is dead-lettered after max_attempts and delayed between tries, so it cannot monopolize the worker. The queue then drains normally. Job 2561 and its bad payload should also be dead-lettered or fixed in the warehouse feed, since the backlog will not drain while the bad job keeps retrying.",
+    "summary": "Deploy 0e604a8 (marco, 'Keep queue order when a job fails') rewrote the worker's exception handler in shop/worker.py. It removed the max_attempts check, dead-lettering and exponential backoff. A failed job is now logged as job.retrying, the worker sleeps 1000 ms, and the job is re-queued as due immediately. A poison sync_inventory job (job 2561, payload delta '24 units', which int() cannot parse) fails deterministically. It is re-claimed first every time and retried forever, with attempts climbing past 5 and no limit. The worker spends ~1s per loop on this one job and processes nothing else (60 job.retrying per minute from 09:10). The queue backlog grows by ~250 jobs/min (queue_depth 209 at 09:10, 1210 at 09:14), which fired QueueBacklog. Before the deploy the same bad payloads (jobs 1019 and 1814) were retried with backoff and dead-lettered after 3 attempts without blocking anything."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "ffd857fc-a60e-4e24-ad8c-4e0852517a4f",
+ "latency_ms": 17618.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9314,
+  "input_tokens": 2,
+  "output_tokens": 2533
+ }
+}

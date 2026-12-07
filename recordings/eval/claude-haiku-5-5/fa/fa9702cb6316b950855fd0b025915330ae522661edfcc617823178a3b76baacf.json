@@ -1,0 +1,68 @@
+{
+ "content": [
+  {
+   "text": "The leak hypothesis from deploy 1d7b1a0 is the leading explanation, but I haven't seen the pool implementation itself. I'll read the platform pool code to confirm acquire() does not auto-release, check payment_calls and queue_depth to rule out an external or worker-side cause, and look at worker.crashed to see whether the worker failure is downstream of pool exhaustion.",
+   "type": "text"
+  },
+  {
+   "id": "cc6_0",
+   "input": {
+    "path_glob": "**/*.py",
+    "pattern": "def acquire|def release|def connection|class .*Pool"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_1",
+   "input": {
+    "end_line": 120,
+    "path": "faultfinder/sandbox/platform.py",
+    "start_line": 1
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_2",
+   "input": {
+    "name": "payment_calls",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_3",
+   "input": {
+    "name": "queue_depth",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc6_4",
+   "input": {
+    "group_by": "path",
+    "query": "PoolTimeout",
+    "since": "09:00",
+    "until": "09:15"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "6f9d38f1-3b99-444f-a7e6-3569c4aad218",
+ "latency_ms": 11974.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 15382,
+  "input_tokens": 2,
+  "output_tokens": 2226
+ }
+}

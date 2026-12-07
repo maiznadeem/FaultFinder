@@ -1,0 +1,85 @@
+{
+ "content": [
+  {
+   "text": "Resubmit the same diagnosis, changing the config evidence ref to the single line shop/config.toml:16 and quoting worker.py:46 exactly.",
+   "type": "text"
+  },
+  {
+   "id": "cc5_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.93,
+    "culprit_deploy": "8f3765d",
+    "culprit_location": "shop/worker.py:41-47",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "8f3765d",
+      "why": "Removes the max_attempts dead-letter and the exponential retry delay, and requeues failed jobs to run again immediately after a 1s sleep."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:46",
+      "why": "db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms()) makes the failed job due again immediately, with no attempt limit."
+     },
+     {
+      "kind": "log",
+      "ref": "15849",
+      "why": "First job.retrying, at 09:10:58: job 2686 sync_inventory fails with ValueError parsing '39 boxes', an error that will fail the same way on every retry."
+     },
+     {
+      "kind": "log",
+      "ref": "16026",
+      "why": "Same job 2686 at attempts=8 seven seconds later. It is retried every ~1s, well past max_attempts=3."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:10",
+      "why": "The queue was empty (0) before the poison job started failing."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:12",
+      "why": "440 jobs waiting, matching the alert, and growing about 220-250 per minute up to 1125 at 09:15."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:16",
+      "why": "max_attempts = 3 is still configured, but the new code ignores it."
+     },
+     {
+      "kind": "deploy",
+      "ref": "c12fb02",
+      "why": "Only changes pool_timeout_ms from 250 to 300, which has nothing to do with the worker retry loop."
+     },
+     {
+      "kind": "deploy",
+      "ref": "4d1a2f7",
+      "why": "Adds a comment only, with no behavior change."
+     }
+    ],
+    "fix": [
+     {
+      "new": "    except Exception as exc:\n        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "    except Exception as exc:\n        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "This is an exact revert of the 8f3765d except block. Failed jobs are again rescheduled with exponential backoff, so other due jobs run in between. They are dead-lettered after max_attempts=3, so a job that always fails (job 2686 with '39 boxes') is set aside within a few seconds instead of blocking the worker. The queue then drains normally. The bad '39 boxes' inventory payload is a separate data issue to follow up on, but it did not cause the backlog.",
+    "summary": "Deploy 8f3765d (marco, 09:08:46) changed the worker's failure handling in shop/worker.py. Failed jobs used to be retried with exponential backoff and dead-lettered after max_attempts (3). Now they are retried in place: the worker sleeps 1s and requeues the job as due immediately (run_at=now), with no attempt limit. At 09:10:58, sync_inventory job 2686 started failing with ValueError: invalid literal for int() with base 10: '39 boxes'. Retrying can never fix that error. The worker reclaims the job every second (attempts 1, 2, 3, ... in logs 15849-16026, a steady 60 job.retrying per minute), so the worker spends all its time on that one job. Other jobs pile up: queue_depth goes from 0 at 09:10 to 200 at 09:11, 440 at 09:12 (the alert) and 1125 at 09:15. The two config deploys (c12fb02 pool_timeout 250->300ms, 4d1a2f7 a comment only) cannot affect the worker queue."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a7d9b3dc-2afc-4736-b3e9-42ec90a2a6ba",
+ "latency_ms": 17348.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 10515,
+  "input_tokens": 2,
+  "output_tokens": 2263
+ }
+}

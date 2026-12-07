@@ -1,0 +1,74 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis: the payment provider is degraded (timeouts and 503s from 09:10) and no deploy of ours explains it.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.9,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "log",
+      "ref": "14939",
+      "why": "Earliest 502 at 09:10:32 is PaymentTimeout: provider did not answer within 1500 ms, raised from payments.charge."
+     },
+     {
+      "kind": "log",
+      "ref": "14908",
+      "why": "First charge_failed warning at 09:10:30 is 'payment provider returned 503 Service Unavailable', a provider-side error."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:10",
+      "why": "ok calls fell from 256 to 144 while 195 timeouts and 23 errors appeared; ok stays around 50/min afterwards."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:10",
+      "why": "Provider p95 latency jumped from about 540 ms to 1500 ms, the timeout ceiling, and stayed there."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:12",
+      "why": "No pool waiting at any minute, so the DB pool is ruled out."
+     },
+     {
+      "kind": "deploy",
+      "ref": "952d729",
+      "why": "Only adds amount_cents to a log call; no behavioural change, and checkouts stayed healthy for two minutes after it deployed at 09:08:27."
+     },
+     {
+      "kind": "deploy",
+      "ref": "53ba045",
+      "why": "Pool timeout 250 to 300 ms deployed at 09:11:42, after errors began, and the pool was never saturated."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/payments.py:13",
+      "why": "The charge call uses the unchanged 1500 ms timeout and a bounded retry; the failures originate in the provider call."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "The fault is in the external payment provider, so no code change is the right call. Escalate to the provider and watch their status. Consider reverting nothing. Optional follow-up: add a circuit breaker or clearer user messaging for provider outages.",
+    "summary": "The payment provider degraded at about 09:10 and began timing out (1500 ms) or returning 503 on charge calls. Checkout retries are bounded and then raise, so POST /checkout returns 502 (about 80% of requests by 09:12). No change of ours explains it. Deploy 952d729 only adds amount_cents to a warning log and landed at 09:08:27, with two clean minutes after it. Deploy 53ba045 (pool_timeout_ms 250 to 300) landed at 09:11:42, after errors began, and the DB pool was idle (waiting max 0)."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "50b296e5-9826-45b1-ae10-43d60dacb522",
+ "latency_ms": 12319.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 14569,
+  "input_tokens": 2,
+  "output_tokens": 1593
+ }
+}

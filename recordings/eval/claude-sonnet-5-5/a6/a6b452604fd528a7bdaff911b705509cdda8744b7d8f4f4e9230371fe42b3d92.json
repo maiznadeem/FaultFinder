@@ -1,0 +1,75 @@
+{
+ "content": [
+  {
+   "text": "Evidence is sufficient: deploy 8f3765d made failed jobs retry in place with no max_attempts check and a 1s sleep. Submit the diagnosis with a fix that restores the bounded retry and backoff.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.95,
+    "culprit_deploy": "8f3765d",
+    "culprit_location": "shop/worker.py:42-47",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "8f3765d",
+      "why": "The diff removes the max_attempts/dead-letter/backoff logic and replaces it with sleep 1s plus an immediate re-queue (available_ms=now)."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/worker.py:42-47",
+      "why": "The current except block has no attempts limit and no backoff. It re-queues with rt.now_ms() after a 1000 ms sleep, so a permanently failing job is retried forever."
+     },
+     {
+      "kind": "log",
+      "ref": "15849",
+      "why": "First job.retrying: job 2686 (sync_inventory) fails with ValueError for '39 boxes' at attempts=1, 09:10:58."
+     },
+     {
+      "kind": "log",
+      "ref": "16067",
+      "why": "The same job 2686 is on attempts=10 about 9 seconds later with the same deterministic ValueError, so it is not transient and never gets dead-lettered."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:11",
+      "why": "The queue jumps from 0 at 09:10 to 200 at 09:11, right after the retry loop begins, then grows to 440 at 09:12 and 1125 at 09:15."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:13",
+      "why": "The pool peaks at 3 of 5 connections, so pool exhaustion is ruled out as the cause."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:16",
+      "why": "max_attempts = 3 is configured but no longer used by the worker after the deploy."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "This reverts the in-place retry to the previous bounded behaviour. A failing job is retried at most max_attempts (3) times with exponential backoff, using a future available time so it no longer blocks the worker. After that it is marked dead and logged as an error. The worker then drains the backlog. The poison job 2686 should also be inspected or fixed at its source, because the warehouse feed sends a non-integer delta ('39 boxes'). The dead-lettered job will not be retried.",
+    "summary": "Deploy 8f3765d (marco, 09:08:46) changed the worker's failure handling to retry in place. It removed the max_attempts check, the dead-lettering and the exponential backoff. It also added rt.sleep_ms(1000) and re-queues the job with available_ms=now. A poison sync_inventory job (job 2686, payload delta '39 boxes', so int() raises ValueError) now fails, sleeps 1s, is re-queued as immediately due and is claimed again, forever. It was already on attempt 10 within 10 seconds of the first retry. The worker handles about one job per second and spends all of that time on this one job. Other jobs pile up behind it: queue_depth went from 0 at 09:10 to 200 at 09:11 and 1125 at 09:15, which fired QueueBacklog. job.retrying fires 60 times a minute from 09:11. The DB pool is not the problem: db_pool_in_use_max stayed at 2-3 of 5. The pool_timeout_ms change (c12fb02) and the cache TTL doc change (4d1a2f7) are unrelated."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "f4a7cc1c-dd90-4060-8815-b1e1829bbe85",
+ "latency_ms": 15488.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 9478,
+  "input_tokens": 2,
+  "output_tokens": 2224
+ }
+}

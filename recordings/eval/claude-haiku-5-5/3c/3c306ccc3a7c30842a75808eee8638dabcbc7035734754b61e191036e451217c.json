@@ -1,0 +1,84 @@
+{
+ "content": [
+  {
+   "text": "The evidence points to a payment provider degradation starting at 09:09, not to deploy e8a3f05 (a product cache TTL change) or any other code or config change. I'm submitting that diagnosis with no code fix.",
+   "type": "text"
+  },
+  {
+   "id": "cc10_0",
+   "input": {
+    "cause_kind": "external_dependency",
+    "confidence": 0.85,
+    "culprit_deploy": null,
+    "culprit_location": null,
+    "evidence": [
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:09",
+      "why": "Provider p95 latency jumps from 481.8 ms at 09:08 to the 1500 ms cap at 09:09 and stays pinned through 09:13, which is the same minute errors start (the value is clipped at the timeout, so true latency may be higher)."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_calls@09:09",
+      "why": "Outcomes shift from ok=267 at 09:08 to timeout=125 and error=42 at 09:09, rising to timeout about 220-240 per minute from 09:10."
+     },
+     {
+      "kind": "log",
+      "ref": "13703",
+      "why": "The first request.failed for POST /checkout at 09:09:24.154Z is a PaymentTimeout (provider did not answer within 1500 ms), mapped to 502."
+     },
+     {
+      "kind": "log",
+      "ref": "13743",
+      "why": "A request.failed at 09:09:25.281Z is a PaymentDeclined carrying 'payment provider returned 503 Service Unavailable', which shows the provider itself is failing."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:09",
+      "why": "POST /checkout p95 latency goes from about 485 ms to 3203 ms at 09:09, consistent with each request waiting out the timeout plus a retry."
+     },
+     {
+      "kind": "deploy",
+      "ref": "e8a3f05",
+      "why": "The only change is shop/config.toml product_ttl_s 120->180, a cache setting unrelated to payments, deployed at 09:06, three minutes before errors began."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:8",
+      "why": "payments.timeout_ms = 1500 and max_retries = 1 are unchanged since the initial import, so the timeout did not change and the provider is slower than it was against the same limit."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/routes.py:20",
+      "why": "PaymentTimeout and PaymentDeclined are mapped to HTTP 502, explaining why provider failures surface as the checkout 5xx alert."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "The DB pool never queued (0 waiting in every minute, in_use 2-3), which rules out database exhaustion as the cause."
+     },
+     {
+      "kind": "log",
+      "ref": "8855",
+      "why": "The only platform events are deploy.finished for 318b672 and e8a3f05, with no provider or infrastructure status event from 09:08 onward."
+     }
+    ],
+    "fix": [],
+    "fix_rationale": "No code or config change of ours caused this, so there is no code fix to propose. Mitigation is outside this codebase: escalate to the payment provider about the 09:09 latency and 503 spike, and consider a circuit breaker or a fast-fail on repeated provider failures, which would be a separate reviewed change. Do not revert e8a3f05, since it is unrelated to the failures. Naming the provider 503 PaymentDeclined is misleading and worth a separate cleanup.",
+    "summary": "POST /checkout 5xx began at 09:09 (not 09:06). In the 09:09 minute the payment provider's p95 latency jumped from about 480 ms to the 1500 ms cap, and the provider began timing out and returning 503. Each checkout calls payments.charge with a 1500 ms timeout and one retry (shop/config.toml:8-9, shop/payments.py:13). When the provider fails, the exception propagates from shop/api.py:47 and routes.py maps PaymentTimeout and PaymentDeclined to HTTP 502 (shop/routes.py:20-21). The alert is therefore the provider's failures showing up as 5xx on checkout. The 'PaymentDeclined' name is misleading: the underlying error is a provider 503, not a card decline. Ruled out: deploy e8a3f05 changed only product_ttl_s 120->180 and does not touch the payment path; GET /products and GET /orders stayed at 0 5xx; db_pool_waiting_max was 0 in every minute; platform logs show no provider or infrastructure event; the payments timeout and retry config has been unchanged since the initial import 318b672."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "71d6255c-b12a-4020-a78a-5b354ec526a6",
+ "latency_ms": 18368.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 25353,
+  "input_tokens": 2,
+  "output_tokens": 3728
+ }
+}

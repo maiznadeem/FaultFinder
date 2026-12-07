@@ -1,0 +1,47 @@
+{
+ "content": [
+  {
+   "text": "Find when the latency began and what changed: list the deploys, read p95 latency for GET /orders, list the metrics, and count log events per minute.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "name": "http_latency_p95"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "event",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "98501e0e-e542-4a42-a770-3eded7f78039",
+ "latency_ms": 3899.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4384,
+  "input_tokens": 2,
+  "output_tokens": 315
+ }
+}

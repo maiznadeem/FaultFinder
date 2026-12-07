@@ -1,0 +1,72 @@
+{
+ "content": [
+  {
+   "text": "Check queries per request, pool in-use and waiting, and the pool size in code. Then check checkout status codes, PoolTimeout logs and the checkout 5xx metric.",
+   "type": "text"
+  },
+  {
+   "id": "cc2_0",
+   "input": {
+    "name": "db_queries_per_request"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_1",
+   "input": {
+    "name": "db_pool_in_use_max"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_2",
+   "input": {
+    "labels": {
+     "route": "POST /checkout"
+    },
+    "name": "http_requests"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_3",
+   "input": {
+    "group_by": "path",
+    "query": "PoolTimeout",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_4",
+   "input": {
+    "limit": 5,
+    "query": "PoolTimeout"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc2_5",
+   "input": {
+    "pattern": "pool|PoolTimeout|503"
+   },
+   "name": "search_code",
+   "type": "tool_use"
+  }
+ ],
+ "id": "a482f4b2-745f-417b-b307-b6ddaa6ebdf3",
+ "latency_ms": 6761.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 6025,
+  "input_tokens": 2,
+  "output_tokens": 676
+ }
+}

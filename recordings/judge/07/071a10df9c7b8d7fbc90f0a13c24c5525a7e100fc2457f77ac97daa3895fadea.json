@@ -1,0 +1,69 @@
+{
+ "content": [
+  {
+   "text": "Check the deploys and the worker diff, the logs for job 3231 (its error, payload and attempt count), any dead-letter events, and the queue_depth metric.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "36f7aa6"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "limit": 10,
+    "query": "3231",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "3231",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "event": "job.dead_lettered"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "name": "queue_depth"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  }
+ ],
+ "id": "ba7c0592-66d8-466c-b67b-d4d383322c92",
+ "latency_ms": 4879.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3598,
+  "input_tokens": 2,
+  "output_tokens": 480
+ }
+}

@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "The evidence is consistent across deploy timing, worker logs, queue metrics, and code, so I am submitting the diagnosis now. The fix reverts the retry-in-place block from 36f7aa6 so failing jobs back off and are dead-lettered after max_attempts again.",
+   "type": "text"
+  },
+  {
+   "id": "cc11_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "36f7aa6",
+    "culprit_location": "shop/worker.py:42",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "36f7aa6",
+      "why": "Replaces the attempt-capped backoff and dead-letter path with immediate in-place retry (diff at shop/worker.py:42-46)."
+     },
+     {
+      "kind": "log",
+      "ref": "17116",
+      "why": "deploy.finished for 36f7aa6 at 09:11:51, just before the first failure."
+     },
+     {
+      "kind": "log",
+      "ref": "19173",
+      "why": "First failure of job 3231 at 09:13:20.628, attempts=1, ValueError on '18 pcs'."
+     },
+     {
+      "kind": "log",
+      "ref": "26068",
+      "why": "Job 3231 still retrying at 09:17:59 with attempts=280, so retries never stop."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:13",
+      "why": "Queue depth jumps from about 0 to 102 at 09:13, right when the poison job starts blocking the worker."
+     },
+     {
+      "kind": "metric",
+      "ref": "queue_depth@09:17",
+      "why": "Queue depth reaches 1046, which is the backlog the alert describes."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/db.py:76",
+      "why": "claim_job selects the lowest-id due queued job, so the re-queued job 3231 is always picked first."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/config.toml:15",
+      "why": "max_attempts=3 is still configured but no longer checked by the worker."
+     },
+     {
+      "kind": "metric",
+      "ref": "http_latency_p95@09:13",
+      "why": "Checkout p95 stays at about 527 ms during the backlog, so checkout is not the affected path."
+     },
+     {
+      "kind": "deploy",
+      "ref": "6fedd01",
+      "why": "Ruled out: changes only the receipt subject string (shop/worker.py:16) and does not touch failure handling."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        attempts = job[\"attempts\"] + 1\n        settings = rt.config[\"worker\"]\n        with rt.pool.connection() as conn:\n            if attempts >= settings[\"max_attempts\"]:\n                db.finish_job(conn, job_id, \"dead\")\n                rt.log.error(\"job.dead_lettered\", exc, job_id=job_id, kind=kind, attempts=attempts)\n            else:\n                delay_ms = settings[\"retry_base_s\"] * 1000 * 2 ** (attempts - 1)\n                db.retry_job(conn, job_id, attempts, rt.now_ms() + delay_ms)\n                rt.log.warning(\"job.retry_scheduled\", job_id=job_id, kind=kind, attempts=attempts, error=repr(exc))\n        return True",
+      "old": "        # Retry in place so a job that hit a transient error keeps its turn.\n        rt.log.warning(\"job.retrying\", job_id=job_id, kind=kind, attempts=job[\"attempts\"] + 1, error=repr(exc))\n        rt.sleep_ms(1000)\n        with rt.pool.connection() as conn:\n            db.retry_job(conn, job_id, job[\"attempts\"] + 1, rt.now_ms())\n        return True",
+      "path": "shop/worker.py"
+     }
+    ],
+    "fix_rationale": "Restoring the pre-36f7aa6 block brings back the max_attempts check and the dead-letter path. Job 3231 is already at attempts=280, so on its next failure attempts becomes 281, which is at or above max_attempts (3), and it is dead-lettered immediately. The worker then moves on to the rest of the queue without manual SQL. Backoff also stops a failing job from hot-looping. This does not fix the bad '18 pcs' value at its source: the warehouse feed that enqueues sync_inventory jobs is outside this repo and needs validation or a fix on its side.",
+    "summary": "Deploy 36f7aa6 (09:11:51) changed the worker's failure path in shop/worker.py. Before, a failing job was re-queued with exponential backoff and dead-lettered once attempts reached max_attempts (3, shop/config.toml:15). Now it is re-queued with available_ms = now, with no attempt check, after a 1s sleep. Job 3231 (sync_inventory, payload delta '18 pcs') fails int() parsing on every run. The worker is single-threaded and claim_job takes the lowest due id, so 3231 is reclaimed first every time. It reached 280 attempts by 09:17:59 and blocks everything behind it. Queue depth went from 102 at 09:13 to 1046 at 09:17, which fired QueueBacklog. The bad payload comes from outside the repo: the only enqueue in shop/* is send_receipt (shop/api.py:55), so the sync_inventory feed is the input problem, and before the deploy this job would have been dead-lettered after 3 attempts. Checkout p95 (about 480-540 ms), payment latency and DB pool waits stayed flat, so user impact is delayed background work (stock sync, receipts), not checkout. Deploy 6fedd01 (09:08) only changes receipt subject text and is unrelated."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "3775dc6a-2394-4452-b1e5-909b09d9c709",
+ "latency_ms": 44117.0,
+ "model": "claude-haiku-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 30966,
+  "input_tokens": 2,
+  "output_tokens": 9843
+ }
+}

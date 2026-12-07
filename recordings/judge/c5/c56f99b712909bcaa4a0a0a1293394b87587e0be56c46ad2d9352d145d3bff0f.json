@@ -1,0 +1,70 @@
+{
+ "content": [
+  {
+   "text": "Check the deploy list and the 583c5c7 diff, queue_depth by minute, the per-minute rate of job.retrying, and the log lines for job 3328 and job 1908.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "583c5c7"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "name": "queue_depth"
+   },
+   "name": "query_metric",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "event",
+    "service": "worker",
+    "since": "09:10"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "3328"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "limit": 10,
+    "order": "oldest",
+    "query": "1908"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d7b3d3d7-954b-4a80-9bed-dff63d0e9e79",
+ "latency_ms": 4965.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3673,
+  "input_tokens": 2,
+  "output_tokens": 490
+ }
+}

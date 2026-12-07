@@ -1,0 +1,61 @@
+{
+ "content": [
+  {
+   "text": "Check when errors began, what exception types occur, and what deploys landed near then.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {
+    "event": "http.request",
+    "group_by": "status",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR",
+    "since": "09:00"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "level": "ERROR",
+    "limit": 10,
+    "order": "oldest",
+    "since": "09:00"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {},
+   "name": "list_metrics",
+   "type": "tool_use"
+  }
+ ],
+ "id": "d7eef196-6696-4ea7-b257-dff1467031e3",
+ "latency_ms": 3290.0,
+ "model": "claude-sonnet-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 4387,
+  "input_tokens": 2,
+  "output_tokens": 335
+ }
+}

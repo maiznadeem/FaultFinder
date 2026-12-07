@@ -1,0 +1,90 @@
+{
+ "content": [
+  {
+   "text": "Submit the diagnosis now. The evidence points to deploy 99fd027: checkout now keeps its DB connection open during the payment call. The pool has been full since 09:10, and the 09:13 payment slowdown turned that into failures across the API. The fix is to restore the old pattern of releasing the connection before charging.",
+   "type": "text"
+  },
+  {
+   "id": "cc4_0",
+   "input": {
+    "cause_kind": "code_change",
+    "confidence": 0.85,
+    "culprit_deploy": "99fd027",
+    "culprit_location": "shop/api.py:45-54",
+    "evidence": [
+     {
+      "kind": "deploy",
+      "ref": "99fd027",
+      "why": "Moves payments.charge() and the status updates inside the pooled-connection block, so a connection is held during the external payment call."
+     },
+     {
+      "kind": "code",
+      "ref": "shop/api.py:47",
+      "why": "payments.charge runs while `conn` from line 38 is still checked out."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_in_use_max@09:10",
+      "why": "Pool usage jumped from 2-3 to the full 5 in the minute right after the deploy, and has stayed at 5."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:10",
+      "why": "Requests began queueing for connections (3 waiting) right after the deploy, before any payment slowdown."
+     },
+     {
+      "kind": "metric",
+      "ref": "payment_latency_p95@09:14",
+      "why": "Payment p95 rose from ~500 ms to the 1500 ms timeout starting at 09:13, so each checkout held its connection about 3x longer."
+     },
+     {
+      "kind": "metric",
+      "ref": "db_pool_waiting_max@09:15",
+      "why": "8 requests waiting for a connection at the peak, with the pool full."
+     },
+     {
+      "kind": "log",
+      "ref": "27278",
+      "why": "A GET /orders 503 caused by PoolTimeout (pool size 5, in use 5); /orders never calls the payment provider, so it fails only because the pool is full."
+     },
+     {
+      "kind": "log",
+      "ref": "27141",
+      "why": "GET /products also fails with PoolTimeout, which shows the pool is exhausted for every endpoint."
+     },
+     {
+      "kind": "log",
+      "ref": "20047",
+      "why": "The worker crashes on PoolTimeout too, from 09:14 onward."
+     },
+     {
+      "kind": "log",
+      "ref": "19902",
+      "why": "The first payment timeout (1500 ms) at 09:13:55 marks when the provider slowdown hit."
+     }
+    ],
+    "fix": [
+     {
+      "new": "        order_id = db.create_order(conn, customer_id, items, unit_prices, total, rt.now_ms())\n\n    try:\n        charge_id = payments.charge(rt, order_id, total)\n    except (PaymentTimeout, PaymentDeclined):\n        with rt.pool.connection() as conn:\n            db.set_status(conn, order_id, \"payment_failed\")\n        raise\n\n    with rt.pool.connection() as conn:\n        db.set_status(conn, order_id, \"paid\", charge_id)\n        db.enqueue(\n            conn, \"send_receipt\", {\"order_id\": order_id, \"customer_id\": customer_id, \"total_cents\": total}, rt.now_ms()\n        )",
+      "old": "        order_id = db.create_order(conn, customer_id, items, unit_prices, total, rt.now_ms())\n        # Reuse the connection for the status updates instead of checking out two more.\n        try:\n            charge_id = payments.charge(rt, order_id, total)\n        except (PaymentTimeout, PaymentDeclined):\n            db.set_status(conn, order_id, \"payment_failed\")\n            raise\n        db.set_status(conn, order_id, \"paid\", charge_id)\n        db.enqueue(\n            conn, \"send_receipt\", {\"order_id\": order_id, \"customer_id\": customer_id, \"total_cents\": total}, rt.now_ms()\n        )",
+      "path": "shop/api.py"
+     }
+    ],
+    "fix_rationale": "This reverts 99fd027's restructuring, so checkout releases its DB connection before the external payment call and takes short-lived connections afterwards for the status updates. Payment latency then no longer ties up the 5-connection pool. GET /orders, products and the worker recover even if the provider stays slow; only checkouts whose payment times out still fail. The provider slowdown itself is external and should be watched separately.",
+    "summary": "Deploy 99fd027 (09:09:58) moved payments.charge() inside the `with rt.pool.connection()` block in checkout (shop/api.py:38-54). Each checkout now keeps one of the 5 pooled DB connections for the whole payment call. Right after the deploy, db_pool_in_use_max went from 2-3 to 5, and requests started waiting for a connection (waiting_max 3 at 09:10), but the 250 ms pool timeout still mostly absorbed this. At 09:13 the payment provider slowed down: p95 went from ~500 ms to 1500 ms (the timeout). From then on, each checkout held its connection about 3x longer, the pool stayed full, and other requests timed out waiting for a connection. The results were PoolTimeout 503s on GET /orders, GET /products and POST /checkout, plus worker crashes. The provider slowdown was the trigger, but on its own it would only have failed some checkouts. Before the deploy, checkout released its connection before charging, so payment latency never affected the pool. The deploy is the change that makes a slow provider take down unrelated endpoints."
+   },
+   "name": "submit_diagnosis",
+   "type": "tool_use"
+  }
+ ],
+ "id": "17bfd69c-4c5c-42dc-a535-30756557f0af",
+ "latency_ms": 26540.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 670,
+  "cache_write_tokens": 12390,
+  "input_tokens": 2,
+  "output_tokens": 3176
+ }
+}
