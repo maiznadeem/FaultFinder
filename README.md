@@ -117,7 +117,7 @@ faultfinder-verify .`
   re-running every case, which has not been done.
 - **Costs are the API list price of the tokens used,** not money spent.
 - **Fixes in these results were verified in the subprocess sandbox,** not the container. The container path
-  has a CI job, which has not run yet.
+  has its own tests, which a CI job runs against the built image.
 
 ## What it is not
 
