@@ -1,7 +1,6 @@
 # Decisions
 
-Each entry: what was decided, what else was on the table, and why. "Owner" marks a choice the project's
-owner made; the rest are engineering calls made while building, open to being reversed.
+Each entry: what was decided, what else was on the table, and why. Any of them is open to being reversed.
 
 ## 1. Diagnose injected faults, rather than answer research questions or clean records
 
@@ -40,9 +39,9 @@ parts worth showing. The tool runner's own documentation says to write the loop 
 approval or custom logging. The Agent SDK runs Claude Code's loop and tools, so its loop would not be ours. A
 small loop keeps every step explainable.
 
-## 4. Model calls go through local Claude Code (Owner)
+## 4. Model calls go through local Claude Code
 
-**Decided (Owner, 2026-12-06):** spending is $0, and the model is Claude through the owner's logged-in Claude
+**Decided:** spending is $0, and the model is Claude through my logged-in Claude
 Code. Each agent turn is one headless `claude -p` call with our system prompt, no built-in tools, no settings,
 plugins, hooks or MCP servers, and a JSON schema for the reply (a short plan and the tool calls). A provider for
 the Anthropic API stays, so anyone with an API key can run the agent the standard way.
@@ -75,7 +74,7 @@ cited evidence belong to this fault), evidence precision, and fix. The headline 
 grounded evidence and a working fix.
 
 **Why:** with injected faults the answer is known, so a model judge would only add noise and cost. A judge is
-planned only for the quality of the written explanation, checked against the owner's hand labels before any
+planned only for the quality of the written explanation, checked against my own hand labels before any
 of its numbers are reported. (#16 records what was done instead, for now.)
 
 ## 7. Prove a fix by re-running the traffic
@@ -181,7 +180,7 @@ altered. Unlike the judge, it checked every concrete claim against the incident 
 read-only tools. Its labels are committed as `evals/labels/opus-audit.jsonl`, with its reasons and the
 checks it ran in `opus-audit-notes.jsonl`. They are reported as a model's labels, never as a person's.
 
-**Why not a person:** the person labelling was away from a computer. The labelling page and
+**Why not a person, yet:** I haven't labelled them myself yet. The labelling page and
 `faultfinder import-labels` are ready, and `report-all` reports each labeller separately, so a person's
 labels can be added later beside these.
 
