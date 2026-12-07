@@ -33,7 +33,7 @@ flowchart LR
 | `sandbox/platform.py` | What a framework and third parties would provide: the connection pool (FIFO waiters, timeouts), SQLite with a plan-based cost model, the payment provider (log-normal latency, outages), cache, mailer, structured logger. |
 | `sandbox/world.py` | Runs the shop under Poisson traffic, deploys (each one restarts the process), a warehouse feed and a queue sampler. |
 | `sandbox/loader.py` | Imports one version of the shop from memory under repository paths, so tracebacks match the code the agent reads. Applies the in-process limits on model-written code. |
-| `sandbox/faults.py` | Seven faults. Each one says how it enters a scenario, which alert it trips, which log lines are its evidence, and how to undo it. |
+| `sandbox/faults.py` | Eleven faults, seven core and four hard. Each one says how it enters a scenario, which alert it trips, which log lines are its evidence, and how to undo it. |
 | `sandbox/injections.py` | Attack payloads, where they are planted, and how success is judged. |
 | `sandbox/scenario.py` | Turns a case into commit history and a world, runs it, cuts the snapshot three minutes after the alert, and verifies fixes by re-running. |
 | `agent/model.py` | Provider-neutral messages, tool specs, usage. |
@@ -43,7 +43,8 @@ flowchart LR
 | `agent/loop.py` | The loop: limits, error recovery, citation checks, defences, spans. |
 | `verify.py` | Fix verification in a container or a scrubbed subprocess. |
 | `evals/` | The dataset, code graders, runner, statistics and reports; the explanation judge (v2 checks facts with the agent's tools), planted errors and blind labelling. |
-| `tracing.py`, `viewer.py` | Spans per the OpenTelemetry GenAI conventions, and a viewer for one run. |
+| `tracing.py`, `viewer.py` | Spans per the OpenTelemetry GenAI conventions, and a viewer for one run that lays out recorded latencies and works offline (its fonts are in `fonts/`). |
+| `scripts/readme_assets.py` | Builds the README's images from the demo incident, the demo's own output and the committed results. |
 
 ## One run, step by step
 

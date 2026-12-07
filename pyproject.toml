@@ -22,6 +22,11 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+docs = [
+    "brotli>=1.1",
+    "fonttools>=4.60",
+    "uharfbuzz>=0.50",
+]
 
 [project.optional-dependencies]
 otlp = ["opentelemetry-exporter-otlp-proto-http>=1.46.1"]
@@ -45,10 +50,15 @@ ignore = ["PLR0913", "PLR0917", "PLR2004", "TRY003", "PLR0911", "PLR0912", "PLE1
 [tool.mypy]
 strict = true
 python_version = "3.13"
-files = ["src", "tests"]
+files = ["src", "tests", "scripts"]
 
 [[tool.mypy.overrides]]
 module = ["greenlet", "greenlet.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# The README image builder's typesetting libraries (dependency group "docs") ship without full type information.
+module = ["fontTools", "fontTools.*", "uharfbuzz"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

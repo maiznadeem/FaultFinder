@@ -22,8 +22,8 @@ jobs:
         with:
           version: "0.12.5"
       - run: uv sync --all-extras --locked
-      - run: uv run ruff format --check src tests
-      - run: uv run ruff check src tests
+      - run: uv run ruff format --check src tests scripts
+      - run: uv run ruff check src tests scripts
       - run: uv run mypy
 
   test:

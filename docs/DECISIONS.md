@@ -235,3 +235,19 @@ was deleted and re-run.
 
 **What it found:** 143 of 171 real v1.3 explanations pass. The diagnosis is right in all of them; the fails
 are wrong figures, wrong details about the code, wrong times, and overclaims.
+
+## 19. README images are generated from the data, with text drawn as outlines
+
+**Decided:** every image on the README is built by `scripts/readme_assets.py`. The banner draws the demo incident's
+own telemetry, the terminal plays the demo's own output, and the charts read the committed results, so an image
+can't drift from the numbers. Text is set in Google Sans Flex and Google Sans Code (SIL OFL 1.1), shaped with
+HarfBuzz and drawn as glyph outlines, each glyph defined once per image.
+
+**Why outlines:** GitHub serves repository images under a content security policy that blocks fonts inside SVG
+images, so an embedded font would silently fall back to whatever the viewer has. Outlines look the same
+everywhere. The animations are CSS inside the SVGs: one sequence in the banner, and the terminal replay. Both
+honour reduced-motion settings by showing the final frame.
+
+**Alternatives:** a GIF screen recording (larger, blurry when scaled, and not reproducible from the data) and
+Mermaid diagrams (native to GitHub, but no control over type or layout).
+
