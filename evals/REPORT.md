@@ -133,8 +133,10 @@ Paired on 16 cases. A = `claude-opus-5-5/default/v1`, B = `claude-opus-5-5/defau
 ## The explanation judge (Opus 5.5)
 
 - Real explanations the judge passed: 87/88.
-- Explanations with one planted error that the judge failed (it should fail all): invented detail 0/3, wrong cause 3/3, wrong mechanism 2/3.
-- Agreement with hand labels: not measured yet (no labels committed).
+- Explanations with one planted error that the judge failed: invented detail 0/3, wrong cause 3/3, wrong mechanism 2/3. The rubric fails a wrong cause or mechanism; it does not cover an invented detail outside them.
+- Labels by blind Opus 5.5 audit: failed 6/9 explanations with a planted error.
+- Judge vs blind Opus 5.5 audit (all labelled, n=30): agreement 97%, Cohen's kappa 0.89, true-pass 100%, true-fail 83%.
+- Judge vs blind Opus 5.5 audit (real only, n=21): agreement 100%, Cohen's kappa n/a, true-pass 100%, true-fail n/a.
 
 ## Every run that was not solved
 

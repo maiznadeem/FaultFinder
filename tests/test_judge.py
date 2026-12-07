@@ -37,6 +37,7 @@ def test_agreement_statistics() -> None:
 
 def test_perfect_and_chance_agreement() -> None:
     assert agreement([True, False], [True, False]).kappa == 1.0
+    assert agreement([True, True], [True, True]).kappa is None  # one class only: undefined
     assert agreement([True, True, False, False], [True, False, True, False]).kappa == 0.0
     with pytest.raises(ValueError, match="same"):
         agreement([True], [])
@@ -82,7 +83,7 @@ def test_judge_and_agreement_commands(
     capsys.readouterr()
     assert cli.main(["agreement", str(labels), str(verdicts)]) == 0
     out = capsys.readouterr().out
-    assert "All: 2 graded by both. Agreement 50%" in out
+    assert "All: 2 graded by both; agreement 50%, Cohen's kappa 0.00, true-pass 50%, true-fail n/a." in out
     assert "Planted errors: no explanation graded by both." in out
 
 

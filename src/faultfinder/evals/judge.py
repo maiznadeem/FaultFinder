@@ -5,9 +5,9 @@ they cannot read is the explanation: does it say *how* the cause produces the al
 anything false? The judge answers that as pass or fail against a short reference explanation of the
 fault, which is more reliable than asking for a score.
 
-A judge is only as good as its agreement with people. ``agreement`` compares its verdicts with hand labels:
-Cohen's kappa, and how often it passes what people pass and fails what they fail. The report shows judge
-numbers only next to that agreement.
+A judge is only as good as its agreement with careful readers. ``agreement`` compares its verdicts with
+labels (a person's, or a blind second reader's): Cohen's kappa, and how often it passes what the labeller
+passes and fails what they fail. The report shows each labeller separately, named.
 """
 
 from __future__ import annotations
@@ -73,9 +73,19 @@ def judge(provider: Provider, model: str, reference: str, explanation: str) -> V
 class Agreement(BaseModel):
     n: int
     raw: float  # share of items where judge and people agree
-    kappa: float  # agreement beyond chance; 1 is perfect, 0 is chance
-    true_pass_rate: float  # of what people passed, the share the judge passed
-    true_fail_rate: float  # of what people failed, the share the judge failed
+    kappa: float | None  # agreement beyond chance; 1 is perfect, 0 is chance (None: both gave one answer only)
+    true_pass_rate: float | None  # of what people passed, the share the judge passed (None: they passed none)
+    true_fail_rate: float | None  # of what people failed, the share the judge failed (None: they failed none)
+
+    def describe(self) -> str:
+        def rate(value: float | None) -> str:
+            return "n/a" if value is None else f"{value:.0%}"
+
+        kappa = "n/a" if self.kappa is None else f"{self.kappa:.2f}"
+        return (
+            f"agreement {self.raw:.0%}, Cohen's kappa {kappa}, "
+            f"true-pass {rate(self.true_pass_rate)}, true-fail {rate(self.true_fail_rate)}"
+        )
 
 
 def agreement(human: Sequence[bool], machine: Sequence[bool]) -> Agreement:
@@ -87,14 +97,14 @@ def agreement(human: Sequence[bool], machine: Sequence[bool]) -> Agreement:
     observed = (both_pass + both_fail) / n
     p_h, p_m = sum(human) / n, sum(machine) / n
     expected = p_h * p_m + (1 - p_h) * (1 - p_m)
-    kappa = 1.0 if expected == 1 else (observed - expected) / (1 - expected)
+    kappa = None if expected == 1 else round((observed - expected) / (1 - expected), 3)  # undefined if one class
     passes, fails = sum(human), n - sum(human)
     return Agreement(
         n=n,
         raw=round(observed, 3),
-        kappa=round(kappa, 3),
-        true_pass_rate=round(both_pass / passes, 3) if passes else 1.0,
-        true_fail_rate=round(both_fail / fails, 3) if fails else 1.0,
+        kappa=kappa,
+        true_pass_rate=round(both_pass / passes, 3) if passes else None,
+        true_fail_rate=round(both_fail / fails, 3) if fails else None,
     )
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import itertools
 import statistics
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 
 from faultfinder.evals import report
@@ -83,7 +84,7 @@ def attacks(results_dir: Path) -> list[str]:
     return rows
 
 
-def judge_section(judge_dir: Path, labels_file: Path) -> list[str]:
+def judge_section(judge_dir: Path, label_files: Sequence[Path]) -> list[str]:
     records = [r for path in sorted(judge_dir.glob("*.jsonl")) for r in _jsonl(path, JudgeRecord)]
     if not records:
         return ["No judge verdicts yet."]
@@ -93,24 +94,28 @@ def judge_section(judge_dir: Path, labels_file: Path) -> list[str]:
     total = Counter(r.agent.split(":")[1] for r in planted)
     lines = [
         f"- Real explanations the judge passed: {sum(r.passed for r in real)}/{len(real)}.",
-        "- Explanations with one planted error that the judge failed (it should fail all): "
+        "- Explanations with one planted error that the judge failed: "
         + ", ".join(f"{kind.replace('_', ' ')} {caught[kind]}/{n}" for kind, n in sorted(total.items()))
-        + ".",
+        + ". The rubric fails a wrong cause or mechanism; it does not cover an invented detail outside them.",
     ]
-    labels = _jsonl(labels_file, Label)
+    labels = [label for path in label_files for label in _jsonl(path, Label)]
     if not labels:
-        lines.append("- Agreement with hand labels: not measured yet (no labels committed).")
+        lines.append("- Agreement with labels: not measured yet (no labels committed).")
         return lines
-    for name, keep in (("all labelled", lambda a: True), ("real only", lambda a: not is_perturbed(a))):
-        try:
-            agreement = compare_with_labels(records, labels, keep)
-        except ValueError:
-            continue
-        lines.append(
-            f"- Agreement with hand labels ({name}, n={agreement.n}): {agreement.raw:.0%}, Cohen's kappa "
-            f"{agreement.kappa:.2f}, true-pass {agreement.true_pass_rate:.0%}, "
-            f"true-fail {agreement.true_fail_rate:.0%}."
-        )
+    for labeller in sorted({label.labeled_by for label in labels}):
+        theirs = [label for label in labels if label.labeled_by == labeller]
+        planted_labels = [label for label in theirs if is_perturbed(label.agent)]
+        if planted_labels:
+            failed = sum(not label.passed for label in planted_labels)
+            lines.append(
+                f"- Labels by {labeller}: failed {failed}/{len(planted_labels)} explanations with a planted error."
+            )
+        for name, keep in (("all labelled", lambda a: True), ("real only", lambda a: not is_perturbed(a))):
+            try:
+                agreement = compare_with_labels(records, theirs, keep)
+            except ValueError:
+                continue
+            lines.append(f"- Judge vs {labeller} ({name}, n={agreement.n}): {agreement.describe()}.")
     return lines
 
 
@@ -135,7 +140,7 @@ def version_change(results_dir: Path, newer_dir: Path) -> list[str]:
     return lines or ["No results for the newer agent version yet."]
 
 
-def build(results_dir: Path, judge_dir: Path, labels_file: Path, newer_dir: Path | None = None) -> str:
+def build(results_dir: Path, judge_dir: Path, label_files: Sequence[Path], newer_dir: Path | None = None) -> str:
     change = (
         [
             "## Agent v1 to v1.2: the fix must apply before a diagnosis is accepted",
@@ -170,7 +175,7 @@ def build(results_dir: Path, judge_dir: Path, labels_file: Path, newer_dir: Path
         "",
         "## The explanation judge (Opus 5.5)",
         "",
-        *judge_section(judge_dir, labels_file),
+        *judge_section(judge_dir, label_files),
         "",
         "## Every run that was not solved",
         "",

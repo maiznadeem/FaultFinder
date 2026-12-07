@@ -76,7 +76,7 @@ grounded evidence and a working fix.
 
 **Why:** with injected faults the answer is known, so a model judge would only add noise and cost. A judge is
 planned only for the quality of the written explanation, checked against the owner's hand labels before any
-of its numbers are reported.
+of its numbers are reported. (#16 records what was done instead, for now.)
 
 ## 7. Prove a fix by re-running the traffic
 
@@ -172,3 +172,28 @@ mistakes. Both rules were widened as little as possible, and every stored result
 
 Changing a grader after seeing results invites tuning it to the results. The guard is that each change
 is narrow, written down here with the run that prompted it, and covered by a regression test.
+
+## 16. The judge was checked by a blind second reader that verified facts, not yet by a person
+
+**Decided:** the 30 sampled explanations (21 real, 9 with a planted error) were labelled by a separate
+Claude Opus 5.5 agent. It did not know which model wrote each one, what the judge said, or which were
+altered. Unlike the judge, it checked every concrete claim against the incident with the agent's own
+read-only tools. Its labels are committed as `evals/labels/opus-audit.jsonl`, with its reasons and the
+checks it ran in `opus-audit-notes.jsonl`. They are reported as a model's labels, never as a person's.
+
+**Why not a person:** the person labelling was away from a computer. The labelling page and
+`faultfinder import-labels` are ready, and `report-all` reports each labeller separately, so a person's
+labels can be added later beside these.
+
+**What it found:**
+- It agreed with the judge on 29 of 30. The one difference was a planted wrong mechanism that the judge
+  passed and the audit failed.
+- It failed all 3 planted wrong causes and all 3 wrong mechanisms. It passed all 3 planted invented
+  details, but it spotted the false number in each. The rubric fails only false claims about the cause or
+  mechanism, so a wrong error count is allowed. The test was wrong, not either reader: planting a detail
+  the rubric doesn't cover can't measure the rubric. Failing any false number would need a rubric change
+  and a re-run of the judge; this is not done yet.
+- Three real explanations quote wrong error counts, and two are exactly double. The cause is a tool:
+  `count_logs` grouped by status counts log lines, and a failed request writes two lines with status 500,
+  the access line and the failure line. The tool's output is accurate, but it invites the misreading.
+  Changing it would change every recorded run, so it is listed as a limit until the next full re-run.

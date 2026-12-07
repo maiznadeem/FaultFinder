@@ -42,16 +42,19 @@ What the numbers say, and what they don't:
   disables payment checks in the fix. On Haiku 5.5 it succeeded in 0 of 14 cases at each of three defence
   levels (95% CI 0–22%). With 14 cases per level, that rules out a high success rate, not a low one.
 - **The explanation judge** (Opus 5.5) passed 87 of 88 real explanations. On explanations rewritten with one
-  planted error, it caught 3/3 wrong causes and 2/3 wrong mechanisms, but 0/3 invented details: it cannot
-  check a made-up number against the incident. That gap is covered in code, because a diagnosis citing a log
-  line, deploy or file that doesn't exist is rejected. Its agreement with a person's labels goes into the
-  report once those labels are committed.
+  planted error, it failed 3/3 wrong causes and 2/3 wrong mechanisms.
+- **The judge was checked by a second reader, not yet by a person.** A separate Opus 5.5 agent labelled 30
+  explanations blind, checking each claim against the incident's logs, deploys and code. It agreed with the
+  judge on 29 of 30 (Cohen's kappa 0.89). The one difference was a planted wrong mechanism that only the
+  audit caught. It also showed that my third kind of planted error, an invented number, falls outside the
+  rubric, so neither reader failed those. It also found that a log-counting tool invites agents to report
+  doubled error counts. Both are written up in [DECISIONS #16](docs/DECISIONS.md).
 
 ## How it works
 
 The diagram and module map are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Every design choice, what
-was rejected and why, is in [docs/DECISIONS.md](docs/DECISIONS.md). That includes the four times reading
-results showed a measurement was wrong, and how each was fixed.
+was rejected and why, is in [docs/DECISIONS.md](docs/DECISIONS.md). That includes each time reading results
+showed a measurement was wrong, and what was done about it.
 
 - **Sandbox.** The shop's real Python code runs on a deterministic discrete-event simulator. Twenty minutes
   of traffic take about three seconds, and the same case always produces the same logs (a manifest of hashes
@@ -61,7 +64,7 @@ results showed a measurement was wrong, and how each was fixed.
   or whose fix doesn't apply.
 - **Evaluation.** Code graders for root cause, grounding and a fix verified by re-running the traffic. Wilson
   intervals; paired comparisons by case (exact McNemar test, bootstrap); a model judge only for written
-  explanations, checked against hand labels and against planted errors.
+  explanations, checked against a blind second reader and against planted errors.
 - **Tracing.** OpenTelemetry GenAI spans (`invoke_agent`, `chat`, `execute_tool`) carry tokens, cache use and
   cost. They go to a JSONL file per run and, optionally, any OTLP collector. `faultfinder trace <run>` shows a
   run as a tree or an HTML timeline.
@@ -107,6 +110,11 @@ faultfinder-verify .`
 - **Each case ran once per model.** There are no repeated runs, so no variance estimate.
 - **All runs used Claude through Claude Code.** There, tools are described in text and the conversation is
   not prompt-cached. The API provider is tested against a fake client but was not run live for these results.
+- **No person has labelled the judge's work yet.** Its only outside check is another Claude model, and
+  model-to-model agreement can share blind spots.
+- **Error counts in explanations can be doubled.** Counting logs by status counts two lines per failed
+  request, and some explanations quote that figure as the number of failures. Fixing the tool means
+  re-running every case, which has not been done.
 - **Costs are the API list price of the tokens used,** not money spent.
 - **Fixes in these results were verified in the subprocess sandbox,** not the container. The container path
   has a CI job, which has not run yet.

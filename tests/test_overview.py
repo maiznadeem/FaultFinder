@@ -90,25 +90,32 @@ def test_overview_reports_every_section(tmp_path: Path) -> None:
         labels,
         [
             Label(case_id="a-0", agent="claude-haiku-5-5/default/v1", passed=True, labeled_by="owner").model_dump_json()
-            + "\n"
+            + "\n",
+            Label(case_id="a-0", agent="perturbed:wrong_cause:x", passed=False, labeled_by="owner").model_dump_json()
+            + "\n",
         ],
     )
 
-    text = build(results, judge_dir, labels, newer)
+    text = build(results, judge_dir, [labels, tmp_path / "missing.jsonl"], newer)
     assert "| claude-haiku-5-5 | 1/2 (9%-91%) | 1/2 | 4 | 12 | 30 s | $0.100 |" in text
     assert "**claude-haiku-5-5 vs claude-sonnet-5-5**" in text
     assert "## Agent v1 to v1.2" in text and "**core tier, claude-haiku-5-5**" in text
     assert "| none | 0/1 (0%-79%) | 1/1 | 0/1 |" in text  # the clean twin a-1 was not solved
     assert "Real explanations the judge passed: 1/1." in text
     assert "wrong cause 1/1" in text
-    assert "Agreement with hand labels (all labelled, n=1)" in text
+    assert "Labels by owner: failed 1/1 explanations with a planted error." in text
+    assert (
+        "Judge vs owner (all labelled, n=2): agreement 100%, Cohen's kappa 1.00, true-pass 100%, true-fail 100%."
+        in text
+    )
+    assert "Judge vs owner (real only, n=1): agreement 100%, Cohen's kappa n/a, true-pass 100%, true-fail n/a." in text
     assert "- `core/claude-haiku-5-5` `a-1`: wrong root cause" in text
 
 
 def test_model_time_is_not_reported_when_some_runs_lack_it(tmp_path: Path) -> None:
     results = tmp_path / "results"
     _write(results / "hard" / "claude-opus-5-5.jsonl", [_result("a-0", "claude-opus-5-5", True, model_s=None)])
-    text = build(results, tmp_path / "judge", tmp_path / "labels.jsonl")
+    text = build(results, tmp_path / "judge", [])
     assert "| not recorded |" in text
     assert "No judge verdicts yet." in text
 

@@ -218,7 +218,8 @@ def cmd_backfill_time(args: argparse.Namespace) -> int:
 
 
 def cmd_report_all(args: argparse.Namespace) -> int:
-    text = overview.build(Path(args.results_dir), Path(args.judge_dir), Path(args.labels), Path(args.newer_dir))
+    labels = [Path(p) for p in args.labels]
+    text = overview.build(Path(args.results_dir), Path(args.judge_dir), labels, Path(args.newer_dir))
     Path(args.out).write_text(text, encoding="utf-8")
     print(f"Wrote {args.out}")
     return 0
@@ -293,10 +294,7 @@ def cmd_agreement(args: argparse.Namespace) -> int:
         except ValueError:
             print(f"{name}: no explanation graded by both.")
             continue
-        print(
-            f"{name}: {result.n} graded by both. Agreement {result.raw:.0%}, Cohen's kappa {result.kappa:.2f}, "
-            f"true-pass rate {result.true_pass_rate:.0%}, true-fail rate {result.true_fail_rate:.0%}."
-        )
+        print(f"{name}: {result.n} graded by both; {result.describe()}.")
     return 0
 
 
@@ -343,7 +341,12 @@ def _judging_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
     ra = sub.add_parser("report-all", help="write one page with every measured result")
     ra.add_argument("--results-dir", default="evals/results")
     ra.add_argument("--judge-dir", default="evals/judge")
-    ra.add_argument("--labels", default="evals/labels/owner.jsonl")
+    ra.add_argument(
+        "--labels",
+        nargs="*",
+        default=["evals/labels/owner.jsonl", "evals/labels/opus-audit.jsonl"],
+        help="label files; each labeller is reported separately, and missing files are skipped",
+    )
     ra.add_argument("--newer-dir", default="evals/results-v1.2", help="results of a newer agent version, if any")
     ra.add_argument("--out", default="evals/REPORT.md")
     rg = sub.add_parser("regrade", help="score stored results again with the current graders (no model calls)")
@@ -362,7 +365,7 @@ def _judging_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
     pt.add_argument("--recordings", default="recordings/judge")
     pt.add_argument("--provider", choices=["claude-code", "anthropic"], default="claude-code")
     pt.add_argument("--model", default="claude-opus-5-5")
-    ag = sub.add_parser("agreement", help="compare judge verdicts with hand labels")
+    ag = sub.add_parser("agreement", help="compare judge verdicts with labels")
     ag.add_argument("labels")
     ag.add_argument("verdicts", nargs="+")
 
