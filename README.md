@@ -4,7 +4,7 @@
 </picture>
 
 <p>
-  <a href="https://github.com/maiznadeem/faultfinder/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/maiznadeem/faultfinder/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/maiznadeem/FaultFinder/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/maiznadeem/FaultFinder/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Python 3.13" src="https://img.shields.io/badge/python-3.13-2B59E0?labelColor=0E1A2B">
   <img alt="Tracing: OpenTelemetry GenAI" src="https://img.shields.io/badge/tracing-OpenTelemetry_GenAI-2B59E0?labelColor=0E1A2B">
   <img alt="Demo needs no API key" src="https://img.shields.io/badge/demo-no_API_key-0E8F6E?labelColor=0E1A2B">
