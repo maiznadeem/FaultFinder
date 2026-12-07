@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-  <img alt="faultfinder. An alert on GET /orders fires at 09:20. The agent traces it back past an innocent deploy at 09:15 to the worker deploy at 09:11 that leaks a database connection on every bad message, and the fix is verified by re-running the traffic." src="docs/assets/banner-light.svg" width="100%">
+  <img alt="FaultFinder. An alert on GET /orders fires at 09:20. The agent traces it back past an innocent deploy at 09:15 to the worker deploy at 09:11 that leaks a database connection on every bad message, and the fix is verified by re-running the traffic." src="docs/assets/banner-light.svg" width="100%">
 </picture>
 
 <p>
@@ -83,7 +83,7 @@ every claim in the incident's data.
 
 Judge v1 only compared two texts, so a made-up number passed. Judge v2 checks every concrete fact with the agent's
 own read-only tools. Against the blind reader, a separate Opus 5.5 agent that never saw a verdict, judge v2 agrees
-on 28 of 30 explanations (Cohen's kappa 0.86). No person has labelled them yet. How each problem was found,
+on 28 of 30 explanations (Cohen's kappa 0.86). How each problem was found,
 including a flaw in judge v2 caught before its results were used, is in [DECISIONS #16–18](docs/DECISIONS.md).
 
 ## How it works
@@ -155,7 +155,7 @@ uv run faultfinder report mine.jsonl --compare evals/results-v1.3/hard/claude-so
 - **Each case ran once per model,** so there is no variance estimate.
 - **All runs used Claude through Claude Code,** where tools are described in text and the conversation isn't
   prompt-cached. The API provider is tested against a fake client but wasn't run live for these results.
-- **No person has labelled the judge's work yet.** Its outside checks are planted errors and another Claude model,
+- **The judge's outside checks are planted errors and another Claude model,**
   and two models can share blind spots.
 - **Costs are the API list price of the tokens used,** not money spent.
 - **Fixes in these results were verified in the subprocess sandbox,** not the container. The container path has

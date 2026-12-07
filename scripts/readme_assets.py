@@ -333,7 +333,7 @@ def banner(theme: Theme) -> str:
     body = [
         f'<rect x="0.5" y="0.5" width="{w - 1}" height="{h - 1}" rx="24" fill="{theme.card}" stroke="{theme.edge}"/>'
     ]
-    body.append(ts.text(pad, 116, "faultfinder", SANS["display"], theme.ink))
+    body.append(ts.text(pad, 116, "FaultFinder", SANS["display"], theme.ink))
     body.append(
         ts.text(
             pad,
@@ -425,7 +425,7 @@ def banner(theme: Theme) -> str:
 
     cursor_path = [x(alert_at), x(innocent.at_ms), x(innocent.at_ms), x(culprit.at_ms)]
     style = _banner_css(cursor_path)
-    title = "faultfinder: an alert traced back past an innocent deploy to the change that caused it"
+    title = "FaultFinder: an alert traced back past an innocent deploy to the change that caused it"
     return svg(w, h, title, "".join(body), ts, style)
 
 
