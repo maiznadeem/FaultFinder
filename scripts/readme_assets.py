@@ -242,17 +242,14 @@ REDUCED_MOTION = "@media (prefers-reduced-motion: reduce) { * { animation: none 
 
 # A type scale for images shown at about 84% of their size in a README column: nothing below 13 px there.
 SANS = {
-    k: Style("flex", *v)
-    for k, v in {
-        "display": (60, 620, -18),
-        "lead": (21, 400, -2),
-        "title": (24, 600, -8),
-        "sub": (16, 400),
-        "label": (16, 560),
-        "small": (14.5, 450, 2),
-        "value": (16, 620),
-        "tiny": (13.5, 500, 6),
-    }.items()
+    "display": Style("flex", 60, 620, -18),
+    "lead": Style("flex", 21, 400, -2),
+    "title": Style("flex", 24, 600, -8),
+    "sub": Style("flex", 16, 400),
+    "label": Style("flex", 16, 560),
+    "small": Style("flex", 14.5, 450, 2),
+    "value": Style("flex", 16, 620),
+    "tiny": Style("flex", 13.5, 500, 6),
 }
 CODE = {"chip": Style("code", 14, 560), "term": Style("code", 13.5, 420), "term_b": Style("code", 13.5, 620)}
 TOOL_CALL = re.compile(r"^- [a-z_]+\(")
@@ -852,7 +849,7 @@ def viewer_fonts() -> None:
         ("flex", {"opsz": 18, "wdth": 100, "ROND": 0, "slnt": 0, "wght": (300, 700)}, "GoogleSansFlex-latin.woff2"),
         ("code", {"wght": (300, 700)}, "GoogleSansCode-latin.woff2"),
     ):
-        font = TTFont(font_file(family), lazy=False)
+        font = TTFont(font_file(family), lazy=False, recalcTimestamp=False)  # same bytes on every build
         options = subset.Options()
         options.layout_features = ["kern", "liga", "calt", "tnum"]
         subsetter = subset.Subsetter(options)
