@@ -147,7 +147,7 @@ def _row_title(node: SpanNode) -> str:
     a = node.attrs
     if node.kind == "model":
         calls = a.get("faultfinder.tool_calls") or []
-        asks = f" asks for {len(calls)} tool call{'s' if len(calls) != 1 else ''}" if calls else ""
+        asks = f"  {len(calls)} tool call{'s' if len(calls) != 1 else ''}" if calls else ""
         return f"<b>{_e(a.get('gen_ai.request.model', node.name[5:]))}</b><span class=sub>{_e(asks)}</span>"
     if node.kind == "tool":
         return f"<code>{_e(node.name.removeprefix('execute_tool '))}</code>"
@@ -292,10 +292,12 @@ _CSS = """
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 400 15.5px/1.6 var(--sans);
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
-main { max-width: 1080px; margin: 0 auto; padding: 48px 24px 80px; display: grid; gap: 24px; }
+main { max-width: 1080px; margin: 0 auto; padding: 48px 24px 80px; display: grid; gap: 24px;
+  grid-template-columns: minmax(0, 1fr); }
 code, pre { font-family: var(--mono); font-size: 13.5px; }
 header { padding: 4px 4px 8px; }
-h1 { font-size: 32px; font-weight: 600; line-height: 1.15; margin: 6px 0 14px; letter-spacing: -0.015em; }
+h1 { font-size: 32px; font-weight: 600; line-height: 1.15; margin: 6px 0 14px; letter-spacing: -0.015em;
+  overflow-wrap: anywhere; }
 h2 { font-size: 19px; font-weight: 600; margin: 0 0 4px; letter-spacing: -0.005em; }
 h3 { font-size: 14px; margin: 28px 0 10px; color: var(--muted); font-weight: 560; }
 .who { margin: 0; color: var(--muted); }
@@ -316,9 +318,10 @@ dd { margin: 4px 0 0; font-size: 22px; font-weight: 600; font-variant-numeric: t
 .facts dd { font-size: 15px; }
 .summary { margin: 12px 0 0; max-width: 76ch; }
 .evidence { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
-.evidence li { display: grid; grid-template-columns: 64px auto 1fr; gap: 2px 10px; align-items: baseline; }
+.evidence li { display: grid; grid-template-columns: 64px fit-content(40%) minmax(0, 1fr); gap: 2px 12px;
+  align-items: baseline; }
 .evidence p { grid-column: 3; grid-row: 1; margin: 0; color: var(--muted); font-size: 14px; }
-.evidence code { white-space: nowrap; }
+.evidence code { overflow-wrap: anywhere; }
 .tag { font-size: 12px; color: var(--muted); }
 .diff { margin: 0; padding: 12px 0; background: var(--page); border-radius: 10px; overflow-x: auto; }
 .diff span { display: block; padding: 0 14px; white-space: pre; }

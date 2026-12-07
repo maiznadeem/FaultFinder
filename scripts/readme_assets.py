@@ -240,20 +240,21 @@ def svg(width: float, height: float, title: str, body: str, ts: Typesetter, styl
 
 REDUCED_MOTION = "@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }"
 
+# A type scale for images shown at about 84% of their size in a README column: nothing below 13 px there.
 SANS = {
     k: Style("flex", *v)
     for k, v in {
         "display": (60, 620, -18),
         "lead": (21, 400, -2),
-        "title": (22, 600, -6),
-        "sub": (15, 400),
-        "label": (15, 560),
-        "small": (13, 450, 4),
-        "value": (15, 620),
-        "tiny": (12, 500, 8),
+        "title": (24, 600, -8),
+        "sub": (16, 400),
+        "label": (16, 560),
+        "small": (14.5, 450, 2),
+        "value": (16, 620),
+        "tiny": (13.5, 500, 6),
     }.items()
 }
-CODE = {"chip": Style("code", 13, 560), "term": Style("code", 13.5, 420), "term_b": Style("code", 13.5, 620)}
+CODE = {"chip": Style("code", 14, 560), "term": Style("code", 13.5, 420), "term_b": Style("code", 13.5, 620)}
 TOOL_CALL = re.compile(r"^- [a-z_]+\(")
 
 
@@ -782,13 +783,13 @@ def pipeline(theme: Theme) -> str:
     ts = Typesetter()
     steps = [
         ("Break", "inject one of 11", "faults into a shop"),
-        ("Investigate", "the agent reads logs,", "metrics, deploys, code"),
-        ("Diagnose", "cause, cited evidence", "and a proposed fix"),
+        ("Investigate", "the agent reads logs,", "metrics, diffs, code"),
+        ("Diagnose", "cause and evidence,", "plus a proposed fix"),
         ("Approve", "a person decides;", "nothing runs before"),
         ("Verify", "deploy the fix in a", "sandbox, re-run traffic"),
         ("Grade", "in code, against", "the injected fault"),
     ]
-    w, h, pad = 1000, 316, 40
+    w, h, pad = 1000, 316, 16
     col = (w - 2 * pad) / len(steps)
     line_y = 150
     body = [
