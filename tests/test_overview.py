@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from conftest import ScriptedProvider, call, reply
 
 from faultfinder.agent.loop import AgentConfig, run_agent
 from faultfinder.agent.model import ModelResponse
 from faultfinder.agent.store import ResponseStore, StoredProvider
+from faultfinder.evals import overview
 from faultfinder.evals.judge import JudgeRecord, Label
 from faultfinder.evals.overview import build
 from faultfinder.evals.runner import CaseResult, backfill_model_time
@@ -108,7 +110,13 @@ def test_overview_reports_every_section(tmp_path: Path) -> None:
     )
 
     text = build(results, judge_dir, [labels, tmp_path / "missing.jsonl"], [older, tmp_path / "absent"])
-    assert "| claude-haiku-5-5 | 1/2 (9%-91%) | 1/2 | 4 | 12 | 30 s | $0.100 |" in text
+    assert text == build(results, judge_dir, [labels, tmp_path / "missing.jsonl"], [older, tmp_path / "absent"])
+    assert "## Core tier (2 cases, 1 faults)" in text
+    # Wilson over cases, Wilson over the one fault, and a bootstrap with one cluster, which cannot vary.
+    assert "| claude-haiku-5-5 | 1/2 | 9%-91% | 5%-95% | 50%-50% | 1/2 | 4 | 12 | 30 s | $0.100 |" in text
+    assert "| a | 1/2 | 2/2 |" in text  # the per-fault table, one column per model
+    assert "| Right root cause | 1/2 | 2/2 |" in text
+    assert "| core, claude-haiku-5-5 | 1 | 0 | 1 | 12.0 | 30 s | $0.100 | $0.200 |" in text
     assert "**claude-haiku-5-5 vs claude-sonnet-5-5**" in text
     assert "## Agent v1.2 to v1.3: count_logs grouped by status" in text and "**core tier, claude-haiku-5-5**" in text
     assert "| none | 0/1 (0%-79%) | 1/1 | 0/1 |" in text  # the clean twin a-1 was not solved
@@ -125,7 +133,49 @@ def test_overview_reports_every_section(tmp_path: Path) -> None:
     assert "- Planted errors it failed: wrong cause 0/1." in v2
     assert "owner" not in v2
     assert "- Agreement with audit (all labelled, n=1): agreement 0%" in v2
-    assert "- `core/claude-haiku-5-5` `a-1`: wrong root cause" in text
+    assert "- `core/claude-haiku-5-5` `a-1` [stopped without a valid diagnosis]: wrong root cause" in text
+    assert "## Baselines" not in text
+
+
+def test_baselines_sit_beside_the_models_on_the_same_cases(tmp_path: Path) -> None:
+    results, baselines = tmp_path / "results", tmp_path / "baselines"
+    _write(
+        results / "core" / "claude-haiku-5-5.jsonl",
+        [_result(f"{f}-{v}", "claude-haiku-5-5", True) for f in "abc" for v in range(2)],
+    )
+    _write(
+        baselines / "core" / "recency.jsonl",
+        [_result(f"{f}-{v}", "no-model", f == "a", agent="no-model/recency/v1") for f in "abc" for v in range(2)],
+    )
+    text = build(results, tmp_path / "judge", [], baselines_dir=baselines)
+    section = text.split("## Baselines")[1].split("## ")[0]
+    assert "**Core tier (6 cases, 3 faults)**" in section
+    assert "| recency | 2/6 |" in section
+    assert "| a | 2/2 |" in section and "| b | 0/2 |" in section
+    assert "| recency | +67% (" in section  # haiku's root cause minus the baseline's, with a cluster interval
+
+
+class _Sampled(CaseResult):
+    sample: int = 0
+
+
+def test_repeated_runs_change_the_tier_table_and_add_their_own_measures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Until the harness adds ``sample`` to CaseResult, loading drops it; read rows into a model that keeps it.
+    def load(path: Path) -> list[CaseResult]:
+        if not path.exists():
+            return []
+        return [_Sampled.model_validate_json(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+    monkeypatch.setattr(overview, "load_results", load)
+    results = tmp_path / "results"
+    rows = [_result(f"a-{v}", "claude-opus-5-5", v != 1 or s == 0, sample=s) for v in range(3) for s in range(2)]
+    _write(results / "core" / "claude-opus-5-5.jsonl", rows)
+    text = build(results, tmp_path / "judge", [])
+    assert "Every model ran through Claude Code, 2 runs per case." in text
+    assert "| claude-opus-5-5 | mean 83% over 2+ runs | n/a (repeated runs) |" in text
+    assert "| `a-1` | 1/2 | Sx |" in text
 
 
 def test_model_time_is_not_reported_when_some_runs_lack_it(tmp_path: Path) -> None:

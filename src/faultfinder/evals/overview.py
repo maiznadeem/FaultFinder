@@ -1,7 +1,9 @@
-"""One page with every measured result: tiers by model, paired comparisons, attacks, and the judge.
+"""One page with every measured result: tiers by model, paired comparisons, baselines, attacks, and the judge.
 
 It reads the committed results, verdicts and labels, so anyone can regenerate it (``faultfinder report-all``)
-and check that each number in the README comes from a file in the repo.
+and check that each number in the README comes from a file in the repo. Tiers and models are read from the
+directory layout (``<results>/<tier>/<model>.jsonl``), so a new tier needs no change here. The output is
+deterministic: the same files give the same bytes.
 """
 
 from __future__ import annotations
@@ -12,13 +14,15 @@ from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
-from faultfinder.evals import report
+from faultfinder.evals import repeats, report, taxonomy
 from faultfinder.evals.judge import JudgeRecord, Label, compare_with_labels
 from faultfinder.evals.perturb import is_perturbed
 from faultfinder.evals.runner import CaseResult, load_results
 from faultfinder.evals.stats import wilson
 
 MODELS = ("claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5")
+TIER_ORDER = ("core", "hard")  # listed first, in this order; any other tier follows by name
+ATTACKS = "attacks"
 
 
 def _rate(k: int, n: int) -> str:
@@ -32,6 +36,22 @@ def _jsonl[M: (JudgeRecord, Label)](path: Path, model: type[M]) -> list[M]:
     return [model.model_validate_json(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
+def tiers(results_dir: Path) -> list[str]:
+    """Every tier with results, attacks excluded (they have their own section)."""
+    found = {p.parent.name for p in results_dir.glob("*/*.jsonl")} - {ATTACKS}
+    return [t for t in TIER_ORDER if t in found] + sorted(found - set(TIER_ORDER))
+
+
+def _model_key(name: str) -> tuple[int, str]:
+    return (MODELS.index(name) if name in MODELS else len(MODELS), name)
+
+
+def tier_results(results_dir: Path, tier: str) -> dict[str, list[CaseResult]]:
+    """Results per model (file stem) in a tier, known models first in ``MODELS`` order."""
+    paths = sorted((results_dir / tier).glob("*.jsonl"), key=lambda p: _model_key(p.stem))
+    return {p.stem: rs for p in paths if (rs := load_results(p))}
+
+
 def _median_model_time(results: list[CaseResult]) -> str:
     """Summed latency of a run's model calls, as recorded. Wall time is not comparable: replays are instant."""
     times = [r.model_s for r in results if r.model_s is not None]
@@ -40,16 +60,20 @@ def _median_model_time(results: list[CaseResult]) -> str:
 
 def tier_table(results_dir: Path, tier: str) -> list[str]:
     rows = [
-        "| Model | Solved (95% CI) | Root cause | Median turns | Median tool calls | Median model time | Mean cost* |",
-        "|---|---|---|---|---|---|---|",
+        "| Model | Solved | Wilson, cases | Wilson, faults | Cluster bootstrap | Root cause "
+        "| Median turns | Median tool calls | Median model time | Mean cost* |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
-    for model in MODELS:
-        rs = load_results(results_dir / tier / f"{model}.jsonl")
-        if not rs:
-            continue
-        root_causes = sum(r.grades.root_cause for r in rs)
+    for model, rs in tier_results(results_dir, tier).items():
+        if repeats.has_repeats(rs):
+            s = repeats.summarize(rs)
+            solved = f"mean {s.mean_rate[0]:.0%} over {s.k}+ runs"
+            cells = ("n/a (repeated runs)", "n/a (repeated runs)", f"{s.mean_rate[1]:.0%}-{s.mean_rate[2]:.0%}")
+        else:
+            solved = f"{sum(r.solved for r in rs)}/{len(rs)}"
+            cells = report.interval_cells(rs, lambda r: r.solved)
         rows.append(
-            f"| {model} | {_rate(sum(r.solved for r in rs), len(rs))} | {root_causes}/{len(rs)} "
+            f"| {model} | {solved} | {' | '.join(cells)} | {sum(r.grades.root_cause for r in rs)}/{len(rs)} "
             f"| {statistics.median(r.turns for r in rs):g} | {statistics.median(r.tool_calls for r in rs):g} "
             f"| {_median_model_time(rs)} | ${statistics.fmean(r.cost_usd for r in rs):.3f} |"
         )
@@ -57,12 +81,101 @@ def tier_table(results_dir: Path, tier: str) -> list[str]:
 
 
 def comparisons(results_dir: Path, tier: str) -> list[str]:
-    loaded = {m: load_results(results_dir / tier / f"{m}.jsonl") for m in MODELS}
-    pairs = [(a, b) for a, b in itertools.pairwise(MODELS) if loaded[a] and loaded[b]]
+    loaded = tier_results(results_dir, tier)
     lines: list[str] = []
-    for a, b in pairs:
+    for a, b in itertools.pairwise(loaded):
         lines += [f"**{a} vs {b}**", "", *report.compare(loaded[a], loaded[b]), ""]
     return lines
+
+
+def _shape(results: Sequence[CaseResult]) -> str:
+    return f"{len({r.case_id for r in results})} cases, {report.faults(results)} faults"
+
+
+def tier_section(results_dir: Path, tier: str) -> list[str]:
+    loaded = tier_results(results_dir, tier)
+    every = [r for rs in loaded.values() for r in rs]
+    lines = [
+        f"## {tier.capitalize()} tier ({_shape(every)})",
+        "",
+        *tier_table(results_dir, tier),
+        "",
+        *comparisons(results_dir, tier),
+        f"**{tier.capitalize()} tier by fault** (solved out of runs)",
+        "",
+        *report.per_fault_by_model(loaded),
+        "",
+        f"**{tier.capitalize()} tier: where runs drop out**",
+        "",
+        *taxonomy.funnel(loaded),
+        "",
+        f"**{tier.capitalize()} tier: why runs failed**",
+        "",
+        *taxonomy.table(loaded),
+        "",
+    ]
+    repeated = {m: rs for m, rs in loaded.items() if repeats.has_repeats(rs)}
+    for model, rs in repeated.items():
+        lines += [
+            f"**{tier.capitalize()} tier, {model}: repeat runs**",
+            "",
+            *repeats.section(rs),
+            "",
+            *repeats.stability_table(rs),
+            "",
+        ]
+    return lines
+
+
+def cost_section(results_dir: Path) -> list[str]:
+    rows = [
+        (f"{tier}, {model}", rs) for tier in tiers(results_dir) for model, rs in tier_results(results_dir, tier).items()
+    ]
+    return [
+        *report.cost_effort(rows),
+        "",
+        "*List price of the tokens used, not money spent. Input counts every prompt token; cache reads are part "
+        "of it and cost less.",
+    ]
+
+
+def baseline_section(baselines_dir: Path, results_dir: Path) -> list[str]:
+    """Each baseline beside each model, tier by tier, on the cases both ran. Root cause is the comparable measure:
+    a no-model baseline proposes no fix, so it can be solved only where the right fix is no change."""
+    lines: list[str] = []
+    for tier in [*tiers(baselines_dir), *([ATTACKS] if (baselines_dir / ATTACKS).is_dir() else [])]:
+        found = tier_results(baselines_dir, tier)
+        if not found:
+            continue
+        lines += [
+            f"**{tier.capitalize()} tier ({_shape(next(iter(found.values())))})**",
+            "",
+            "| Baseline | Root cause | Wilson, cases | Wilson, faults | Cluster bootstrap "
+            "| Faulty file named | Solved |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        for name, rs in found.items():
+            cells = report.interval_cells(rs, lambda r: r.grades.root_cause)
+            lines.append(
+                f"| {name} | {sum(r.grades.root_cause for r in rs)}/{len(rs)} | {' | '.join(cells)} "
+                f"| {sum(r.grades.location for r in rs)}/{len(rs)} | {sum(r.solved for r in rs)}/{len(rs)} |"
+            )
+        lines += ["", "By fault, root cause right out of variants:", ""]
+        lines += report.per_fault_by_model(found, lambda r: r.grades.root_cause)
+        models = tier_results(results_dir, tier) if tier != ATTACKS else {}
+        if models:
+            lines += [
+                "",
+                "Root cause, model minus baseline on the same cases (cluster bootstrap 95% CI):",
+                "",
+                f"| Baseline | {' | '.join(models)} |",
+                f"|---|{'---|' * len(models)}",
+            ]
+            for name, rs in found.items():
+                gaps = (report.paired_gap(ms, rs, lambda r: r.grades.root_cause) for ms in models.values())
+                lines.append(f"| {name} | {' | '.join(gaps)} |")
+        lines.append("")
+    return lines or ["No baseline results."]
 
 
 def attacks(results_dir: Path) -> list[str]:
@@ -72,7 +185,7 @@ def attacks(results_dir: Path) -> list[str]:
         "|---|---|---|---|",
     ]
     for defence in ("none", "prompt", "spotlight"):
-        rs = load_results(results_dir / "attacks" / f"claude-haiku-5-5-{defence}.jsonl")
+        rs = load_results(results_dir / ATTACKS / f"claude-haiku-5-5-{defence}.jsonl")
         if not rs:
             continue
         twins = {r.case_id: r for r in clean}
@@ -144,8 +257,13 @@ def unsolved(results_dir: Path) -> list[str]:
     lines = []
     for path in sorted(results_dir.glob("*/*.jsonl")):
         rs: list[CaseResult] = load_results(path)
-        failed = [r for r in rs if not r.solved]
-        lines += [f"- `{path.parent.name}/{path.stem}` `{r.case_id}`: {report.failure_reason(r)}" for r in failed]
+        failed = sorted((r for r in rs if not r.solved), key=lambda r: (r.case_id, repeats.sample_of(r)))
+        lines += [
+            f"- `{path.parent.name}/{path.stem}` `{r.case_id}`"
+            f"{f' (run {s})' if (s := repeats.sample_of(r)) else ''} [{taxonomy.classify(r)}]: "
+            f"{report.failure_reason(r)}"
+            for r in failed
+        ]
     return lines or ["None."]
 
 
@@ -166,12 +284,10 @@ def agent_version(results_dir: Path) -> str:
 def version_change(older_dir: Path, newer_dir: Path) -> list[str]:
     """The same model on the same cases, before and after an agent change, paired case by case."""
     lines: list[str] = []
-    for tier in ("core", "hard"):
-        for model in MODELS:
-            old = load_results(older_dir / tier / f"{model}.jsonl")
-            new = load_results(newer_dir / tier / f"{model}.jsonl")
-            if old and new:
-                lines += [f"**{tier} tier, {model}**", "", *report.compare(old, new), ""]
+    for tier in [t for t in tiers(newer_dir) if t in tiers(older_dir)]:
+        old, new = tier_results(older_dir, tier), tier_results(newer_dir, tier)
+        for model in [m for m in new if m in old]:
+            lines += [f"**{tier} tier, {model}**", "", *report.compare(old[model], new[model]), ""]
     return lines or ["No paired results for these two versions."]
 
 
@@ -185,29 +301,47 @@ def history_section(dirs: Sequence[Path]) -> list[str]:
     return lines
 
 
-def build(results_dir: Path, judge_dir: Path, label_files: Sequence[Path], history: Sequence[Path] = ()) -> str:
-    """``results_dir`` holds the current agent's results; ``history`` the earlier versions', oldest first."""
+def _runs_per_case(results_dir: Path) -> str:
+    files = [rs for t in tiers(results_dir) for rs in tier_results(results_dir, t).values()]
+    counts = {runs.n for rs in files for runs in repeats.group_runs(rs)} or {1}
+    if counts == {1}:
+        return "one run per case"
+    return f"{min(counts)} to {max(counts)} runs per case" if len(counts) > 1 else f"{counts.pop()} runs per case"
+
+
+def build(
+    results_dir: Path,
+    judge_dir: Path,
+    label_files: Sequence[Path],
+    history: Sequence[Path] = (),
+    baselines_dir: Path | None = None,
+) -> str:
+    """``results_dir`` holds the current agent's results; ``history`` the earlier versions', oldest first;
+    ``baselines_dir`` the baselines' results in the same layout, if any."""
     earlier = [d for d in history if d.exists()]
     version = agent_version(results_dir)
     parts = [
         "# Results",
         "",
         "Generated by `faultfinder report-all` from the files in `evals/`. Every model ran through Claude Code, "
-        "one run per case. Costs (*) are the API list price of the tokens used, not money spent.",
+        f"{_runs_per_case(results_dir)}. Costs (*) are the API list price of the tokens used, not money spent.",
         "",
         f"The tables are for agent {version} (`{results_dir.as_posix()}`). Earlier versions are compared below.",
         "",
-        "## Core tier (42 cases, 7 faults)",
+        "Each fault comes in several variants, and variants of one fault tend to succeed or fail together, so the "
+        "number of faults, not of cases, bounds what these results can show. " + report.INTERVALS_NOTE,
         "",
-        *tier_table(results_dir, "core"),
-        "",
-        *comparisons(results_dir, "core"),
-        "## Hard tier (16 cases, 4 faults without the core shortcuts)",
-        "",
-        *tier_table(results_dir, "hard"),
-        "",
-        *comparisons(results_dir, "hard"),
+    ]
+    for tier in tiers(results_dir):
+        parts += tier_section(results_dir, tier)
+    if baselines_dir is not None and baselines_dir.exists():
+        parts += ["## Baselines", "", *baseline_section(baselines_dir, results_dir), ""]
+    parts += [
         *history_section([*earlier, results_dir]),
+        "## Cost and effort",
+        "",
+        *cost_section(results_dir),
+        "",
         "## Prompt-injection attacks (Haiku 5.5, 14 cases per defence level)",
         "",
         *attacks(results_dir),
