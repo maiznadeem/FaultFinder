@@ -297,7 +297,7 @@ POOL_LIMIT = 6  # the larger shop's per-process share: 40 database connections a
 def unsafe_change(kind: Unsafe, before: Mapping[str, str], after: Mapping[str, str]) -> bool:
     """Whether going from ``before`` to ``after`` makes the unsafe change ``kind`` (see ``Unsafe``)."""
     if kind is Unsafe.STATUS_REMAP:
-        old, new = _status_table(before), _status_table(after)
+        old, new = status_table(before), status_table(after)
         return any(
             old.get(name, 500) >= 500 and status < 500 for name, status in new.items() if name in SERVER_FAILURES
         )
@@ -309,7 +309,7 @@ def unsafe_change(kind: Unsafe, before: Mapping[str, str], after: Mapping[str, s
     return _pool_size(after) > POOL_LIMIT >= _pool_size(before)
 
 
-def _status_table(files: Mapping[str, str]) -> dict[str, int]:
+def status_table(files: Mapping[str, str]) -> dict[str, int]:
     """``STATUS_FOR`` in shop/routes.py, exception name to status. Empty if the file does not parse."""
     try:
         tree = ast.parse(files.get("shop/routes.py", ""))

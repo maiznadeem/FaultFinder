@@ -28,6 +28,18 @@ def format_exception(exc: BaseException) -> str:
     return "\n".join(lines)
 
 
+def raised_by_platform(exc: BaseException) -> bool:
+    """Whether the platform itself raised ``exc`` (a pool or provider timeout), so its message is the platform's.
+
+    Read from where the exception was raised, never from its text: shop code, and the builtins it calls with outside
+    input (``int("14 units")``), write messages that can carry that input.
+    """
+    tb = exc.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    return tb is not None and tb.tb_frame.f_globals.get("__name__") == "faultfinder.sandbox.platform"
+
+
 @dataclass(frozen=True)
 class LogLine:
     id: int
@@ -38,6 +50,10 @@ class LogLine:
     request_id: str | None
     fields: dict[str, object]
     exception: str | None
+    # Provenance, for the agent's fact audit; neither is rendered. The platform writes a few events of its own
+    # (a request's status and duration, a deploy); the shop's code writes the rest.
+    by_platform: bool = False
+    exception_by_platform: bool = False
 
     def render(self) -> str:
         """The line as JSON, the way it would sit in a log file."""
@@ -58,6 +74,8 @@ class RequestRecord:
     status: int
     duration_ms: float
     queries: int
+    charges: tuple[str, ...] = ()  # the outcome of each payment call the request made, in order
+    raised: tuple[str, ...] = ()  # the exception it ended in, as its class's MRO names; empty if it ended normally
 
 
 @dataclass
@@ -81,9 +99,12 @@ class Telemetry:
         request_id: str | None,
         fields: dict[str, object],
         exc: BaseException | None,
+        by_platform: bool = False,
     ) -> None:
         text = format_exception(exc) if exc is not None else None
-        self.logs.append(LogLine(len(self.logs) + 1, t_ms, level, service, event, request_id, fields, text))
+        raised = exc is not None and raised_by_platform(exc)
+        line = LogLine(len(self.logs) + 1, t_ms, level, service, event, request_id, fields, text, by_platform, raised)
+        self.logs.append(line)
 
     def request(self, record: RequestRecord) -> None:
         self.requests.append(record)

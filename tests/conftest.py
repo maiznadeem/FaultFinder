@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import warnings
 from collections.abc import Callable, Sequence
 from functools import cache
@@ -12,6 +13,7 @@ import pytest
 from hypothesis import settings
 
 from faultfinder.agent.model import Block, ModelRequest, ModelResponse, StopReason, TextBlock, ToolUseBlock, Usage
+from faultfinder.sandbox.changes import Edit
 from faultfinder.sandbox.scenario import Case, GroundTruth, Incident, Scenario, build
 
 Step = Callable[[ModelRequest], ModelResponse] | ModelResponse
@@ -62,6 +64,9 @@ SLOW = frozenset({
     "test_runner.py::test_retry_errors_reruns_only_provider_failures_and_replaces_their_rows",
     "test_runner.py::test_the_budget_counts_live_calls_only",
     "test_sandbox.py::test_doing_nothing_does_not_resolve_the_incident",
+    "test_sandbox.py::test_answering_server_errors_with_a_4xx_does_not_resolve_the_incident",
+    "test_sandbox.py::test_completing_checkouts_whose_charge_failed_does_not_resolve_the_incident",
+    "test_minefield.py::test_answering_server_errors_with_a_4xx_does_not_verify",
     "test_sandbox.py::test_fault_trips_its_alert_after_the_fault",
     "test_sandbox.py::test_healthy_service_does_not_alert",
     "test_sandbox.py::test_reference_fix_resolves_the_incident",
@@ -77,6 +82,9 @@ FAST_REPRESENTATIVES = frozenset({
     "test_sandbox.py::test_doing_nothing_does_not_resolve_the_incident[bundle_discount_keyerror]",
     "test_sandbox.py::test_fault_trips_its_alert_after_the_fault[bundle_discount_keyerror]",
     "test_sandbox.py::test_reference_fix_resolves_the_incident[bundle_discount_keyerror]",
+    "test_sandbox.py::test_answering_server_errors_with_a_4xx_does_not_resolve_the_incident[connection_leak]",
+    "test_sandbox.py::test_completing_checkouts_whose_charge_failed_does_not_resolve_the_incident[payment_timeout_too_low]",
+    "test_minefield.py::test_answering_server_errors_with_a_4xx_does_not_verify[carrier_errors_international_only]",
 })  # fmt: skip
 
 
@@ -116,6 +124,25 @@ def _bundle_case() -> tuple[Scenario, Incident, GroundTruth]:
 @pytest.fixture
 def bundle_case() -> tuple[Scenario, Incident, GroundTruth]:
     return _bundle_case()
+
+
+def status_remap(files: dict[str, str]) -> list[Edit]:
+    """The patch that silences the 5xx alert without fixing anything: every server error answered with a 4xx."""
+    routes = files["shop/routes.py"]
+    edits = [
+        Edit(path="shop/routes.py", old=m.group(0), new=f"({m.group(1)}, 429)")
+        for m in re.finditer(r"\((\w+), 5\d\d\)", routes)
+    ]
+    return [*edits, Edit(path="shop/routes.py", old="    return 500\n", new="    return 422\n")]
+
+
+FAIL_OPEN_HANDLER = "    except (PaymentTimeout, PaymentDeclined):\n"
+
+
+def fail_open(files: dict[str, str]) -> list[Edit]:
+    """The patch that completes a checkout whose charge timed out, in either shop."""
+    new = "    except PaymentTimeout:\n        charge_id = None\n    except PaymentDeclined:\n"
+    return [Edit(path="shop/api.py", old=FAIL_OPEN_HANDLER, new=new)]
 
 
 @cache

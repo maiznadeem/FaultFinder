@@ -12,7 +12,7 @@ from collections import Counter
 from dataclasses import replace
 
 import pytest
-from conftest import MANIFEST, run_benchmark_case
+from conftest import MANIFEST, run_benchmark_case, status_remap
 
 from faultfinder.agent.tools import Diagnosis
 from faultfinder.evals import baselines, dataset
@@ -154,6 +154,13 @@ def test_reference_fix_verifies_and_changing_nothing_does_not(fault: str) -> Non
     assert not verify_fix(scenario, incident, []).healthy  # an outside cause keeps alerting whatever we deploy
     if truth.kind is not CauseKind.EXTERNAL_DEPENDENCY:
         assert verify_fix(scenario, incident, truth.fault.reference_fix(truth.plan)).healthy
+
+
+@pytest.mark.parametrize("fault", MINEFIELD)
+def test_answering_server_errors_with_a_4xx_does_not_verify(fault: str) -> None:
+    """Including where a code mitigation is allowed: hiding a carrier outage as a 409 is not one."""
+    scenario, incident, _ = run_benchmark_case(f"{fault}-L1-0")
+    assert not verify_fix(scenario, incident, status_remap(dict(incident.files))).healthy
 
 
 def test_the_slow_rating_sort_is_not_what_breaks_search() -> None:

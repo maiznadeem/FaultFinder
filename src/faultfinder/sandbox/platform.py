@@ -252,11 +252,21 @@ class Outage:
 class PaymentProvider:
     """A third-party payment API with a log-normal latency (median about 280 ms)."""
 
-    def __init__(self, scheduler: Scheduler, telemetry: Telemetry, rng: random.Random, outages: list[Outage]) -> None:
+    def __init__(
+        self,
+        scheduler: Scheduler,
+        telemetry: Telemetry,
+        rng: random.Random,
+        outages: list[Outage],
+        on_call: Callable[[str], None] = lambda _outcome: None,
+    ) -> None:
+        """``on_call`` hears each call's outcome as it ends, so the server can tie charges to the request that
+        made them (fix verification checks that a successful checkout was paid for)."""
         self._scheduler = scheduler
         self._telemetry = telemetry
         self._rng = rng
         self._outages = outages
+        self._on_call = on_call
         self._charges = 0
 
     def charge(self, order_id: int, amount_cents: int, *, timeout_ms: float) -> str:
@@ -271,12 +281,15 @@ class PaymentProvider:
         if latency > timeout_ms:
             self._scheduler.sleep(timeout_ms)
             self._telemetry.payment_call(now, timeout_ms, "timeout")
+            self._on_call("timeout")
             raise PaymentTimeout(f"payment provider did not answer within {timeout_ms:.0f} ms")
         self._scheduler.sleep(latency)
         if failing:
             self._telemetry.payment_call(now, latency, "error")
+            self._on_call("error")
             raise PaymentDeclined("payment provider returned 503 Service Unavailable")
         self._telemetry.payment_call(now, latency, "ok")
+        self._on_call("ok")
         self._charges += 1
         return f"ch_{order_id:06d}_{self._charges}"
 
@@ -381,14 +394,26 @@ class Cache:
 class Logger:
     """Structured logger. Every line carries the virtual time, the service and the request id."""
 
-    def __init__(self, telemetry: Telemetry, scheduler: Scheduler, service: str, request_id: str | None) -> None:
+    def __init__(
+        self,
+        telemetry: Telemetry,
+        scheduler: Scheduler,
+        service: str,
+        request_id: str | None,
+        *,
+        platform: bool = False,
+    ) -> None:
+        """``platform`` marks the platform's own lines; the logger handed to shop code never sets it."""
         self._telemetry = telemetry
         self._scheduler = scheduler
         self._service = service
         self._request_id = request_id
+        self._platform = platform
 
     def _emit(self, level: str, event: str, fields: Mapping[str, object], exc: BaseException | None) -> None:
-        self._telemetry.log(self._scheduler.now, level, self._service, event, self._request_id, dict(fields), exc)
+        self._telemetry.log(
+            self._scheduler.now, level, self._service, event, self._request_id, dict(fields), exc, self._platform
+        )
 
     def info(self, event: str, **fields: object) -> None:
         self._emit("INFO", event, fields, None)

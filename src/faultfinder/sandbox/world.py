@@ -147,8 +147,9 @@ class _Server:
         self.db.charge_index_scans = spec.large
         self.cache = Cache(self.sched)
         self.mailer = Mailer(self.sched)
+        self.charges: dict[greenlet.greenlet, list[str]] = {}
         self.payments = PaymentProvider(
-            self.sched, self.telemetry, random.Random(f"{spec.seed}:payments"), list(spec.outages)
+            self.sched, self.telemetry, random.Random(f"{spec.seed}:payments"), list(spec.outages), self._charged
         )
         self.carrier = Carrier(self.sched, self.telemetry, random.Random(f"{spec.seed}:carrier"), list(spec.outages))
         self.partners = Partners(self.sched, self.telemetry, random.Random(f"{spec.seed}:partners"))
@@ -167,11 +168,14 @@ class _Server:
         task = self.sched.current()
         self.queries[task] = self.queries.get(task, 0) + 1
 
+    def _charged(self, outcome: str) -> None:
+        self.charges.setdefault(self.sched.current(), []).append(outcome)
+
     def _slow_query(self, sql: str, cost_ms: float, rows: int) -> None:
         assert self.spec.slow_query_ms is not None
         if cost_ms >= self.spec.slow_query_ms:
             statement = " ".join(sql.split())
-            log = Logger(self.telemetry, self.sched, "platform", None)
+            log = Logger(self.telemetry, self.sched, "platform", None, platform=True)
             log.warning("db.slow_query", duration_ms=round(cost_ms, 1), rows=rows, statement=statement[:200])
 
     # Deploys -----------------------------------------------------------------------------------
@@ -197,7 +201,11 @@ class _Server:
         self.version = ShopVersion(deploy.files)
         self.versions.append(self.version)
         self.version.activate_sources()
-        self.runtime("platform", None).log.info("deploy.finished", version=deploy.id)
+        self.own_log("platform", None).info("deploy.finished", version=deploy.id)
+
+    def own_log(self, service: str, request_id: str | None) -> Logger:
+        """A logger for the platform's own lines, which the shop's code never holds."""
+        return Logger(self.telemetry, self.sched, service, request_id, platform=True)
 
     def runtime(self, service: str, request_id: str | None) -> Runtime:
         assert self.pool is not None
@@ -219,19 +227,23 @@ class _Server:
         assert self.version is not None
         routes = self.version.module("routes")
         rt = self.runtime("api", request_id)
+        own = self.own_log("api", request_id)
         start = self.sched.now
         status = 200
+        raised: tuple[str, ...] = ()
         try:
             routes.ROUTES[route](rt, **params)
         except Exception as exc:
             status = routes.status_for(exc)
+            raised = tuple(kind.__name__ for kind in type(exc).__mro__)
             if status >= 500:
-                rt.log.error("request.failed", exc, route=route, status=status)
+                own.error("request.failed", exc, route=route, status=status)
         duration = self.sched.now - start
         queries = self.queries.pop(self.sched.current(), 0)
-        self.telemetry.request(RequestRecord(start, route, status, duration, queries))
+        charges = tuple(self.charges.pop(self.sched.current(), ()))
+        self.telemetry.request(RequestRecord(start, route, status, duration, queries, charges, raised))
         method, _, _ = route.partition(" ")
-        rt.log.info(
+        own.info(
             "http.request", method=method, path=path, status=status, duration_ms=round(duration, 1), db_queries=queries
         )
 
@@ -243,7 +255,7 @@ class _Server:
                 busy = self.version.module(module).run_once(rt)
             except Exception as exc:
                 named = {"worker": module} if module != "worker" else {}  # the small shop's line stays as it was
-                rt.log.error("worker.crashed", exc, **named)
+                self.own_log("worker", None).error("worker.crashed", exc, **named)
                 self.sched.sleep(5_000)
                 continue
             if not busy:

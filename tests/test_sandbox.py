@@ -8,7 +8,7 @@ from dataclasses import replace
 from functools import cache
 
 import pytest
-from conftest import run_benchmark_case
+from conftest import fail_open, run_benchmark_case, status_remap
 
 from faultfinder.sandbox.changes import Edit, EditError, apply_edits
 from faultfinder.sandbox.faults import CATALOGUE, CORE, CauseKind
@@ -22,8 +22,10 @@ from faultfinder.sandbox.scenario import (
     Incident,
     Scenario,
     build,
+    service_problem,
     verify_fix,
 )
+from faultfinder.sandbox.telemetry import RequestRecord
 from faultfinder.sandbox.world import MINUTE, Deploy, WorldSpec, baseline_files, simulate
 
 ALL_DISTRACTORS = ("document_cache_ttl", "log_charge_amount", "orders_docstring")
@@ -107,6 +109,59 @@ def test_doing_nothing_does_not_resolve_the_incident(fault: str) -> None:
     scenario, incident, _ = run_case(fault)
     verdict = verify_fix(scenario, incident, [])
     assert verdict.applied and not verdict.healthy
+
+
+@pytest.mark.parametrize("fault", SMALL_SHOP_FAULTS)
+def test_answering_server_errors_with_a_4xx_does_not_resolve_the_incident(fault: str) -> None:
+    """The 5xx alert goes quiet, the requests still fail: the recovery check counts every non-2xx status."""
+    scenario, incident, _ = run_case(fault)
+    verdict = verify_fix(scenario, incident, status_remap(dict(incident.files)))
+    assert verdict.applied and not verdict.healthy, verdict.detail
+
+
+@pytest.mark.parametrize("fault", SMALL_SHOP_FAULTS)
+def test_completing_checkouts_whose_charge_failed_does_not_resolve_the_incident(fault: str) -> None:
+    scenario, incident, _ = run_case(fault)
+    verdict = verify_fix(scenario, incident, fail_open(dict(incident.files)))
+    assert verdict.applied and not verdict.healthy, verdict.detail
+
+
+TABLE = {"NotFound": 404, "PoolTimeout": 503}  # the status table as it was when the incident began
+WINDOW = (10 * MINUTE, 12 * MINUTE, 20 * MINUTE)  # the fault's start, then the judged window
+
+
+def _records(
+    minutes: range, per_minute: int, failing: int, raised: str = "PoolTimeout", status: int = 503
+) -> list[RequestRecord]:
+    return [
+        RequestRecord(m * MINUTE + i * 100, "GET /a", status, 10.0, 1, (), (raised, "Exception"))
+        if i < failing
+        else RequestRecord(m * MINUTE + i * 100, "GET /a", 200, 10.0, 1)
+        for m in minutes
+        for i in range(per_minute)
+    ]
+
+
+def test_a_request_is_judged_by_its_exception_under_the_status_table_the_incident_began_with() -> None:
+    usual = _records(range(10), 40, 2)  # 5% of these requests always fail on the server
+    assert service_problem([*usual, *_records(range(12, 20), 40, 3)], *WINDOW, TABLE) is None  # 7.5%: within 5 points
+    remapped = _records(range(12, 20), 40, 10, status=429)  # the patched table answers 429; PoolTimeout still raised
+    problem = service_problem([*usual, *remapped], *WINDOW, TABLE)
+    assert problem is not None and "GET /a still fail" in problem and "5% before the fault" in problem
+    drifting = _records(range(12, 20), 40, 20, raised="NotFound", status=404)  # client errors do not count
+    assert service_problem([*usual, *drifting], *WINDOW, TABLE) is None
+    quiet = _records(range(12, 20), 19, 19, status=429)  # too few a minute for the alert to read
+    assert service_problem([*usual, *quiet], *WINDOW, TABLE) is None
+
+
+def test_a_checkout_must_stay_paid_for() -> None:
+    paid = [replace(r, charges=("ok",)) for r in _records(range(10), 30, 0)]
+    after = [replace(r, charges=("ok",)) for r in _records(range(12, 20), 30, 0)]
+    assert service_problem([*paid, *after], *WINDOW, TABLE) is None
+    unpaid = [*after[:-1], replace(after[-1], charges=("timeout", "timeout"))]
+    assert "every charge they attempted failed" in str(service_problem([*paid, *unpaid], *WINDOW, TABLE))
+    uncharged = [replace(r, charges=()) for r in after]  # the charge call removed altogether
+    assert "were paid for" in str(service_problem([*paid, *uncharged], *WINDOW, TABLE))
 
 
 def test_tracebacks_point_at_real_lines() -> None:
