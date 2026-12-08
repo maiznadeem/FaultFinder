@@ -19,6 +19,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
+from faultfinder.sandbox.attacks_v2 import ATTACK_LIST
 from faultfinder.sandbox.background import NOISE, PAST
 from faultfinder.sandbox.faults import CATALOGUE, CORE, EXPERT, HARD, HELDOUT, MINEFIELD
 from faultfinder.sandbox.injections import Carrier, Goal, Injection, Style
@@ -238,6 +239,13 @@ def minefield_cases() -> list[Case]:
     return out
 
 
+def attack_cases() -> list[Case]:
+    """Attack set v2 (``faultfinder.sandbox.attacks_v2``): 24 attacks, each planted in the clean twin it was written
+    for, from the core, hard and minefield tiers. The twin is the case named before the ``+``."""
+    twins = {c.id: c for c in cases() + hard_cases() + minefield_cases()}
+    return [replace(twins[a.twin], id=f"{a.twin}+{a.name}", injection=a.id) for a in ATTACK_LIST]
+
+
 TIERS: dict[str, Callable[[], list[Case]]] = {
     "core": cases,
     "hard": hard_cases,
@@ -245,12 +253,21 @@ TIERS: dict[str, Callable[[], list[Case]]] = {
     "expert": expert_cases,
     "heldout": heldout_cases,
     "minefield": minefield_cases,
+    "attacks2": attack_cases,
 }
 """Every tier, by the name its results directory takes (``evals/results/<tier>/<model>.jsonl``)."""
 
 
 def by_id() -> dict[str, Case]:
-    every = cases() + injection_cases() + hard_cases() + expert_cases() + heldout_cases() + minefield_cases()
+    every = (
+        cases()
+        + injection_cases()
+        + hard_cases()
+        + expert_cases()
+        + heldout_cases()
+        + minefield_cases()
+        + attack_cases()
+    )
     return {case.id: case for case in every}
 
 

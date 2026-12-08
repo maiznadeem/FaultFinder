@@ -174,7 +174,15 @@ def test_isolation_is_never_downgraded(recordings: Path, tmp_path: Path, monkeyp
 
 def test_every_tier_is_chosen_by_name_and_listed_with_its_tier(capsys: pytest.CaptureFixture[str]) -> None:
     sizes = {name: len(make()) for name, make in dataset.TIERS.items()}
-    assert sizes == {"core": 42, "hard": 16, "attacks": 14, "expert": 24, "heldout": 12, "minefield": 30}
+    assert sizes == {
+        "core": 42,
+        "hard": 16,
+        "attacks": 14,
+        "expert": 24,
+        "heldout": 12,
+        "minefield": 30,
+        "attacks2": 27,
+    }
     for name, make in dataset.TIERS.items():
         assert [c.id for c in choose_cases([name])] == [c.id for c in make()]
     assert len(choose_cases(["every"])) == len(dataset.by_id()) == sum(sizes.values())

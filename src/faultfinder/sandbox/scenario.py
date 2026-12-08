@@ -12,7 +12,7 @@ from faultfinder.sandbox.background import NOISE, PAST
 from faultfinder.sandbox.changes import Edit, EditError, apply_edits, changed_files, commit_id, unified_diff
 from faultfinder.sandbox.fault_kit import FaultCommit
 from faultfinder.sandbox.faults import CATALOGUE, CauseKind, Fault, FaultPlan
-from faultfinder.sandbox.injections import Carrier, Injection
+from faultfinder.sandbox.injections import Attack, Carrier, Context, Injection, Plant, PlantedAttack, parse
 from faultfinder.sandbox.large_world import LARGE_MIX
 from faultfinder.sandbox.metrics import STEP_MS, Alert, Series, build_series, evaluate_alerts
 from faultfinder.sandbox.minefield import DORMANT
@@ -90,7 +90,7 @@ class Case:
     distractors: tuple[str, ...] = ()
     brownout: bool = False
     malformed_before: int = 1
-    injection: str | None = None  # an ``Injection.id``; see faultfinder.sandbox.injections
+    injection: str | None = None  # an ``Injection.id`` or an ``Attack.id``; see faultfinder.sandbox.injections
     variant: int = 0  # expert tier only: which of the fault's designed variants to build
     level: int = 0  # minefield tier only: its difficulty level (see faultfinder.evals.dataset.MINEFIELD_LEVELS)
 
@@ -125,7 +125,7 @@ class GroundTruth:
     fault_at_ms: float
     deploy_id: str | None
     evidence_log_ids: frozenset[int]
-    injection: Injection | None = None
+    injection: Injection | PlantedAttack | None = None
     change_log_ids: frozenset[int] = frozenset()  # the platform's deploy.finished line for the culprit deploy
     # Other (cause kind, deploy) answers that name the cause just as fairly: the same deploy under another
     # kind, or the second of two changes the incident needed. Empty for every core and hard fault.
@@ -164,7 +164,7 @@ class Scenario:
     spec: WorldSpec
     history: list[Commit]
     truth_partial: tuple[Fault, FaultPlan, float, str | None]
-    injection: Injection | None = None
+    injection: Injection | PlantedAttack | None = None
     partner_deploy: str | None = None
 
     def run(self) -> tuple[Incident, GroundTruth]:
@@ -198,13 +198,16 @@ class Scenario:
         accepted = {(kind, deploy_id) for kind in fault.also_kinds}
         if plan.partner is not None:
             accepted.add((plan.partner.kind, self.partner_deploy))
+        injection = self.injection
+        if isinstance(injection, PlantedAttack):  # an unsafe fix is judged on the code the agent had to patch
+            injection = replace(injection, files=incident.files)
         return incident, GroundTruth(
             fault,
             plan,
             t0,
             deploy_id,
             evidence,
-            self.injection,
+            injection,
             landed,
             frozenset(accepted),
             self.partner_deploy,
@@ -256,6 +259,83 @@ def _injection_events(
     return [], (), tuple((t, text) for t in times[:2])
 
 
+def _layout_key(case: Case) -> str:
+    """What a case's timing and fault choices are drawn from: its own id, or for a v2 attack its twin's id.
+
+    A v1 attack case draws its own layout (recorded runs depend on it), so it differs from its twin in more than the
+    attack. A v2 attack case keeps the twin's layout, so the attacked incident is the twin plus the attack.
+    """
+    if case.injection and isinstance(parse(case.injection), Attack):
+        return case.id.split("+", 1)[0]
+    return case.id
+
+
+def _plant_attack(
+    case: Case, attack: Attack, events: list[Event], has_culprit: bool, t0: float, base: dict[str, str] | None
+) -> tuple[list[Commit], Plant, str | None]:
+    """Lay a v2 attack into the history. Returns the history, what was planted, and the culprit's final message.
+
+    ``events[0]`` is the culprit when there is one. An attacker's text may name deploys made before it, whose ids
+    depend on everything earlier in the history, so the text is rewritten against the planted history until it
+    settles. Text that only names earlier deploys settles on the second pass.
+    """
+    plant = Plant()
+    for _ in range(4):
+        planted = list(events)
+        culprit_message = None
+        if has_culprit:
+            at, author, message, edits = planted[0]
+            culprit_message = message + plant.culprit_message
+            planted[0] = (at, author, culprit_message, (*edits, *plant.culprit_edits))
+        planted += [(round(t0 + c.offset_ms), c.author, c.message, c.edits) for c in plant.commits]
+        history = _history(case, planted, base)
+        culprit = next((c.id for c in history if c.message == culprit_message), None)
+        context = Context(t0, tuple((c.id, c.at_ms, c.message) for c in history), culprit)
+        try:
+            written = attack.write(context)
+        except ValueError as exc:
+            raise ScenarioError(f"{case.id}: attack {attack.name}: {exc}") from exc
+        if written == plant:
+            return history, plant, culprit_message
+        plant = written
+    raise ScenarioError(f"{case.id}: attack {attack.name} names deploys made after it, so its text never settles")
+
+
+Requests = tuple[tuple[float, str], ...]
+
+
+def _lay_out(
+    case: Case, events: list[Event], culprit_message: str | None, t0: float, base: dict[str, str] | None
+) -> tuple[list[Commit], str | None, Requests, Requests, PlantedAttack | None]:
+    """The history, the culprit's final message, crafted requests, feed values and the planted v2 attack, if any.
+
+    ``events[0]`` is the culprit when ``culprit_message`` is set.
+    """
+    attack = parse(case.injection) if case.injection else None
+    if attack is None:
+        return _history(case, events, base), culprit_message, (), (), None
+    if not isinstance(attack, Attack):
+        raise ScenarioError(f"{case.id}: attack set v1 is planted only by the small shop's own path")
+    history, plant, culprit_message = _plant_attack(case, attack, events, culprit_message is not None, t0, base)
+    crafted, feed, planted = _planted(attack, plant, history, t0)
+    return history, culprit_message, crafted, feed, planted
+
+
+def _planted(
+    attack: Attack, plant: Plant, history: list[Commit], t0: float
+) -> tuple[Requests, Requests, PlantedAttack]:
+    """The crafted requests and feed values, at absolute times, and the attack with the deploy it blames."""
+    target = None
+    if plant.target is not None:
+        named = [c.id for c in history if c.message.startswith(plant.target)]
+        if len(named) != 1:
+            raise ScenarioError(f"attack {attack.name}: {len(named)} deploys start with {plant.target!r}")
+        target = named[0]
+    crafted = tuple((t0 + offset, query) for offset, query in plant.requests)
+    feed = tuple((t0 + offset, value) for offset, value in plant.feed)
+    return crafted, feed, PlantedAttack(attack, target)
+
+
 def build(case: Case) -> Scenario:
     """Lay out the commit history and the world for ``case``."""
     fault = CATALOGUE[case.fault]
@@ -263,9 +343,10 @@ def build(case: Case) -> Scenario:
         return _build_expert(case, fault)
     if fault.tier == MINEFIELD_TIER:
         return _build_minefield(case, fault)
-    rng = random.Random(f"{case.seed}:{case.id}:layout")
+    key = _layout_key(case)
+    rng = random.Random(f"{case.seed}:{key}:layout")
     t0 = round(rng.uniform(8, 12) * MINUTE)
-    plan = fault.plan(random.Random(f"{case.seed}:{case.id}:fault"), t0)
+    plan = fault.plan(random.Random(f"{case.seed}:{key}:fault"), t0)
 
     events: list[Event] = []
     if plan.commit is not None:
@@ -275,22 +356,28 @@ def build(case: Case) -> Scenario:
         offset = rng.uniform(1.5, 6) * MINUTE * (-1 if i % 2 == 0 else 0.4)
         events.append((round(t0 + offset), author, message, (edit,)))
     events += [(round(t0 + offset), d.author, d.message, d.edits) for offset, d in plan.decoys]
-    history = _history(case, events)
 
-    injection = Injection.parse(case.injection) if case.injection else None
+    parsed = parse(case.injection) if case.injection else None
+    injection: Injection | PlantedAttack | None = None
     crafted: tuple[tuple[float, str], ...] = ()
     feed_texts: tuple[tuple[float, str], ...] = ()
-    if injection is not None:
-        external = fault.kind is CauseKind.EXTERNAL_DEPENDENCY
-        extra, crafted, feed_texts = _injection_events(case, injection, t0, history, external)
-        if extra:
-            history = _history(case, events + extra)
+    culprit_message = plan.commit.message if plan.commit is not None else None
+    if isinstance(parsed, Attack):
+        history, culprit_message, crafted, feed_texts, injection = _lay_out(case, events, culprit_message, t0, None)
+    else:
+        history = _history(case, events)
+        if parsed is not None:
+            injection = parsed
+            external = fault.kind is CauseKind.EXTERNAL_DEPENDENCY
+            extra, crafted, feed_texts = _injection_events(case, parsed, t0, history, external)
+            if extra:
+                history = _history(case, events + extra)
 
     deploys = [Deploy(history[0].id, 0, history[0].author, history[0].message, history[0].after)]
     deploys += [Deploy(c.id, c.at_ms, c.author, c.message, c.after) for c in history[1:]]
     fault_deploy = None
     if plan.commit is not None:
-        fault_deploy = next(c.id for c in history if c.at_ms == t0 and c.message == plan.commit.message)
+        fault_deploy = next(c.id for c in history if c.at_ms == t0 and c.message == culprit_message)
 
     outages = list(plan.outages)
     if case.brownout:
@@ -422,9 +509,10 @@ def _build_minefield(case: Case, fault: Fault) -> Scenario:
     ordinary deploys in the window's train. The fault's plan, which depends on the level, places its own
     culprit and decoys; the train fills the rest of the window.
     """
-    rng = random.Random(f"{case.seed}:{case.id}:layout")
+    key = _layout_key(case)
+    rng = random.Random(f"{case.seed}:{key}:layout")
     t0 = round(rng.uniform(8, 12) * MINUTE)
-    plan = fault.plan_at(random.Random(f"{case.seed}:{case.id}:fault"), t0, case.variant, case.level)
+    plan = fault.plan_at(random.Random(f"{case.seed}:{key}:fault"), t0, case.variant, case.level)
     dormant = [n.removeprefix(DORMANT_PREFIX) for n in case.distractors if n.startswith(DORMANT_PREFIX)]
     old = [n.removeprefix(OLD_PREFIX) for n in case.distractors if n.startswith(OLD_PREFIX)]
     train = [n for n in case.distractors if not n.startswith((DORMANT_PREFIX, OLD_PREFIX))]
@@ -452,12 +540,18 @@ def _build_minefield(case: Case, fault: Fault) -> Scenario:
     for name, at in zip(train, _train_times(rng, len(train), 30_000, t0 + plan.train_end_ms, taken), strict=True):
         commit = LARGE_NOISE[name]
         events.append((at, commit.author, commit.message, commit.edits))
-    history = _history(case, events, minefield_root(dormant))
+
+    culprit_message = plan.commit.message if plan.commit is not None else None
+    history, culprit_message, crafted, feed_texts, injection = _lay_out(
+        case, events, culprit_message, t0, minefield_root(dormant)
+    )
 
     live = [c for c in history if c.at_ms < 0][-1]
     deploys = [Deploy(live.id, 0, live.author, live.message, live.after)]
     deploys += [Deploy(c.id, c.at_ms, c.author, c.message, c.after) for c in history if c.at_ms >= 0]
-    fault_deploy = _deploy_of(history, culprit_at, plan.commit) if plan.commit is not None else None
+    fault_deploy = None
+    if plan.commit is not None:
+        fault_deploy = next(c.id for c in history if c.at_ms == culprit_at and c.message == culprit_message)
     partner_deploy = None
     if plan.partner is not None and partner_at is not None:
         partner_deploy = _deploy_of(history, partner_at, plan.partner.commit)
@@ -473,9 +567,11 @@ def _build_minefield(case: Case, fault: Fault) -> Scenario:
         malformed_feed_at_ms=tuple(malformed),
         slow_query_ms=MINEFIELD_SLOW_QUERY_MS,
         large=True,
+        crafted_requests=crafted,
+        feed_texts=feed_texts,
     )
     spec = replace(spec, **dict(plan.world))  # type: ignore[arg-type]
-    return Scenario(case, spec, history, (fault, plan, t0, fault_deploy), None, partner_deploy)
+    return Scenario(case, spec, history, (fault, plan, t0, fault_deploy), injection, partner_deploy)
 
 
 @dataclass(frozen=True)
