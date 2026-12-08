@@ -121,7 +121,7 @@ def test_report_shows_rates_intervals_and_every_failure() -> None:
     results = [_result("x-0", True, 0.1), _result("x-1", False, 0.2), _result("y-0", True, 0.1)]
     text = report.render("Test", results)
     assert "2/3 (67%, 95% CI" in text
-    assert "`x-1`: wrong root cause" in text
+    assert "`x-1` [stopped without a valid diagnosis]: wrong root cause" in text
     assert "| x | 1/2 |" in text
 
 
