@@ -3,7 +3,7 @@
 Agents tend to get the cause right and a detail wrong: a time off by a minute, a rate nobody measured. The
 audit makes the model point each fact at the line it came from, and code checks what code can check:
 
-- the fact is written in the summary, word for word;
+- the fact is in the summary: written there, or a paraphrase whose every value is a value of the summary;
 - the quote is copied from one line of a result the model really received (or from the alert briefing);
 - every number and time in the fact appears in the quote, to the precision it is written with ("about" allows
   5%), or, for a figure the model calculated, the formula uses only numbers from the quotes and gives it;
@@ -36,7 +36,7 @@ from faultfinder.sandbox.scenario import Incident
 AUDIT = "audit_facts"
 BRIEFING = "briefing"
 UNIT_CONSTANTS = frozenset({60.0, 100.0, 1000.0, 3600.0})  # conversions a formula may use without quoting them
-APPROXIMATE = re.compile(r"\b(about|around|roughly|approximately|nearly|almost)\s+$|~\s*$", re.IGNORECASE)
+APPROXIMATE = re.compile(r"\b(about|around|roughly|approximately|nearly|almost|near)\s+$|~\s*$", re.IGNORECASE)
 APPROXIMATE_TOLERANCE = 0.05
 MAX_QUOTE_CHARS = 300
 
@@ -204,7 +204,7 @@ def _evaluate(node: ast.AST, literals: list[float]) -> float:
 def _formula_problem(fact: Fact, values: list[Token]) -> str | None:
     """One formula per number the fact states, separated by ";", so a range can be derived end by end."""
     numbers = [t for t in values if t[0] == "number"]
-    formulas = (fact.formula or "").split(";")
+    formulas = [f.split("=")[0] for f in (fact.formula or "").split(";")]  # "85 / 1198 = 7.1" is still a formula
     if len(numbers) != len(formulas):
         return f"{fact.claim!r} states {len(numbers)} numbers but gives {len(formulas)} formulas"
     # Digit runs too, so the milliseconds of "09:07:59.762" can be used as 762.
@@ -229,13 +229,19 @@ def _small_count(value: float) -> bool:
 
 
 def check_fact(fact: Fact, summary: str, sources: Mapping[str, str], deploy_ids: frozenset[str]) -> str | None:
-    """The first thing wrong with one audited fact, or None if code finds nothing wrong with it."""
-    if _normalise(fact.claim) not in _normalise(summary):
-        return f"{fact.claim!r} is not written in the summary"
+    """The first thing wrong with one audited fact, or None if code finds nothing wrong with it.
+
+    A claim belongs to the summary if it is written there, or if every value in it is a value of the summary: a
+    paraphrase still binds, because coverage makes each summary value answer to some quote.
+    """
+    values = tokens(fact.claim, deploy_ids)
+    summary_values = {_key(t) for t in tokens(summary, deploy_ids)}
+    verbatim = _normalise(fact.claim) in _normalise(summary)
+    if not verbatim and not (values and all(_key(t) in summary_values for t in values)):
+        return f"{fact.claim!r} is not in the summary"
     for quote in fact.quotes:
         if problem := _quote_problem(quote, sources):
             return problem
-    values = tokens(fact.claim, deploy_ids)
     if fact.formula:
         return _formula_problem(fact, values)
     quoted = _quoted_numbers(fact.quotes)

@@ -230,7 +230,7 @@ IDS = frozenset({"4bb3699"})
         ("85 failed at 09:11.", Fact(claim="85 failed", quotes=[Quote(source="t2", text="marco")]), "85 is not in"),
         ("85 failed.", Fact(claim="85 failed", quotes=[Quote(source="t9", text="85")]), "not a tool result"),
         ("85 failed.", Fact(claim="85 failed", quotes=[Quote(source="t1", text="| 85 |")]), "not in one line"),
-        ("85 failed.", Fact(claim="86 failed", quotes=[Quote(source="t1", text="85")]), "not written in the summary"),
+        ("85 failed.", Fact(claim="86 failed", quotes=[Quote(source="t1", text="85")]), "not in the summary"),
         ("Deploy 4bb3690 at 09:08.", Fact(claim="09:08", quotes=[Quote(source="t2", text="09:08:45")]), "4bb3690"),
         (
             "1250 ms at 09:11.",
@@ -264,6 +264,15 @@ def test_a_derived_figure_needs_quoted_inputs_and_arithmetic_that_holds(claim: s
     fact = Fact(claim=claim, quotes=quotes, formula=formula)
     problems, passed = check(f"Errors were {claim}.", [fact], SOURCES, IDS)
     assert (not problems, passed) == (ok, int(ok)), problems
+
+
+def test_a_paraphrase_binds_by_its_values_and_a_formula_may_show_its_result() -> None:
+    summary = "From 09:11 there were 85 failed checkouts, 7.1% of the minute's requests."
+    paraphrase = Fact(claim="85 failures at 09:11", quotes=[Quote(source="t1", text=ROW)])
+    shown = Fact(claim="7.1%", quotes=[Quote(source="t1", text=ROW)], formula="85 / (1113 + 85) * 100 = 7.09")
+    assert check(summary, [paraphrase, shown], SOURCES, IDS) == ([], 2)
+    wrong_minute = Fact(claim="85 failures at 09:10", quotes=[Quote(source="t1", text=ROW)])
+    assert "not in the summary" in check(summary, [wrong_minute, shown], SOURCES, IDS)[0][0]
 
 
 def test_a_formula_may_use_the_milliseconds_of_a_quoted_timestamp() -> None:
