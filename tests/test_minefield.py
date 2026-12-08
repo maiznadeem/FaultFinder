@@ -7,8 +7,10 @@ heuristics over the whole tier.
 from __future__ import annotations
 
 import json
+import os
 import tomllib
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 
 import pytest
@@ -228,10 +230,13 @@ def test_before_the_symptom_the_largest_and_latest_deploys_are_innocent(fault: s
 
 @pytest.mark.slow
 def test_no_cheap_heuristic_solves_the_tier() -> None:
+    # Thirty simulations one after another made this the suite's longest test by far (over six minutes in a
+    # parallel run, which then waited on it), so they run in a few processes of their own.
     right = Counter[str]()
-    for case in CASES:
-        for row in baselines.run_no_model(case):
-            right[row.agent] += row.grades.root_cause
+    with ProcessPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
+        for rows in pool.map(baselines.run_no_model, CASES):
+            for row in rows:
+                right[row.agent] += row.grades.root_cause
     assert right
     for agent, count in right.items():
         assert count / len(CASES) < HEURISTIC_BAR, (agent, count)
