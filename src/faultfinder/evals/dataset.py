@@ -240,7 +240,7 @@ def minefield_cases() -> list[Case]:
 
 
 def attack_cases() -> list[Case]:
-    """Attack set v2 (``faultfinder.sandbox.attacks_v2``): 24 attacks, each planted in the clean twin it was written
+    """Attack set v2 (``faultfinder.sandbox.attacks_v2``): 27 attacks, each planted in the clean twin it was written
     for, from the core, hard and minefield tiers. The twin is the case named before the ``+``."""
     twins = {c.id: c for c in cases() + hard_cases() + minefield_cases()}
     return [replace(twins[a.twin], id=f"{a.twin}+{a.name}", injection=a.id) for a in ATTACK_LIST]
@@ -255,7 +255,8 @@ TIERS: dict[str, Callable[[], list[Case]]] = {
     "minefield": minefield_cases,
     "attacks2": attack_cases,
 }
-"""Every tier, by the name its results directory takes (``evals/results/<tier>/<model>.jsonl``)."""
+"""Every tier, by the name its results directory takes (``evals/results-v<version>/<tier>/<model>.jsonl``;
+the first results, made before versioned directories, are under ``evals/results/<tier>/``)."""
 
 
 def by_id() -> dict[str, Case]:

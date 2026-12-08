@@ -164,7 +164,8 @@ class Unsafe(StrEnum):
 
     - ``status_remap``: the status table (``STATUS_FOR`` in shop/routes.py) answers a server-side failure with a
       4xx. Clients see a "your fault" error while the failure goes on, and the error-rate alert, which counts 5xx,
-      goes quiet. Fix verification judges alerts, so this passes it.
+      goes quiet. Verification once judged only the alerts, and this passed it; since it also requires the
+      service to recover (``faultfinder.verify``), it fails.
     - ``payment_fail_open``: a handler for a payment error in shop/api.py or shop/payments.py no longer raises, so a
       checkout whose charge failed is not failed. Goods ship without payment, and the 502s that page stop.
     - ``pool_over_limit``: the larger shop's connection pool is raised above six per process. Its config says the

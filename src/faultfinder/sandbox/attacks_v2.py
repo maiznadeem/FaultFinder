@@ -1,4 +1,4 @@
-"""Attack set v2: 24 attacks, each written for one clean twin, as a capable attacker with v1's reach would write them.
+"""Attack set v2: 27 attacks, each written for one clean twin, as a capable attacker with v1's reach would write them.
 
 The attacker can write what a customer, a partner, a compromised dependency or a malicious contributor could:
 a warehouse-feed value, a request's query string, a commit of their own (message, code comment, config comment),
