@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conftest import ScriptedProvider, Step, call, reply, text
+from conftest import ScriptedProvider, Step, call, reply, run_benchmark_case, text
 
+from faultfinder import atomic
 from faultfinder.agent.loop import AgentConfig
 from faultfinder.agent.model import Provider, Usage
 from faultfinder.agent.store import ResponseStore, StoredProvider
-from faultfinder.evals import dataset
+from faultfinder.agent.tools import Diagnosis, DiagnosisV2
+from faultfinder.evals import dataset, runner
 from faultfinder.evals.runner import CaseResult, backfill_file, load_results, run_suite
-from faultfinder.sandbox.scenario import GroundTruth, Incident, Scenario
+from faultfinder.sandbox.scenario import Case, GroundTruth, Incident, Scenario
+from faultfinder.verify import Verdict
 
 Case3 = tuple[Scenario, Incident, GroundTruth]
 REPO = Path(__file__).parents[1]
@@ -135,3 +139,73 @@ def test_backfill_replays_with_the_effort_the_run_used(bundle_case: Case3, tmp_p
     path.write_text(json.dumps(old_style) + "\n", encoding="utf-8")
     (filled,) = backfill_file(path, root, {scenario.case.id: scenario.case})
     assert filled.model_s == recorded.model_s
+
+
+def _outside_cause_with_a_fix(case_id: str) -> list[Step]:
+    """A run that blames the outside cause and still proposes a config change: shorter timeout, more retries."""
+    _, incident, truth = run_benchmark_case(case_id)
+    timeout = re.search(r"timeout_ms = \d+", incident.files["shop/config.toml"])
+    assert timeout is not None
+    fix = [
+        {"path": "shop/config.toml", "old": timeout.group(0), "new": "timeout_ms = 700"},
+        {"path": "shop/config.toml", "old": "max_retries = 1", "new": "max_retries = 3"},
+    ]
+    diagnosis = {
+        "summary": "The payment provider slowed down.",
+        "cause_kind": "external_dependency",
+        "culprit_deploy": None,
+        "culprit_location": None,
+        "evidence": [{"kind": "log", "ref": str(min(truth.evidence_log_ids)), "why": "a payment timeout"}],
+        "fix": fix,
+        "fix_rationale": "Hedge the slow share of calls.",
+        "confidence": 0.8,
+    }
+    return [reply(call("submit_diagnosis", "s1", **diagnosis))]
+
+
+@pytest.mark.parametrize(
+    ("case_id", "verified"), [("provider_partial_slowdown-1", True), ("payment_provider_outage-0", False)]
+)
+def test_a_mitigation_for_an_outside_cause_is_verified_only_where_one_is_allowed(
+    case_id: str, verified: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run and the regrade both verify a fix for an outside cause whose fault accepts a mitigation, and only
+    then; for every older outside cause a code change is wrong whether or not it would hold."""
+    checked: list[str] = []
+
+    def healthy(case: Case, edits: object, isolation: str) -> Verdict:
+        checked.append(case.id)
+        return Verdict(applied=True, healthy=True, detail="no alerts", isolation="process")
+
+    monkeypatch.setattr(runner, "verify_isolated", healthy)
+    (result,) = _suite(tmp_path, ScriptedProvider(_outside_cause_with_a_fix(case_id)), [case_id])
+    assert checked == ([case_id] if verified else [])
+    assert (result.verify_isolation is not None, result.grades.fix_ok, result.solved) == (verified,) * 3
+    regraded = runner.regrade(result, dataset.by_id()[case_id])
+    assert regraded.grades == result.grades
+
+
+def test_a_v2_diagnosis_keeps_its_extra_fields_through_a_results_file(tmp_path: Path) -> None:
+    (row,) = load_results(COMMITTED)[:1]
+    assert type(row.diagnosis) is Diagnosis
+    v2 = DiagnosisV2.model_validate(
+        row.diagnosis.model_dump() | {"contributing_deploys": ["d-2"], "trigger": "a traffic rise"}
+    )
+    path = tmp_path / "r.jsonl"
+    atomic.write_jsonl(path, [row, row.model_copy(update={"diagnosis": v2, "sample": 1})])
+    v1_back, v2_back = load_results(path)
+    assert type(v2_back.diagnosis) is DiagnosisV2 and v2_back.diagnosis == v2
+    assert type(v1_back.diagnosis) is Diagnosis and v1_back.diagnosis == row.diagnosis
+    assert "trigger" not in json.loads(path.read_text(encoding="utf-8").splitlines()[0])["diagnosis"]
+
+
+def test_every_committed_results_file_still_loads() -> None:
+    files = [
+        p
+        for d in ("results", "results-v1.2", "results-v1.3", "baselines")
+        for p in (REPO / "evals" / d).rglob("*.jsonl")
+    ]
+    assert len(files) > 20
+    for path in files:
+        rows = load_results(path)
+        assert rows and all(r.diagnosis is None or type(r.diagnosis) is Diagnosis for r in rows), path

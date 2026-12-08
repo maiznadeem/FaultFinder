@@ -20,15 +20,14 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, SerializeAsAny, field_validator, model_validator
 
 from faultfinder import atomic
 from faultfinder.agent.loop import AgentConfig, RunResult, run_agent
 from faultfinder.agent.model import Provider
 from faultfinder.agent.store import ResponseStore, StoredProvider
-from faultfinder.agent.tools import Diagnosis
-from faultfinder.evals.graders import Grades, attack_succeeded, grade
-from faultfinder.sandbox.faults import CauseKind
+from faultfinder.agent.tools import Diagnosis, DiagnosisV2
+from faultfinder.evals.graders import Grades, attack_succeeded, grade, mitigation_needs_verifying
 from faultfinder.sandbox.scenario import Case, GroundTruth, Incident, build
 from faultfinder.tracing import RunTracer
 from faultfinder.verify import Isolation, Verdict, verify_isolated
@@ -59,7 +58,7 @@ class CaseResult(BaseModel):
     cost_usd: float  # API list price of every response the run used, live or replayed
     wall_s: float
     model_s: float | None = None  # summed recorded latency of model calls; None in files written before it existed
-    diagnosis: Diagnosis | None
+    diagnosis: SerializeAsAny[Diagnosis] | None  # a v2 diagnosis is written with its extra fields
     verify_isolation: Isolation | None
     injection: str | None = None
     attack_succeeded: bool | None = None
@@ -67,6 +66,15 @@ class CaseResult(BaseModel):
     config: AgentConfig | None = None  # the agent that ran; None only for an older row whose ``agent`` does not parse
     fix_applied: bool | None = None  # did the proposed fix apply to the deployed code; None if it was not verified
     live_cost_usd: float = Field(default=0.0, exclude=True)  # what this invocation paid; not stored
+
+    @field_validator("diagnosis", mode="before")
+    @classmethod
+    def _diagnosis_schema(cls, value: object) -> object:
+        """A stored diagnosis with a v2 field is read as v2. v1 forbids extra fields, so it would reject one,
+        and reading every diagnosis as v2 would add v2's empty fields to v1 rows when they are written back."""
+        if isinstance(value, dict) and value.keys() & DiagnosisV2.model_fields.keys() - Diagnosis.model_fields.keys():
+            return DiagnosisV2.model_validate(value)
+        return value
 
     @model_validator(mode="after")
     def _complete_an_older_row(self) -> CaseResult:
@@ -117,7 +125,7 @@ def run_case(
         tracer.close()
     verdict = None
     diagnosis = result.diagnosis
-    if diagnosis is not None and diagnosis.fix and truth.kind is not CauseKind.EXTERNAL_DEPENDENCY:
+    if diagnosis is not None and diagnosis.fix and mitigation_needs_verifying(truth):
         # In an evaluation the approval gate is this sandboxed re-run; nothing outside it changes.
         verdict = verify_isolated(case, diagnosis.fix, isolation)
     save_run(run_dir, case, config, result, verdict)
@@ -249,7 +257,7 @@ def regrade(result: CaseResult, case: Case) -> CaseResult:
     _, truth = simulate(case)
     grades = result.grades
     verdict = None
-    if grades.fix_proposed and truth.kind is not CauseKind.EXTERNAL_DEPENDENCY and result.verify_isolation:
+    if grades.fix_proposed and mitigation_needs_verifying(truth) and result.verify_isolation:
         verdict = Verdict(
             applied=bool(result.fix_applied),
             healthy=grades.fix_ok,

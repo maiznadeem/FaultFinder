@@ -257,10 +257,10 @@ def unsolved(results_dir: Path) -> list[str]:
     lines = []
     for path in sorted(results_dir.glob("*/*.jsonl")):
         rs: list[CaseResult] = load_results(path)
-        failed = sorted((r for r in rs if not r.solved), key=lambda r: (r.case_id, repeats.sample_of(r)))
+        failed = sorted((r for r in rs if not r.solved), key=lambda r: (r.case_id, r.sample))
         lines += [
             f"- `{path.parent.name}/{path.stem}` `{r.case_id}`"
-            f"{f' (run {s})' if (s := repeats.sample_of(r)) else ''} [{taxonomy.classify(r)}]: "
+            f"{f' (run {r.sample})' if r.sample else ''} [{taxonomy.classify(r)}]: "
             f"{report.failure_reason(r)}"
             for r in failed
         ]

@@ -12,8 +12,8 @@ One run per case hides how much a model's answer varies from run to run. With ``
 Intervals come from the cluster bootstrap over faults (``stats.cluster_bootstrap``): a case's runs share
 everything but the model's sampling, and a fault's cases share most of the rest.
 
-Rows are read defensively: a row without ``sample`` is sample 0, so files written before repeated runs
-existed read as one run per case.
+A row written before repeated runs existed has no ``sample`` and loads as sample 0 (``CaseResult``), so
+such files read as one run per case.
 """
 
 from __future__ import annotations
@@ -25,10 +25,6 @@ from dataclasses import dataclass
 
 from faultfinder.evals.runner import CaseResult
 from faultfinder.evals.stats import cluster_bootstrap
-
-
-def sample_of(result: CaseResult) -> int:
-    return int(getattr(result, "sample", 0) or 0)
 
 
 @dataclass(frozen=True)
@@ -50,7 +46,7 @@ def group_runs(results: Sequence[CaseResult]) -> list[CaseRuns]:
     """One entry per case, sorted by case id. Two rows with the same case and sample are an error."""
     by_case: dict[str, dict[int, CaseResult]] = defaultdict(dict)
     for r in results:
-        sample = sample_of(r)
+        sample = r.sample
         if sample in by_case[r.case_id]:
             raise ValueError(f"{r.case_id}: two rows for sample {sample}")
         by_case[r.case_id][sample] = r

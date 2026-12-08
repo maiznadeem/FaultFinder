@@ -20,13 +20,7 @@ ROUNDS = 2_000
 clusters_strategy = st.lists(st.lists(st.sampled_from([0.0, 1.0]), min_size=1, max_size=8), min_size=1, max_size=12)
 
 
-class Sampled(CaseResult):
-    """A results row with the ``sample`` field the harness adds for repeated runs."""
-
-    sample: int = 0
-
-
-def _row(case_id: str, solved: bool = True, sample: int = 0, **changes: object) -> Sampled:
+def _row(case_id: str, solved: bool = True, sample: int = 0, **changes: object) -> CaseResult:
     """A run with the right cause, grounded; unless ``solved``, its fix did not resolve the incident."""
     grades: dict[str, object] = {
         "diagnosed": True,
@@ -59,7 +53,7 @@ def _row(case_id: str, solved: bool = True, sample: int = 0, **changes: object) 
         "sample": sample,
     }
     body.update(changes)
-    return Sampled.model_validate(body)
+    return CaseResult.model_validate(body)
 
 
 # Cluster bootstrap ---------------------------------------------------------------------------
@@ -167,7 +161,7 @@ def test_repeat_summary_counts_flips_and_all_or_nothing_cases() -> None:
 
 def test_a_row_without_a_sample_is_sample_zero() -> None:
     plain = CaseResult.model_validate(json.loads(_row("a-0").model_dump_json(exclude={"sample"})))
-    assert repeats.sample_of(plain) == 0
+    assert plain.sample == 0
     assert not repeats.has_repeats([plain, _row("a-1")])
     with pytest.raises(ValueError, match="two rows for sample 0"):
         repeats.group_runs([plain, _row("a-0")])
@@ -207,7 +201,7 @@ def test_each_unsolved_run_gets_the_first_stage_it_failed() -> None:
     assert classify(_row("x-0", False, grades=ungrounded)) is FailureClass.UNGROUNDED
 
 
-def _diagnosed(case_id: str, kind: str, deploy: str | None, **grades: object) -> Sampled:
+def _diagnosed(case_id: str, kind: str, deploy: str | None, **grades: object) -> CaseResult:
     diagnosis = {
         "summary": "s",
         "cause_kind": kind,

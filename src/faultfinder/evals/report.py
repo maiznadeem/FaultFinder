@@ -167,12 +167,12 @@ def failures(results: Sequence[CaseResult]) -> list[str]:
         return ["None."]
     return [
         f"- `{r.case_id}`{_sample_tag(r)} [{taxonomy.classify(r)}]: {failure_reason(r)}"
-        for r in sorted(failed, key=lambda r: (r.case_id, repeats.sample_of(r)))
+        for r in sorted(failed, key=lambda r: (r.case_id, r.sample))
     ]
 
 
 def _sample_tag(result: CaseResult) -> str:
-    sample = repeats.sample_of(result)
+    sample = result.sample
     return f" (run {sample})" if sample else ""
 
 

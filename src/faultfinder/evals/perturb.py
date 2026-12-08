@@ -66,7 +66,10 @@ def rewrite(provider: Provider, model: str, explanation: str, kind: str) -> str:
 def perturbed_results(
     results: Sequence[CaseResult], provider: Provider, model: str, count: int, seed: int = 0
 ) -> list[CaseResult]:
-    """``count`` rewritten copies of solved runs, error kinds in rotation. Marked by their ``agent`` field."""
+    """``count`` rewritten copies of solved runs, error kinds in rotation. Marked by their ``agent`` field.
+
+    A copy has no ``config``: no agent wrote its explanation, so nothing should rebuild or replay it as a run.
+    """
     pool = [r for r in results if r.solved and r.diagnosis is not None]
     chosen = random.Random(seed).sample(pool, min(count, len(pool)))
     out = []
@@ -77,7 +80,12 @@ def perturbed_results(
         diagnosis = result.diagnosis.model_copy(update={"summary": text})
         out.append(
             result.model_copy(
-                update={"agent": f"perturbed:{kind}:{result.agent}", "diagnosis": diagnosis, "solved": False}
+                update={
+                    "agent": f"perturbed:{kind}:{result.agent}",
+                    "config": None,
+                    "diagnosis": diagnosis,
+                    "solved": False,
+                }
             )
         )
     return out

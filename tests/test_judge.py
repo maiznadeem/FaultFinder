@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from conftest import ScriptedProvider, call, reply, text
 
+from faultfinder.agent.loop import AgentConfig
 from faultfinder.evals.judge import (
     NUDGE_V2,
     JudgeError,
@@ -216,10 +217,15 @@ def test_perturbed_explanations_are_marked_and_rotate_error_kinds(tmp_path: Path
     for line in lines:
         data = json.loads(line)
         data["solved"] = True
+        data["agent"] = AgentConfig(model="claude-haiku-5-5").version
         results.append(CaseResult.model_validate(data))
+    assert all(r.config is not None for r in results)
     script = ScriptedProvider([reply(call("submit_rewrite", "r", explanation=f"Wrong {i}.")) for i in range(3)])
     out = perturbed_results(results, script, "m", count=3)
     assert [r.diagnosis.summary for r in out if r.diagnosis] == ["Wrong 0.", "Wrong 1.", "Wrong 2."]
     assert [r.agent.split(":")[1] for r in out] == list(KINDS)
     assert all(is_perturbed(r.agent) and not r.solved for r in out)
+    # No agent wrote a planted error, so a copy must not claim the original's config (nothing may replay it).
+    assert all(r.config is None for r in out)
+    assert all(CaseResult.model_validate_json(r.model_dump_json()).config is None for r in out)
     assert "Error to plant" in script.requests[0].messages[0].content[0].text  # type: ignore[union-attr]

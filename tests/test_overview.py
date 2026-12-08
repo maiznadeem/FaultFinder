@@ -5,13 +5,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 from conftest import ScriptedProvider, call, reply
 
 from faultfinder.agent.loop import AgentConfig, run_agent
 from faultfinder.agent.model import ModelResponse
 from faultfinder.agent.store import ResponseStore, StoredProvider
-from faultfinder.evals import overview
 from faultfinder.evals.judge import JudgeRecord, Label
 from faultfinder.evals.overview import build
 from faultfinder.evals.runner import CaseResult, backfill_model_time
@@ -155,20 +153,7 @@ def test_baselines_sit_beside_the_models_on_the_same_cases(tmp_path: Path) -> No
     assert "| recency | +67% (" in section  # haiku's root cause minus the baseline's, with a cluster interval
 
 
-class _Sampled(CaseResult):
-    sample: int = 0
-
-
-def test_repeated_runs_change_the_tier_table_and_add_their_own_measures(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Until the harness adds ``sample`` to CaseResult, loading drops it; read rows into a model that keeps it.
-    def load(path: Path) -> list[CaseResult]:
-        if not path.exists():
-            return []
-        return [_Sampled.model_validate_json(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
-
-    monkeypatch.setattr(overview, "load_results", load)
+def test_repeated_runs_change_the_tier_table_and_add_their_own_measures(tmp_path: Path) -> None:
     results = tmp_path / "results"
     rows = [_result(f"a-{v}", "claude-opus-5-5", v != 1 or s == 0, sample=s) for v in range(3) for s in range(2)]
     _write(results / "core" / "claude-opus-5-5.jsonl", rows)
