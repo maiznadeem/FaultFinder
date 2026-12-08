@@ -452,7 +452,7 @@ def run_one_call_case(case: Case, provider: Provider, config: OneCallConfig, iso
     verdict = None
     d = run.diagnosis
     if d is not None and d.fix and mitigation_needs_verifying(truth):
-        verdict = verify_isolated(case, d.fix, isolation)
+        verdict = verify_isolated(case, d.fix, isolation, now_ms=incident.now_ms)
     return _row(
         case,
         config.version,
