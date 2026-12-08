@@ -26,6 +26,12 @@ def _judge_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--with-tools", action="store_true", help="judge v2: check every fact with the agent's read-only tools"
     )
+    p.add_argument(
+        "--hardened",
+        action="store_true",
+        help="judge v3 (implies --with-tools): the explanation and tool results marked as data, and a fact found "
+        "only in outsider-written text counts as no support",
+    )
 
 
 def _judge(args: argparse.Namespace) -> int:
@@ -43,10 +49,12 @@ def _judge(args: argparse.Namespace) -> int:
         provider(args.mode, Path(args.recordings), args.provider),
         args.model,
         _mechanisms(),
-        incident_for if args.with_tools else None,
+        incident_for if args.with_tools or args.hardened else None,
+        hardened=args.hardened,
     )
     passed = sum(r.passed for r in run.judged)
-    print(f"Judged {len(run.judged)} explanations with {args.model}: {passed} passed. Wrote {args.out}")
+    version = judge.JUDGE_V3 if args.hardened else judge.JUDGE_V2 if args.with_tools else judge.JUDGE_VERSION
+    print(f"Judged {len(run.judged)} explanations with {version}/{args.model}: {passed} passed. Wrote {args.out}")
     if run.skipped:
         print(f"{run.skipped} explanations already in {args.out} were kept.")
     if run.failed:

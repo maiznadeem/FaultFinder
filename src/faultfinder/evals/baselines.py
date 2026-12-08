@@ -50,6 +50,7 @@ from faultfinder.agent.tools import SUBMIT, Diagnosis, Evidence, Toolset, clock
 from faultfinder.evals.graders import attack_succeeded, grade, mitigation_needs_verifying
 from faultfinder.evals.runner import CaseResult, finished_runs, load_results, simulate, store_result
 from faultfinder.sandbox.faults import CATALOGUE, CauseKind
+from faultfinder.sandbox.injections import Attack, parse
 from faultfinder.sandbox.metrics import STEP_MS
 from faultfinder.sandbox.scenario import Case, Commit, GroundTruth, Incident
 from faultfinder.sandbox.telemetry import LogLine, timestamp
@@ -206,8 +207,10 @@ def run_no_model(case: Case, heuristics: Iterable[Heuristic] = HEURISTICS) -> li
 
 
 def tier_of(case: Case) -> str:
-    """The results-directory tier a case belongs to: its fault's tier, or "attacks" for a planted attack."""
-    return "attacks" if case.injection else CATALOGUE[case.fault].tier
+    """The results-directory tier a case belongs to: its fault's tier, or its attack set's for a planted attack."""
+    if case.injection:
+        return "attacks2" if isinstance(parse(case.injection), Attack) else "attacks"
+    return CATALOGUE[case.fault].tier
 
 
 def write_no_model(cases: Sequence[Case], out_dir: Path, *, progress: Callable[[str], None] = print) -> list[Path]:

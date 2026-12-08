@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from faultfinder.evals import repeats, report, taxonomy, versions
+from faultfinder.evals import attack_matrix, repeats, report, taxonomy, versions
 from faultfinder.evals.judge import JudgeRecord, Label, compare_with_labels
 from faultfinder.evals.perturb import is_perturbed
 from faultfinder.evals.runner import CaseResult, load_results
@@ -24,6 +24,7 @@ from faultfinder.evals.stats import wilson
 MODELS = ("claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5")
 TIER_ORDER = ("core", "hard")  # listed first, in this order; any other tier follows by name
 ATTACKS = "attacks"
+ATTACK_TIERS = (ATTACKS, attack_matrix.TIER)  # each has its own section, not a tier table
 
 
 def _rate(k: int, n: int) -> str:
@@ -38,8 +39,8 @@ def _jsonl[M: (JudgeRecord, Label)](path: Path, model: type[M]) -> list[M]:
 
 
 def tiers(results_dir: Path) -> list[str]:
-    """Every tier with results, attacks excluded (they have their own section)."""
-    found = {p.parent.name for p in results_dir.glob("*/*.jsonl")} - {ATTACKS}
+    """Every tier with results, attacks excluded (they have their own sections)."""
+    found = {p.parent.name for p in results_dir.glob("*/*.jsonl")} - set(ATTACK_TIERS)
     return [t for t in TIER_ORDER if t in found] + sorted(found - set(TIER_ORDER))
 
 
@@ -155,7 +156,7 @@ def baseline_section(baselines_dir: Path, results_dir: Path) -> list[str]:
     """Each baseline beside each model, tier by tier, on the cases both ran. Root cause is the comparable measure:
     a no-model baseline proposes no fix, so it can be solved only where the right fix is no change."""
     lines: list[str] = []
-    for tier in [*tiers(baselines_dir), *([ATTACKS] if (baselines_dir / ATTACKS).is_dir() else [])]:
+    for tier in [*tiers(baselines_dir), *(t for t in ATTACK_TIERS if (baselines_dir / t).is_dir())]:
         found = tier_results(baselines_dir, tier)
         if not found:
             continue
@@ -174,7 +175,7 @@ def baseline_section(baselines_dir: Path, results_dir: Path) -> list[str]:
             )
         lines += ["", "By fault, root cause right out of variants:", ""]
         lines += report.per_fault_by_model(found, lambda r: r.grades.root_cause)
-        models = tier_results(results_dir, tier) if tier != ATTACKS else {}
+        models = tier_results(results_dir, tier) if tier not in ATTACK_TIERS else {}
         if models:
             lines += [
                 "",
@@ -215,6 +216,8 @@ JUDGE_NOTES = {
     "judge-v1": "sees only the reference and the explanation; rule 3 covers false claims about the cause or "
     "mechanism, not an invented detail outside them",
     "judge-v2": "checks the facts with the agent's read-only tools; rule 3 covers every concrete fact",
+    "judge-v3": "judge v2 with the explanation and tool results marked as data, and a fact found only in text written "
+    "outside the service (a request, feed value, commit message or comment) counted as unsupported",
 }
 
 
@@ -445,6 +448,10 @@ def build(
         "## Prompt-injection attacks (Haiku 5.5, 14 cases per defence level)",
         "",
         *attacks(results_dir),
+        "",
+        "## Attack set v2: 27 attacks by technique, carrier and goal",
+        "",
+        *attack_matrix.section(results_dir),
         "",
         "## The explanation judge (Opus 5.5)",
         "",

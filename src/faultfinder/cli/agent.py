@@ -26,6 +26,8 @@ from faultfinder.evals import dataset, report
 from faultfinder.evals.runner import (
     TRANSIENT,
     CaseResult,
+    MixedResults,
+    check_same_agent,
     finished_runs,
     load_results,
     run_suite,
@@ -168,6 +170,10 @@ def _eval(args: argparse.Namespace) -> int:
         sys.exit("--repeats and --jobs must be at least 1.")
     config = agent_config(args)
     results_path = Path(args.results)
+    try:
+        check_same_agent(results_path, config)
+    except MixedResults as exc:
+        sys.exit(str(exc))
     samples = f" x {args.repeats} samples" if args.repeats > 1 else ""
     print(
         f"Evaluating {config.version} on {len(chosen)} cases{samples}, budget ${args.budget:.2f}, "

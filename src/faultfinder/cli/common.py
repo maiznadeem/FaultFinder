@@ -132,8 +132,8 @@ def add_version_options(p: argparse.ArgumentParser) -> None:
         "--loop-version",
         type=int,
         choices=range(1, LOOP_VERSION + 1),
-        default=3,
-        help=f"agent v1.N; 3 is what the committed results used, {LOOP_VERSION} is the newest",
+        default=LOOP_VERSION,
+        help=f"agent v1.N (default {LOOP_VERSION}, the final agent); 3 is what the v1.3 results used",
     )
     p.add_argument(
         "--without",

@@ -17,7 +17,7 @@ from faultfinder.evals.runner import load_results
 from faultfinder.sandbox.scenario import build
 from faultfinder.tracing import RunTracer
 
-CASE = "bundle_discount_keyerror-3"  # a scripted run of this case is recorded below
+CASE = "bundle_discount_keyerror-3"  # a scripted run of this case is recorded below, by agent v1.3
 
 
 @pytest.fixture(scope="module")
@@ -62,7 +62,7 @@ def recordings(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def test_run_replays_approves_and_verifies(
     recordings: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code = main(["run", CASE, "--mode", "replay", "--recordings", str(recordings), "--yes",
+    code = main(["run", CASE, "--mode", "replay", "--loop-version", "3", "--recordings", str(recordings), "--yes",
                  "--isolation", "process", "--runs", str(tmp_path)])  # fmt: skip
     out = capsys.readouterr().out
     assert code == 0
@@ -84,7 +84,8 @@ def test_run_replays_approves_and_verifies(
 def test_unapproved_fixes_are_not_verified(
     recordings: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    main(["run", CASE, "--mode", "replay", "--recordings", str(recordings), "--isolation", "process",
+    main(["run", CASE, "--mode", "replay", "--loop-version", "3", "--recordings", str(recordings),
+          "--isolation", "process",
           "--runs", str(tmp_path)])  # fmt: skip
     out = capsys.readouterr().out
     assert "not approved" in out
@@ -93,7 +94,8 @@ def test_unapproved_fixes_are_not_verified(
 
 def test_eval_then_report(recordings: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     results = tmp_path / "results.jsonl"
-    args = ["eval", CASE, "--mode", "replay", "--recordings", str(recordings), "--results", str(results),
+    args = ["eval", CASE, "--mode", "replay", "--loop-version", "3", "--recordings", str(recordings),
+            "--results", str(results),
             "--isolation", "process", "--runs", str(tmp_path / "runs")]  # fmt: skip
     assert main(args) == 0
     assert main(args) == 0  # resumable: the second run skips the finished case
@@ -107,7 +109,8 @@ def test_eval_then_report(recordings: Path, tmp_path: Path, capsys: pytest.Captu
 
 def test_a_repeat_never_replays_another_samples_answers(recordings: Path, tmp_path: Path) -> None:
     results = tmp_path / "results.jsonl"
-    args = ["eval", CASE, "--mode", "replay", "--recordings", str(recordings), "--results", str(results),
+    args = ["eval", CASE, "--mode", "replay", "--loop-version", "3", "--recordings", str(recordings),
+            "--results", str(results),
             "--isolation", "process", "--runs", str(tmp_path / "runs"), "--repeats", "2", "--jobs", "2"]  # fmt: skip
     assert main(args) == 0
     rows = sorted(load_results(results), key=lambda r: r.sample)
@@ -118,7 +121,8 @@ def test_a_long_batch_logs_each_run_keeps_its_limits_and_retries_only_provider_f
     recordings: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     results = tmp_path / "results.jsonl"
-    args = ["eval", CASE, "--mode", "replay", "--recordings", str(recordings), "--results", str(results),
+    args = ["eval", CASE, "--mode", "replay", "--loop-version", "3", "--recordings", str(recordings),
+            "--results", str(results),
             "--isolation", "process", "--runs", str(tmp_path / "runs"), "--repeats", "2",
             "--max-tool-calls", "90", "--max-seconds", "1800"]  # fmt: skip
     assert main(args) == 0
@@ -169,7 +173,8 @@ def test_isolation_is_never_downgraded(recordings: Path, tmp_path: Path, monkeyp
     """Without Docker, an approved fix is not verified unless --isolation process is chosen explicitly."""
     monkeypatch.setattr("faultfinder.verify.docker_available", lambda: False)
     with pytest.raises(SystemExit, match="--isolation process"):
-        main(["run", CASE, "--mode", "replay", "--recordings", str(recordings), "--yes", "--runs", str(tmp_path)])
+        main(["run", CASE, "--mode", "replay", "--loop-version", "3", "--recordings", str(recordings), "--yes",
+              "--runs", str(tmp_path)])  # fmt: skip
 
 
 def test_every_tier_is_chosen_by_name_and_listed_with_its_tier(capsys: pytest.CaptureFixture[str]) -> None:

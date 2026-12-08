@@ -181,6 +181,24 @@ a dropped connection). Every other status, a decline or a spent budget included,
 RunKey = tuple[str, int]  # (case id, sample)
 
 
+class MixedResults(ValueError):
+    """A results file holds another agent's rows; resuming into it would mix two agents in one file."""
+
+
+def check_same_agent(path: Path, config: AgentConfig) -> None:
+    """Raise ``MixedResults`` if ``path`` holds rows of any agent other than ``config``'s.
+
+    The agent string names the model, effort, prompt and loop versions, the features switched off, the limits and
+    the defence, so a resume under any other of these would otherwise skip the stored runs as if they were its own.
+    """
+    others = sorted({row.agent for row in load_results(path)} - {config.version})
+    if others:
+        raise MixedResults(
+            f"{path} holds results of {', '.join(others)}, and this run is {config.version}. A results file holds "
+            "one agent; write to a new file."
+        )
+
+
 def finished_runs(path: Path, *, retry: bool = False) -> tuple[set[RunKey], set[RunKey]]:
     """The runs a resume skips, and the runs it repeats because they ended in a transient failure (only when
     ``retry``). Without ``retry`` every stored row counts as finished, as it always has."""
@@ -250,7 +268,9 @@ def run_suite(
 
     On Ctrl-C the runs still going are abandoned: nothing of theirs reaches the results file, so a resume
     runs them again. A run that raises stops new runs from starting and is raised once the others finish.
+    A file that holds another agent's rows is refused (``MixedResults``) before anything runs.
     """
+    check_same_agent(results_path, config)
     done, again = finished_runs(results_path, retry=retry_errors)
     todo = deque((case, sample) for sample in range(repeats) for case in cases if (case.id, sample) not in done)
     if skipped := len(cases) * repeats - len(todo):
