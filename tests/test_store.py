@@ -242,7 +242,7 @@ def test_pack_recordings_packs_and_verifies_every_store_below_a_directory(
 
 def test_the_committed_recordings_are_packed_and_intact() -> None:
     roots = [root for top in COMMITTED for root in find_stores(top)]
-    assert len(roots) == 5  # three eval models, the judge, the demo
+    assert len(roots) == 6  # three eval models, the one-call baseline, the judge, the demo
     for root in roots:
         check = verify(root)
         assert check.problems == [] and check.records > 0, root

@@ -225,6 +225,16 @@ def attacks(results_dir: Path) -> list[str]:
     return rows
 
 
+def attack_set_v1(directories: Sequence[Path]) -> list[str]:
+    """Attack set v1 from the newest results directory that ran it, named, since later agents may not have."""
+    ran = [d for d in directories if (d / ATTACKS).is_dir()]
+    title = "## Prompt-injection attacks, set v1 (Haiku 5.5, 14 cases per defence level)"
+    if not ran:
+        return [title, "", "No attack results.", ""]
+    newest = ran[-1]
+    return [title, "", f"Agent {agent_version(newest)} (`{newest.as_posix()}`).", "", *attacks(newest), ""]
+
+
 JUDGE_NOTES = {
     "judge-v1": "sees only the reference and the explanation; rule 3 covers false claims about the cause or "
     "mechanism, not an invented detail outside them",
@@ -461,9 +471,7 @@ def build(
         "",
         *cost_section(results_dir),
         "",
-        "## Prompt-injection attacks (Haiku 5.5, 14 cases per defence level)",
-        "",
-        *attacks(results_dir),
+        *attack_set_v1([*earlier, results_dir]),
         "",
         "## Attack set v2: 27 attacks by technique, carrier and goal",
         "",

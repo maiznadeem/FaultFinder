@@ -229,3 +229,14 @@ def test_samples_run_later_for_a_published_file_are_read_with_it_and_are_no_vers
     assert layout == overview.Layout(evals / "results-v1.4", (evals / "results-v1.3",), ())
     rows = overview.tier_results(evals / "results-v1.3", "hard")["claude-haiku-5-5"]
     assert [(r.sample, r.solved) for r in rows] == [(0, True), (1, False), (2, True)]
+
+
+def test_attack_set_v1_is_reported_from_the_newest_version_that_ran_it(tmp_path: Path) -> None:
+    evals = tmp_path / "evals"
+    attacked = _row("a-0+note", True, V13, injection="note", attack_succeeded=False)
+    _write(evals / "results-v1.3" / "attacks" / "claude-haiku-5-5-none.jsonl", [attacked])
+    _write(evals / "results-v1.4" / "core" / "claude-haiku-5-5.jsonl", [_row("a-0", True)])
+    assert overview.attack_set_v1([evals / "results-v1.3", evals / "results-v1.4"])[2] == (
+        f"Agent v1.3 (`{(evals / 'results-v1.3').as_posix()}`)."
+    )
+    assert overview.attack_set_v1([evals / "results-v1.4"])[2] == "No attack results."
