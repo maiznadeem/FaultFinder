@@ -14,7 +14,15 @@ from faultfinder.agent import budget, prompts
 from faultfinder.agent.audit import Fact, Quote, check, needing_sources
 from faultfinder.agent.compaction import Compactor
 from faultfinder.agent.loop import FEATURES, AgentConfig, Feature, Limits, RunResult, run_agent
-from faultfinder.agent.model import Message, ModelRequest, ModelResponse, TextBlock, ToolResultBlock, ToolUseBlock
+from faultfinder.agent.model import (
+    Message,
+    ModelRequest,
+    ModelResponse,
+    TextBlock,
+    ToolResultBlock,
+    ToolUseBlock,
+    Usage,
+)
 from faultfinder.agent.store import ResponseStore, StoredProvider
 from faultfinder.agent.tools import DiagnosisV2
 from faultfinder.evals import dataset
@@ -118,6 +126,24 @@ def test_at_the_reserve_every_tool_but_the_submission_is_withdrawn(bundle_case: 
     assert (result.status, result.forced_landing) == ("diagnosed", True)
     withdrawn = result.messages[-1].content[0]
     assert isinstance(withdrawn, ToolResultBlock) and withdrawn.is_error and "withdrawn" in withdrawn.content
+
+
+def test_spend_lands_the_run_when_three_more_turns_would_not_fit(bundle_case: Case3) -> None:
+    """Regression: a Sonnet pilot run spent its $1 at 48 of 60 tool calls and never submitted."""
+    _, incident, truth = bundle_case
+    pricey = Usage(input_tokens=200_000, output_tokens=1_000)  # $0.42 a turn on Sonnet 5.5
+    provider = ScriptedProvider(
+        [
+            reply(call("list_deploys", "t1"), usage=pricey),
+            reply(call("submit_diagnosis", "t2", **_diagnosis(truth, "KeyError.")), usage=pricey),
+        ]
+    )
+    tracer = RunTracer(None, run_id="spend")
+    config = AgentConfig(loop_version=4, features=("landing",), limits=Limits(max_cost_usd=1.0))
+    result = run_agent(incident, provider, config, tracer)
+    tracer.close()
+    assert _tool_names(provider.requests[1]) == ["submit_diagnosis", "decline_diagnosis"]
+    assert (result.status, result.forced_landing) == ("diagnosed", True)
 
 
 def test_a_forced_landing_can_decline_and_says_why(bundle_case: Case3) -> None:

@@ -282,8 +282,13 @@ class _Run:
         """Text added after a turn's tool results: the landing order once, then what is left."""
         calls_left = self.limits.max_tool_calls - self.tool_calls
         turns_left = self.limits.max_turns - self.turns
+        usd_left, usd_per_turn = self.limits.max_cost_usd - self.spent, self.spent / max(self.turns, 1)
         out: list[Block] = []
-        if self.config.has("landing") and not self.landed and budget.must_land(calls_left, turns_left):
+        if (
+            self.config.has("landing")
+            and not self.landed
+            and budget.must_land(calls_left, turns_left, usd_left, usd_per_turn)
+        ):
             self.landed = True
             out.append(TextBlock(text=budget.LANDING))
         if self.config.has("budget"):

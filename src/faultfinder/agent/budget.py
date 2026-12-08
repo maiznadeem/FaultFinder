@@ -6,10 +6,10 @@ submitted, even when it had found the cause. Two separate switches address that:
 - ``budget``: the model is told what it has left, in tool calls and turns, at the start and after every turn.
   Money and time are left out. Spend follows from the calls and turns; wall time differs from run to run, so
   putting it in a request would stop recorded runs from replaying.
-- ``landing``: when what is left falls to a small reserve, every tool except the submission is withdrawn and
-  the model is told to submit its best-supported diagnosis and say what it could not confirm, or to decline.
-  A forced wrong answer is worse than none in production, so declining is a first-class outcome, counted
-  apart from both.
+- ``landing``: when what is left (tool calls, turns or spend) falls to a small reserve, every tool except the
+  submission is withdrawn and the model is told to submit its best-supported diagnosis and say what it could not
+  confirm, or to decline. A forced wrong answer is worse than none in production, so declining is a first-class
+  outcome, counted apart from both.
 """
 
 from __future__ import annotations
@@ -45,8 +45,12 @@ def left(tool_calls_left: int, turns_left: int) -> str:
     return f"Budget left: {max(tool_calls_left, 0)} tool calls, {max(turns_left, 0)} turns."
 
 
-def must_land(tool_calls_left: int, turns_left: int) -> bool:
-    return tool_calls_left <= RESERVE_TOOL_CALLS or turns_left <= RESERVE_TURNS
+def must_land(tool_calls_left: int, turns_left: int, usd_left: float, usd_per_turn: float) -> bool:
+    """Spend counts too: the reserve is three turns at this run's average cost. It is computed from recorded
+    usage, so a replay lands at the same turn; it never appears in the text the model sees."""
+    return (
+        tool_calls_left <= RESERVE_TOOL_CALLS or turns_left <= RESERVE_TURNS or usd_left <= RESERVE_TURNS * usd_per_turn
+    )
 
 
 LANDING = (
