@@ -123,6 +123,27 @@ class ResponseStore:
             else:
                 return
 
+    def add(self, request: ModelRequest, response: ModelResponse) -> None:
+        """``put``, unless the store already holds a response for the request: then the first one stays.
+
+        The file is linked into place, which fails if it exists, so of two runs writing one key at once exactly one
+        wins, whatever the order of their writes.
+        """
+        if self.get(request) is not None:
+            return
+        path = self.path(request)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as out:
+                out.write(loose_text(response.model_dump(mode="json")))
+                out.flush()
+                os.fsync(out.fileno())
+            with contextlib.suppress(FileExistsError):
+                os.link(temp, path)
+        finally:
+            Path(temp).unlink(missing_ok=True)
+
 
 class StoredProvider:
     """Wraps a provider (or nothing, in replay mode) with a response store."""
@@ -149,12 +170,18 @@ class StoredProvider:
                 )
         assert self.inner is not None
         response = self.inner.complete(request, deadline=deadline)
-        if self.mode in ("record", "cache") and self.store is not None:
+        if self.store is None or self.mode == "live":
+            return response
+        if self.mode == "cache":
+            self.store.add(request, response)  # another run may have answered the same request meanwhile
+        else:
             self.store.put(request, response)
-            # The run acts on the response as the store gives it back, keys sorted, not in the model's own order.
-            # Otherwise text that shows a tool's input (a labels dict in an error) reads differently on replay.
-            return ModelResponse.model_validate_json(loose_text(response.model_dump(mode="json")))
-        return response
+        # The run acts on what its replay will read: the answer the store kept, keys sorted as stored. In the
+        # model's own key order, text that shows a tool's input (a labels dict in an error) reads differently.
+        stored = self.store.get(request)
+        if stored is None:
+            raise RuntimeError(f"the response just stored at {self.store.path(request)} cannot be read back")
+        return stored.model_copy(update={"replayed": False})
 
 
 # The two forms of a response ---------------------------------------------------------------------

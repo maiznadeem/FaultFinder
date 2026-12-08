@@ -139,6 +139,24 @@ def test_a_cached_run_over_packs_writes_loose_and_finds_it(tmp_path: Path) -> No
     assert provider.complete(request(2)).replayed and inner.calls == 1
 
 
+def test_two_runs_that_ask_the_same_thing_at_once_both_act_on_the_answer_kept(tmp_path: Path) -> None:
+    """Two cached runs can miss on one key together and both call the model. The store keeps one answer, so the
+    run whose answer was not kept would miss on replay at its next turn, unless it acts on the kept one."""
+    store = ResponseStore(tmp_path)
+
+    class Raced:
+        name = "raced"
+
+        def complete(self, req: ModelRequest, *, deadline: float | None = None) -> ModelResponse:
+            store.put(req, response("the other run's answer"))  # the other run finishes its call first
+            return response("this run's answer")
+
+    got = StoredProvider("cache", store, Raced()).complete(request(1))
+    kept = store.get(request(1))
+    assert kept is not None and kept.text == "the other run's answer"
+    assert (got.text, got.replayed) == (kept.text, False)  # its own call was paid for
+
+
 def test_a_truncated_or_corrupted_pack_is_reported_not_served(tmp_path: Path) -> None:
     store = ResponseStore(tmp_path)
     for n in range(40):
