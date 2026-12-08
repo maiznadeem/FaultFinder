@@ -4,14 +4,39 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
 from faultfinder.sandbox.telemetry import Telemetry
 
 STEP_MS = 60_000.0
 # p95 latency objectives per route, in ms. Checkout waits on the payment provider, so it gets more room.
-LATENCY_SLO_MS = {"GET /orders": 300.0, "GET /products/{id}": 300.0, "POST /checkout": 3000.0}
+LATENCY_SLO_MS = {
+    "GET /orders": 300.0,
+    "GET /products/{id}": 300.0,
+    "POST /checkout": 3000.0,
+    # The larger shop's routes. Quotes and checkout wait on the carrier, whose international API is slow.
+    "GET /health": 100.0,
+    "GET /products/{id}/reviews": 300.0,
+    "GET /products/{id}/availability": 300.0,
+    "GET /products/{id}/related": 300.0,
+    "GET /account/points": 300.0,
+    "GET /account/preferences": 300.0,
+    "POST /account/preferences": 300.0,
+    "GET /returns": 300.0,
+    "POST /returns": 500.0,
+    "GET /giftcards/{code}": 300.0,
+    "GET /feeds/products": 1000.0,
+    "POST /reviews": 500.0,
+    "GET /search": 400.0,
+    "POST /cart/quote": 3000.0,
+    "GET /wishlist": 300.0,
+    "POST /wishlist": 300.0,
+    "GET /wishlist/shared/{token}": 300.0,
+    "GET /account": 300.0,
+    "POST /webhooks/carrier": 500.0,
+    "GET /admin/reports/daily": 5000.0,
+}
 
 
 def _percentile(values: list[float], q: float) -> float:
@@ -144,6 +169,67 @@ def build_series(telemetry: Telemetry, end_ms: float) -> list[Series]:
             per_minute([(t, float(d)) for t, d in telemetry.queue_depth], "last"),
         )
     )
+    out.extend(_larger_shop_series(telemetry, per_minute))
+    return out
+
+
+def _larger_shop_series(
+    telemetry: Telemetry, per_minute: Callable[[Iterable[tuple[float, float]], str], tuple[float | None, ...]]
+) -> list[Series]:
+    """The carrier, partner and outbox metrics. The small shop records none of these, so it gets no such series."""
+    out: list[Series] = []
+    for service in sorted({s for *_, s in telemetry.carrier}):
+        calls = [(t, lat) for t, lat, _, s in telemetry.carrier if s == service]
+        out.append(
+            Series(
+                "carrier_latency_p95",
+                (("service", service),),
+                "ms",
+                "p95 shipping carrier rating latency",
+                per_minute(calls, "0.95"),
+            )
+        )
+        out.append(
+            Series(
+                "carrier_latency_p50",
+                (("service", service),),
+                "ms",
+                "p50 shipping carrier rating latency",
+                per_minute(calls, "0.5"),
+            )
+        )
+    if telemetry.carrier:
+        out.extend(
+            Series(
+                "carrier_calls",
+                (("outcome", outcome),),
+                "calls/min",
+                "Shipping carrier rating calls per minute",
+                per_minute([(t, 1.0) for t, _, o, _ in telemetry.carrier if o == outcome], "count"),
+            )
+            for outcome in ("ok", "timeout", "error")
+        )
+    if telemetry.partners:
+        out.extend(
+            Series(
+                "partner_calls",
+                (("outcome", outcome),),
+                "calls/min",
+                "Partner webhook deliveries per minute",
+                per_minute([(t, 1.0) for t, _, o in telemetry.partners if o == outcome], "count"),
+            )
+            for outcome in ("ok", "timeout")
+        )
+    if telemetry.outbox_depth:
+        out.append(
+            Series(
+                "outbox_depth",
+                (),
+                "events",
+                "Partner events waiting in the outbox",
+                per_minute([(t, float(d)) for t, d in telemetry.outbox_depth], "last"),
+            )
+        )
     return out
 
 
@@ -207,6 +293,15 @@ def evaluate_alerts(series: list[Series], from_minute: int = 0) -> list[Alert]:
                 "QueueBacklog",
                 (from_minute + i + 1) * STEP_MS,
                 f"more than 100 jobs waiting for 2 minutes (last minute: {depth[i]:.0f})",
+            )
+        )
+    outbox = by_key.get("outbox_depth")  # the larger shop only
+    if outbox is not None and (i := _sustained(outbox.points, 300.0, 2)) is not None:
+        alerts.append(
+            Alert(
+                "OutboxBacklog",
+                (from_minute + i + 1) * STEP_MS,
+                f"more than 300 partner events waiting for 2 minutes (last minute: {outbox.points[i]:.0f})",
             )
         )
     return sorted(alerts, key=lambda a: a.fired_ms)

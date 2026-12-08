@@ -36,7 +36,12 @@ otlp = ["opentelemetry-exporter-otlp-proto-http>=1.46.1"]
 faultfinder = "faultfinder.cli:main"
 
 [tool.uv.build-backend]
-source-include = ["src/faultfinder/sandbox/shop/**/*.sql", "src/faultfinder/sandbox/shop/**/*.toml"]
+source-include = [
+    "src/faultfinder/sandbox/shop/**/*.sql",
+    "src/faultfinder/sandbox/shop/**/*.toml",
+    "src/faultfinder/sandbox/bigshop/**/*.sql",
+    "src/faultfinder/sandbox/bigshop/**/*.toml",
+]
 
 [tool.ruff]
 line-length = 120
@@ -65,3 +70,4 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+markers = ["slow: simulator-heavy; runs on main, not in the fast set"]

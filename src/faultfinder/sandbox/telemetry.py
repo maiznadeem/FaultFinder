@@ -67,6 +67,10 @@ class Telemetry:
     pool: list[tuple[float, int, int]] = field(default_factory=list)
     payments: list[tuple[float, float, str]] = field(default_factory=list)
     queue_depth: list[tuple[float, int]] = field(default_factory=list)
+    # The larger shop only; empty for the small one, whose metrics therefore stay exactly as they were.
+    carrier: list[tuple[float, float, str, str]] = field(default_factory=list)  # (time, latency, outcome, service)
+    partners: list[tuple[float, float, str]] = field(default_factory=list)
+    outbox_depth: list[tuple[float, int]] = field(default_factory=list)
 
     def log(
         self,
@@ -92,3 +96,12 @@ class Telemetry:
 
     def queue_sample(self, t_ms: float, depth: int) -> None:
         self.queue_depth.append((t_ms, depth))
+
+    def carrier_call(self, t_ms: float, latency_ms: float, outcome: str, service: str) -> None:
+        self.carrier.append((t_ms, latency_ms, outcome, service))
+
+    def partner_call(self, t_ms: float, latency_ms: float, outcome: str) -> None:
+        self.partners.append((t_ms, latency_ms, outcome))
+
+    def outbox_sample(self, t_ms: float, depth: int) -> None:
+        self.outbox_depth.append((t_ms, depth))

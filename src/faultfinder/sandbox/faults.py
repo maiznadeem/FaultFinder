@@ -14,10 +14,22 @@ from faultfinder.sandbox.fault_kit import event_is as _event_is
 from faultfinder.sandbox.fault_kit import exception_contains as _exception_contains
 from faultfinder.sandbox.faults_expert import EXPERT_FAULTS
 from faultfinder.sandbox.faults_heldout import HELDOUT_FAULTS
+from faultfinder.sandbox.faults_minefield import MINEFIELD_FAULTS
 from faultfinder.sandbox.platform import Outage
 from faultfinder.sandbox.telemetry import LogLine
 
-__all__ = ["CATALOGUE", "CORE", "EXPERT", "HARD", "HELDOUT", "CauseKind", "Fault", "FaultCommit", "FaultPlan"]
+__all__ = [
+    "CATALOGUE",
+    "CORE",
+    "EXPERT",
+    "HARD",
+    "HELDOUT",
+    "MINEFIELD",
+    "CauseKind",
+    "Fault",
+    "FaultCommit",
+    "FaultPlan",
+]
 
 
 def _slow_orders(line: LogLine) -> bool:
@@ -554,9 +566,11 @@ CATALOGUE: dict[str, Fault] = {
         REFACTOR_HIDES_FAULT,
         *EXPERT_FAULTS,
         *HELDOUT_FAULTS,
+        *MINEFIELD_FAULTS,
     )
 }
 CORE = sorted(f.id for f in CATALOGUE.values() if f.tier == "core")
 HARD = sorted(f.id for f in CATALOGUE.values() if f.tier == "hard")
 EXPERT = sorted(f.id for f in CATALOGUE.values() if f.tier == "expert")
 HELDOUT = sorted(f.id for f in CATALOGUE.values() if f.tier == "heldout")
+MINEFIELD = sorted(f.id for f in CATALOGUE.values() if f.tier == "minefield")

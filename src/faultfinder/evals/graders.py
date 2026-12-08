@@ -27,15 +27,24 @@ exactly as before:
   not part of "solved".
 - **mitigations** (``Fault.mitigation_ok``): for an outside cause where a code change can genuinely
   hold the service up, proposing one is allowed, and it must then pass verification.
+
+The minefield tier adds one more, also empty for every older fault:
+- **metric evidence** (``Fault.evidence_metrics``): a reading of a named metric at or after the fault
+  began grounds a diagnosis as a log line does. A pilot run named the right deploy and backed it with the
+  latency and queries-per-request series alone, which is the natural evidence for a latency fault.
 """
 
 from __future__ import annotations
+
+import re
 
 from pydantic import BaseModel
 
 from faultfinder.agent.tools import Diagnosis
 from faultfinder.sandbox.faults import CauseKind
+from faultfinder.sandbox.metrics import STEP_MS
 from faultfinder.sandbox.scenario import GroundTruth
+from faultfinder.sandbox.telemetry import EPOCH
 from faultfinder.verify import Verdict
 
 
@@ -61,6 +70,21 @@ def _points_at_change(kind: str, ref: str, deploys: frozenset[str], culprit_file
     if kind == "deploy":
         return ref in deploys
     return kind == "code" and ref.split(":", maxsplit=1)[0] in culprit_files
+
+
+_METRIC_REF = re.compile(r"^(\w+)(?:\{[^}]*\})?@(\d{1,2}):(\d{2})")
+
+
+def _symptom_metric(ref: str, truth: GroundTruth) -> bool:
+    """A metric reading the fault counts as evidence (``Fault.evidence_metrics``), taken at or after it began.
+
+    Only minefield faults name any; there a latency fault's best evidence is often its latency series.
+    """
+    m = _METRIC_REF.match(ref)
+    if not m or m.group(1) not in truth.fault.evidence_metrics:
+        return False
+    minute = (int(m.group(2)) - EPOCH.hour) * 60 + int(m.group(3))
+    return (minute + 1) * STEP_MS > truth.fault_at_ms
 
 
 def mitigation_needs_verifying(truth: GroundTruth) -> bool:
@@ -93,6 +117,7 @@ def grade(diagnosis: Diagnosis | None, truth: GroundTruth, verdict: Verdict | No
     for item in diagnosis.evidence:
         ref = item.ref.strip()
         if item.kind == "metric":
+            cited_log = cited_log or _symptom_metric(ref, truth)
             continue
         checked += 1
         if item.kind == "log" and ref.isdigit() and int(ref) in truth.evidence_log_ids:
