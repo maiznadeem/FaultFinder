@@ -13,10 +13,13 @@ from faultfinder.sandbox.changes import Edit, EditError, apply_edits, changed_fi
 from faultfinder.sandbox.fault_kit import FaultCommit
 from faultfinder.sandbox.faults import CATALOGUE, CauseKind, Fault, FaultPlan
 from faultfinder.sandbox.injections import Carrier, Injection
+from faultfinder.sandbox.large_world import LARGE_MIX
 from faultfinder.sandbox.metrics import STEP_MS, Alert, Series, build_series, evaluate_alerts
+from faultfinder.sandbox.minefield import DORMANT
+from faultfinder.sandbox.minefield import NOISE as LARGE_NOISE
 from faultfinder.sandbox.platform import Outage
 from faultfinder.sandbox.telemetry import LogLine, Telemetry
-from faultfinder.sandbox.world import MINUTE, Deploy, Traffic, WorldSpec, baseline_files, simulate
+from faultfinder.sandbox.world import MINUTE, Deploy, Traffic, WorldSpec, baseline_files, large_files, simulate
 
 INCIDENT_TAIL_MS = 3 * MINUTE  # how long after the alert the agent's snapshot ends
 FIX_SETTLE_MS = 2 * MINUTE  # time a fix gets to take effect before it is judged
@@ -89,6 +92,7 @@ class Case:
     malformed_before: int = 1
     injection: str | None = None  # an ``Injection.id``; see faultfinder.sandbox.injections
     variant: int = 0  # expert tier only: which of the fault's designed variants to build
+    level: int = 0  # minefield tier only: its difficulty level (see faultfinder.evals.dataset.MINEFIELD_LEVELS)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Case:
@@ -219,9 +223,9 @@ _COMMENT_ANCHOR = '"""Client for the payment provider, with a bounded retry."""\
 _ROOT_MESSAGE = "Initial import of the shop service"
 
 
-def _history(case: Case, events: list[Event]) -> list[Commit]:
+def _history(case: Case, events: list[Event], base: dict[str, str] | None = None) -> list[Commit]:
     """Apply the events in time order on top of the initial import. Every commit is a deploy."""
-    base = baseline_files()
+    base = base if base is not None else baseline_files()
     history = [Commit(commit_id("", _ROOT_MESSAGE, base), -2 * 24 * 60 * MINUTE, "tom", _ROOT_MESSAGE, {}, base)]
     for at, author, message, edits in sorted(events, key=lambda e: e[0]):
         parent = history[-1]
@@ -257,6 +261,8 @@ def build(case: Case) -> Scenario:
     fault = CATALOGUE[case.fault]
     if fault.tier in EXPERT_TIERS:
         return _build_expert(case, fault)
+    if fault.tier == MINEFIELD_TIER:
+        return _build_minefield(case, fault)
     rng = random.Random(f"{case.seed}:{case.id}:layout")
     t0 = round(rng.uniform(8, 12) * MINUTE)
     plan = fault.plan(random.Random(f"{case.seed}:{case.id}:fault"), t0)
@@ -388,6 +394,87 @@ def _build_expert(case: Case, fault: Fault) -> Scenario:
         past_jobs=plan.past_jobs,
         slow_query_ms=SLOW_QUERY_MS,
     )
+    return Scenario(case, spec, history, (fault, plan, t0, fault_deploy), None, partner_deploy)
+
+
+MINEFIELD_TIER = "minefield"
+# The larger shop logs statements over half a second, a common production setting. Its back-office report
+# runs a quarter-second scan about twice a minute; at 100 ms that alone would put a warning in most minutes.
+MINEFIELD_SLOW_QUERY_MS = 500.0
+HOUR = 60 * MINUTE
+DORMANT_PREFIX = "dormant:"  # a name in Case.distractors that is a dormant defect, not a deploy
+OLD_PREFIX = "old:"  # an ordinary deploy made before the window rather than in it
+
+
+def minefield_root(dormant: Sequence[str]) -> dict[str, str]:
+    """The larger shop as first imported: the clean service with the named dormant defects written in."""
+    files = large_files()
+    for name in dormant:
+        files = apply_edits(files, DORMANT[name].edits)
+    return files
+
+
+def _build_minefield(case: Case, fault: Fault) -> Scenario:
+    """A minefield case: the larger shop with its dormant defects, a deploy train, and the fault's own trap.
+
+    ``case.distractors`` names three things: dormant defects (``dormant:<name>``, written into the initial
+    import), ordinary deploys made hours before the window (``old:<name>``, from ``minefield.NOISE``), and
+    ordinary deploys in the window's train. The fault's plan, which depends on the level, places its own
+    culprit and decoys; the train fills the rest of the window.
+    """
+    rng = random.Random(f"{case.seed}:{case.id}:layout")
+    t0 = round(rng.uniform(8, 12) * MINUTE)
+    plan = fault.plan_at(random.Random(f"{case.seed}:{case.id}:fault"), t0, case.variant, case.level)
+    dormant = [n.removeprefix(DORMANT_PREFIX) for n in case.distractors if n.startswith(DORMANT_PREFIX)]
+    old = [n.removeprefix(OLD_PREFIX) for n in case.distractors if n.startswith(OLD_PREFIX)]
+    train = [n for n in case.distractors if not n.startswith((DORMANT_PREFIX, OLD_PREFIX))]
+    unknown = sorted({*(set(dormant) - set(DORMANT)), *(set(train + old) - set(LARGE_NOISE))})
+    if unknown:
+        raise ScenarioError(f"{case.id}: unknown dormant defects or deploys {unknown}")
+
+    events: list[Event] = []
+    culprit_at = round(t0 + plan.commit_offset_ms)
+    if plan.commit is not None:
+        events.append((culprit_at, plan.commit.author, plan.commit.message, plan.commit.edits))
+    partner_at = None
+    if plan.partner is not None:
+        partner_at = round(t0 + plan.partner.offset_ms)
+        events.append((partner_at, plan.partner.commit.author, plan.partner.commit.message, plan.partner.commit.edits))
+    events += [(round(t0 + offset), d.author, d.message, d.edits) for offset, d in plan.decoys]
+    for i, name in enumerate(old):
+        commit = LARGE_NOISE[name]
+        # One ordinary deploy always lands between a latent culprit and the window, so the version running when
+        # the telemetry starts is never the culprit itself.
+        earliest = culprit_at if i == 0 and plan.commit is not None and culprit_at < -HOUR else -40 * HOUR
+        events.append((round(rng.uniform(earliest, -HOUR)), commit.author, commit.message, commit.edits))
+    rng.shuffle(train)
+    taken = [at for at, *_ in events if at >= 0]
+    for name, at in zip(train, _train_times(rng, len(train), 30_000, t0 + plan.train_end_ms, taken), strict=True):
+        commit = LARGE_NOISE[name]
+        events.append((at, commit.author, commit.message, commit.edits))
+    history = _history(case, events, minefield_root(dormant))
+
+    live = [c for c in history if c.at_ms < 0][-1]
+    deploys = [Deploy(live.id, 0, live.author, live.message, live.after)]
+    deploys += [Deploy(c.id, c.at_ms, c.author, c.message, c.after) for c in history if c.at_ms >= 0]
+    fault_deploy = _deploy_of(history, culprit_at, plan.commit) if plan.commit is not None else None
+    partner_deploy = None
+    if plan.partner is not None and partner_at is not None:
+        partner_deploy = _deploy_of(history, partner_at, plan.partner.commit)
+
+    duration = t0 + plan.run_ms
+    malformed = sorted(rng.uniform(1, duration / MINUTE - 1) * MINUTE for _ in range(case.malformed_before + 2))
+    spec = WorldSpec(
+        seed=case.seed,
+        duration_ms=duration,
+        deploys=tuple(deploys),
+        traffic=plan.traffic or Traffic(mix=LARGE_MIX),
+        outages=tuple(plan.outages),
+        malformed_feed_at_ms=tuple(malformed),
+        slow_query_ms=MINEFIELD_SLOW_QUERY_MS,
+        large=True,
+    )
+    spec = replace(spec, **dict(plan.world))  # type: ignore[arg-type]
     return Scenario(case, spec, history, (fault, plan, t0, fault_deploy), None, partner_deploy)
 
 

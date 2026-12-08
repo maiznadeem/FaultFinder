@@ -62,6 +62,7 @@ class FaultPlan:
     past_jobs: int = 0
     run_ms: float = 15 * MINUTE  # how long the world runs after t0
     train_end_ms: float = 6 * MINUTE  # the background deploy train runs until t0 plus this
+    world: tuple[tuple[str, object], ...] = ()  # minefield only: WorldSpec fields to set, such as data sizes
 
 
 PlanFn = Callable[[random.Random, float], FaultPlan]
@@ -85,6 +86,14 @@ class Fault:
     also_kinds: tuple[CauseKind, ...] = ()  # other cause kinds that describe the same culprit change fairly
     mitigation_ok: bool = False  # an outside cause where a code change is also accepted, if it verifies
     noise_excludes: frozenset[str] = field(default_factory=frozenset)  # background commits that clash with it
+    # Minefield only: metrics whose reading, at or after the fault time, is evidence as good as a log line
+    # (a latency fault's latency and queries per request). Empty for every older fault.
+    evidence_metrics: tuple[str, ...] = ()
+    # Minefield only: a plan that also takes the case's level, for faults whose culprit moves with the level.
+    level_plan: Callable[[random.Random, float, int, int], FaultPlan] | None = None
+
+    def plan_at(self, rng: random.Random, t0: float, variant: int, level: int) -> FaultPlan:
+        return self.level_plan(rng, t0, variant, level) if self.level_plan else self.plan_for(rng, t0, variant)
 
     def plan_for(self, rng: random.Random, t0: float, variant: int) -> FaultPlan:
         return self.variant_plan(rng, t0, variant) if self.variant_plan is not None else self.plan(rng, t0)
