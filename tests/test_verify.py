@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import os
+import subprocess
 
 import pytest
 
 from faultfinder.sandbox.changes import Edit
 from faultfinder.sandbox.scenario import Case
-from faultfinder.verify import IsolationUnavailable, scrubbed_env, verify_isolated
+from faultfinder.verify import IsolationUnavailable, read_verdict, scrubbed_env, verify_isolated
 
 CASE = Case("verify", "bundle_discount_keyerror", seed=11, distractors=("document_cache_ttl", "log_charge_amount"))
 FIX = Edit(path="shop/api.py", old="BUNDLE_DISCOUNT_PCT[len(items)]", new="BUNDLE_DISCOUNT_PCT.get(len(items), 0)")
@@ -63,3 +64,10 @@ def test_docker_isolation_verifies_a_fix_without_network() -> None:
     verdict = verify_isolated(CASE, [FIX], isolation="docker")
     assert verdict.applied and verdict.healthy, verdict.detail
     assert verdict.isolation == "docker"
+
+
+def test_the_isolation_level_is_the_parents_not_what_the_worker_claims() -> None:
+    claim = '{"applied": true, "healthy": true, "detail": "ok", "isolation": "docker"}'
+    done = subprocess.CompletedProcess(args=[], returncode=0, stdout=f"n0nce {claim}\n", stderr="")
+    verdict = read_verdict(done, "n0nce", "process")
+    assert (verdict.healthy, verdict.isolation) == (True, "process")

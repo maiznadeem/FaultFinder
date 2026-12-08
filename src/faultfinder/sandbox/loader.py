@@ -7,7 +7,8 @@ paths and line numbers the agent can read with its code tools.
 Shop code may come from a model's proposed fix, so before it runs it must pass four limits:
 
 1. A syntax check rejects access to private or introspection attributes (``x._db``, ``__class__``,
-   ``gi_frame``, ``f_globals``, ...) and dunder string keys, the usual routes out of a namespace.
+   ``gi_frame``, ``f_globals``, ...), also inside format strings, and dunder string keys, the usual
+   routes out of a namespace.
 2. Imports are limited to a few modules, and each one is a facade holding only the names the shop
    needs, so ``json.codecs`` or ``typing.sys`` are not there to reach.
 3. Builtins that reach outside the process or around the syntax check (``open``, ``exec``,
@@ -32,6 +33,8 @@ import itertools
 import json
 import linecache
 import math
+import re
+import string
 import sys
 import types
 import typing
@@ -40,6 +43,7 @@ from typing import Any
 
 _PACKAGE = "shop"
 _counter = itertools.count()
+_FIELD_ATTRIBUTE = re.compile(r"\.\s*([^.\[\s]+)")  # each ".name" in a format field such as "0.a[1].b"
 
 _INTROSPECTION_ATTRS = frozenset(
     {
@@ -106,11 +110,27 @@ def _restricted(name: str) -> bool:
     return name.startswith("_") or name in _INTROSPECTION_ATTRS
 
 
+def _format_attribute(text: str) -> str | None:
+    """A restricted attribute that ``text`` would read if used as a format string (``"{0.__class__}".format(x)``)."""
+    try:
+        fields = [(name, spec) for _, name, spec, _ in string.Formatter().parse(text) if name is not None]
+    except ValueError:  # not a valid format string, so ``format`` would raise before reading anything
+        return None
+    for name, spec in fields:
+        attributes: list[str] = _FIELD_ATTRIBUTE.findall(name)
+        if bad := next((attr for attr in attributes if _restricted(attr)), None):
+            return bad
+        if spec and (nested := _format_attribute(spec)):  # "{0:{1.__class__}}"
+            return nested
+    return None
+
+
 def check_source(path: str, source: str) -> None:
     """Reject private and introspection attribute access before the code is compiled.
 
     Attribute reads hide in more places than ``x.attr``: ``match`` class patterns read attributes
-    by keyword, and ``from m import name`` is a ``getattr`` on the module. Both are covered.
+    by keyword, ``from m import name`` is a ``getattr`` on the module, and a format string's field
+    (``"{0.__class__}"``) is one too. All are covered.
     """
     tree = ast.parse(source, filename=path)
     for node in ast.walk(tree):
@@ -121,6 +141,8 @@ def check_source(path: str, source: str) -> None:
             bad = f"name {node.id!r}"
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.startswith("__"):
             bad = f"string {node.value!r}"
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and (attr := _format_attribute(node.value)):
+            bad = f"attribute {attr!r} in a format string"
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) and node.name.startswith("__"):
             bad = f"a definition named {node.name!r}"
         elif isinstance(node, ast.Match):

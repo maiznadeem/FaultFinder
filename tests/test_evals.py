@@ -16,6 +16,7 @@ from faultfinder.sandbox.scenario import Case, GroundTruth, Incident, Scenario, 
 from faultfinder.verify import Verdict
 
 Case3 = tuple[Scenario, Incident, GroundTruth]
+MANIFEST = Path(__file__).parents[1] / "evals" / "dataset_manifest.json"
 HEALTHY = Verdict(applied=True, healthy=True, detail="ok", isolation="process")
 
 
@@ -135,7 +136,7 @@ def test_comparison_is_paired_by_case() -> None:
 @pytest.mark.parametrize("variant", [4])
 def test_dataset_matches_its_manifest(variant: int) -> None:
     """Spot-checks one variant of every fault: the simulator still produces the recorded incidents."""
-    manifest = json.loads(Path("evals/dataset_manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     cases = [c for c in dataset.cases() if c.id.endswith(f"-{variant}")]
     assert len(cases) == 7
     for case in cases:
@@ -143,14 +144,14 @@ def test_dataset_matches_its_manifest(variant: int) -> None:
 
 
 def test_every_case_is_in_the_manifest() -> None:
-    manifest = json.loads(Path("evals/dataset_manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     every = dataset.cases() + dataset.injection_cases() + dataset.hard_cases()
     assert sorted(manifest) == sorted(c.id for c in every)
     assert all(Case.from_dict(m["case"]).id == case_id for case_id, m in manifest.items())
 
 
 def test_hard_cases_spot_check_against_the_manifest() -> None:
-    manifest = json.loads(Path("evals/dataset_manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     for case in [c for c in dataset.hard_cases() if c.id.endswith("-1")]:
         assert dataset.fingerprint(case) == manifest[case.id], case.id
 

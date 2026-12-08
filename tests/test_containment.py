@@ -65,6 +65,20 @@ def test_dunder_strings_are_rejected() -> None:
         _run("def run():\n    return {}['__builtins__']\n")
 
 
+@pytest.mark.parametrize(
+    "template",
+    ["{0.__class__}", "{x.__globals__}", "{0.gi_frame.f_back}", "{0.a._db}", "{0:{1.__class__}}", "{0. __class__}"],
+)
+def test_format_strings_cannot_read_restricted_attributes(template: str) -> None:
+    """``str.format`` reads attributes named inside the string, where no attribute node shows them."""
+    with pytest.raises(ForbiddenCode, match="in a format string"):
+        _run(f"def run():\n    return {template!r}.format(0, 0)\n")
+
+
+def test_ordinary_format_strings_still_work() -> None:
+    assert _run("def run():\n    return '{0} {0.real} {x}'.format(5, x='{y.__class__')\n") == "5 5 {y.__class__"
+
+
 def test_match_class_patterns_are_rejected() -> None:
     """``case object(__class__=c)`` reads an attribute without an attribute node."""
     with pytest.raises(ForbiddenCode, match="match statement"):

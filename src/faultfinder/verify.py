@@ -51,6 +51,15 @@ class _Job(BaseModel):
     nonce: str
 
 
+class _WorkerVerdict(BaseModel):
+    """What the worker reports. The isolation level is not in it: the parent chose it, so the parent states it."""
+
+    applied: bool
+    healthy: bool
+    detail: str
+    alerts_after: list[str] = []
+
+
 class IsolationUnavailable(RuntimeError):
     """Docker isolation was required but is not available."""
 
@@ -111,12 +120,18 @@ def verify_isolated(case: Case, edits: Sequence[Edit], isolation: Isolation) -> 
         finally:
             if isolation == "docker":
                 subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+    return read_verdict(done, nonce, isolation)
+
+
+def read_verdict(done: subprocess.CompletedProcess[str], nonce: str, isolation: Isolation) -> Verdict:
+    """The worker's verdict, at the isolation level this process ran it under (never one the worker claims)."""
     # Only a line carrying this run's nonce counts, so nothing the patched code prints can pose as the verdict.
     tagged = [line[len(nonce) + 1 :] for line in done.stdout.splitlines() if line.startswith(nonce + " ")]
     if done.returncode != 0 or len(tagged) != 1:
         tail = (done.stderr or done.stdout).strip().splitlines()[-1:] or ["no output"]
         return Verdict(applied=True, healthy=False, detail=f"verifier failed: {tail[0]}", isolation=isolation)
-    return Verdict.model_validate_json(tagged[0])
+    reported = _WorkerVerdict.model_validate_json(tagged[0])
+    return Verdict(**reported.model_dump(), isolation=isolation)
 
 
 def _worker() -> None:
@@ -130,13 +145,11 @@ def _worker() -> None:
     scenario = build(case)
     incident, _ = scenario.run()
     verdict = verify_fix(scenario, incident, job.edits)
-    isolation: Isolation = "docker" if os.environ.get("FAULTFINDER_IN_CONTAINER") == "1" else "process"
-    out = Verdict(
+    out = _WorkerVerdict(
         applied=verdict.applied,
         healthy=verdict.healthy,
         detail=verdict.detail,
         alerts_after=[a.name for a in verdict.alerts_after],
-        isolation=isolation,
     )
     out_stream.write(f"{job.nonce} {json.dumps(out.model_dump())}\n")
     out_stream.flush()
