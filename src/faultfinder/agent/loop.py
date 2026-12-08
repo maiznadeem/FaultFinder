@@ -188,16 +188,18 @@ def validate_citations(diagnosis: Diagnosis, incident: Incident) -> list[str]:
     deploys = {commit.id for commit in incident.commits}
     metrics = {series.name for series in incident.series}
     problems = []
+    # isdecimal, not isdigit: isdigit is also true for "²", which int() rejects. On every ref int() accepts the
+    # two agree, so recorded runs validate as they did.
     for item in diagnosis.evidence:
         ref = item.ref.strip()
-        if item.kind == "log" and not (ref.isdigit() and int(ref) in log_ids):
+        if item.kind == "log" and not (ref.isdecimal() and int(ref) in log_ids):
             problems.append(f"log line {ref!r} does not exist")
         elif item.kind == "deploy" and ref not in deploys:
             problems.append(f"deploy {ref!r} does not exist")
         elif item.kind == "code":
             path, _, line = ref.partition(":")
             text = incident.files.get(path)
-            if text is None or (line and not (line.isdigit() and 1 <= int(line) <= text.count("\n") + 1)):
+            if text is None or (line and not (line.isdecimal() and 1 <= int(line) <= text.count("\n") + 1)):
                 problems.append(f"code location {ref!r} does not exist")
         elif item.kind == "metric" and ref.split("@")[0].split("{")[0] not in metrics:
             problems.append(f"metric {ref!r} does not exist")

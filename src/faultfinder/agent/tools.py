@@ -53,6 +53,9 @@ def parse_clock(value: str, incident: Incident) -> float:
     ms = h * 3_600_000 + m * 60_000 + s * 1000 - base
     if not 0 <= ms <= incident.now_ms + STEP_MS:
         raise ToolInputError(f"time {value} is outside the incident window {clock(0)} to {clock(incident.now_ms)}")
+    # Checked after the window, so a time the window check already rejected keeps its recorded message.
+    if m > 59 or s > 59:
+        raise ToolInputError(f"time {value!r} is not a time: minutes and seconds run from 00 to 59")
     return float(ms)
 
 

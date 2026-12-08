@@ -38,10 +38,18 @@ def apply_edits(files: Mapping[str, str], edits: Iterable[Edit]) -> dict[str, st
             continue
         if edit.path not in out:
             raise EditError(f"{edit.path}: no such file")
-        count = out[edit.path].count(edit.old)
+        text = out[edit.path]
+        count = text.count(edit.old)
         if count != 1:
             raise EditError(f"{edit.path}: the text to replace occurs {count} times, expected exactly once")
-        out[edit.path] = out[edit.path].replace(edit.old, edit.new)
+        first = text.index(edit.old)
+        if (second := text.find(edit.old, first + 1)) != -1:
+            # str.count skips overlapping matches: "aa" counts once in "aaa", though it starts at two places.
+            raise EditError(
+                f"{edit.path}: the text to replace overlaps itself, starting at characters {first} and {second}; "
+                "give a longer snippet that occurs at exactly one place"
+            )
+        out[edit.path] = text[:first] + edit.new + text[first + len(edit.old) :]
     return dict(sorted(out.items()))
 
 

@@ -120,11 +120,11 @@ def grade(diagnosis: Diagnosis | None, truth: GroundTruth, verdict: Verdict | No
             cited_log = cited_log or _symptom_metric(ref, truth)
             continue
         checked += 1
-        if item.kind == "log" and ref.isdigit() and int(ref) in truth.evidence_log_ids:
+        if item.kind == "log" and ref.isdecimal() and int(ref) in truth.evidence_log_ids:
             relevant += 1
             cited_log = True
         elif _points_at_change(item.kind, ref, truth.culprit_deploys, culprit_files) or (
-            item.kind == "log" and ref.isdigit() and int(ref) in truth.change_log_ids
+            item.kind == "log" and ref.isdecimal() and int(ref) in truth.change_log_ids
         ):
             relevant += 1
             cited_change = True

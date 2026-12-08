@@ -1,8 +1,8 @@
 """Properties a bug could break, checked over generated inputs rather than a few hand-picked ones.
 
 Covered: applying edits, the clock parser, citation validation, the simulator's scheduler, the response-store key
-and atomic writes. A property that found a real bug is marked ``xfail(strict=True)`` with the failing example
-pinned, so it fails loudly once the module is fixed and the mark can go.
+and atomic writes. Four of these properties found real bugs (overlapping edits, minutes and seconds past 59,
+non-ASCII digits in citations, a rename over an open file on Windows); each keeps its failing example pinned.
 """
 
 from __future__ import annotations
@@ -88,12 +88,6 @@ def test_only_paths_inside_shop_are_accepted(path: str) -> None:
     assert list(tree) == [path]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="apply_edits checks uniqueness with str.count, which counts non-overlapping matches: 'aa' occurs twice "
-    "in 'aaa' (at 0 and 1) yet passes as unique, and the first match is replaced, so an ambiguous edit is applied",
-)
 @given(text=TEXT, old=SNIPPET)
 @example(text="aaa", old="aa")
 def test_an_edit_is_accepted_only_when_its_text_occurs_at_exactly_one_place(text: str, old: str) -> None:
@@ -154,12 +148,6 @@ def test_an_accepted_time_lies_in_the_window(value: str) -> None:
     assert 0 <= ms <= WINDOW_MS + STEP_MS
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="parse_clock accepts minutes and seconds from 60 to 99 and carries them over: '09:05:75' reads as "
-    "09:06:15 instead of being rejected as not a time",
-)
 @given(value=st.from_regex(r"\A09:[0-5]\d:\d{2}\Z"))
 @example(value="09:05:75")
 def test_a_time_with_seconds_past_59_is_rejected(value: str) -> None:
@@ -234,13 +222,6 @@ def test_every_citation_of_something_missing_is_reported_once_and_nothing_else_i
     assert len(problems) == wrong + (culprit == "0000000")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="validate_citations tests refs with str.isdigit, which is true for superscript two and other non-ASCII "
-    "digits that int() rejects; the ValueError escapes _submit and run_agent, so one odd citation crashes the whole "
-    "run instead of returning invalid_citation to the model",
-)
 @given(ref=st.text(max_size=8), kind=st.sampled_from(["log", "code"]))
 @example(ref="²", kind="log")  # superscript two
 def test_validation_reports_any_citation_text_instead_of_raising(ref: str, kind: str) -> None:
@@ -479,12 +460,14 @@ def test_an_interrupted_write_leaves_the_old_file_and_no_temporary_file(
     assert [p.name for p in folder.iterdir()] == ["results.jsonl"]
 
 
-def test_a_reader_never_sees_a_partial_file(tmp_path: Path) -> None:
+def test_a_reader_never_sees_a_partial_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Large versions (so a torn write would be visible) written while a thread keeps reading.
 
-    On Windows a read can collide with the rename and both sides may get ``PermissionError`` (see the next test);
-    those reads and writes are skipped here, since the property is about what a successful read returns.
+    On Windows a read can collide with the rename and both sides may get ``PermissionError`` (see the next tests);
+    those reads and writes are skipped here, since the property is about what a successful read returns. A reader
+    that never pauses would make every write wait out its retries, so this test makes one attempt per write.
     """
+    monkeypatch.setattr(atomic, "REPLACE_WAITS", ())
     path = tmp_path / "results.jsonl"
     versions = [chr(ord("a") + i) * 300_000 for i in range(4)]
     atomic.write_text(path, versions[0])
@@ -516,17 +499,40 @@ def test_a_reader_never_sees_a_partial_file(tmp_path: Path) -> None:
     assert all(s in versions for s in seen)
 
 
-@pytest.mark.xfail(
-    sys.platform == "win32",
-    raises=PermissionError,
-    strict=True,
-    reason="on Windows, os.replace cannot replace a file another handle has open, so atomic.write_text raises "
-    "PermissionError while anything (the viewer, a report, a second evaluation) is reading the file",
-)
-def test_a_write_succeeds_while_a_reader_holds_the_file_open(tmp_path: Path) -> None:
+def test_a_write_waits_for_a_reader_that_holds_the_file_open_for_a_moment(tmp_path: Path) -> None:
+    """On Windows a rename over an open file fails until the reader closes it; the write retries meanwhile."""
     path = tmp_path / "results.jsonl"
     atomic.write_text(path, "old\n")
-    with path.open(encoding="utf-8") as held:
+    opened, release = threading.Event(), threading.Event()
+    read: list[str] = []
+
+    def reader() -> None:
+        with path.open(encoding="utf-8") as held:
+            opened.set()
+            release.wait(0.3)
+            read.append(held.read())
+
+    thread = threading.Thread(target=reader)
+    thread.start()
+    opened.wait()
+    try:
         atomic.write_text(path, "new\n")
-        assert held.read() == "old\n"
+    finally:
+        release.set()
+        thread.join()
+    assert read == ["old\n"]
     assert path.read_text(encoding="utf-8") == "new\n"
+    assert [p.name for p in tmp_path.iterdir()] == ["results.jsonl"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses to rename over an open file")
+def test_a_write_gives_up_with_permission_error_when_the_reader_never_lets_go(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(atomic, "REPLACE_WAITS", (0.01, 0.01))
+    path = tmp_path / "results.jsonl"
+    atomic.write_text(path, "old\n")
+    with path.open(encoding="utf-8"), pytest.raises(PermissionError):
+        atomic.write_text(path, "new\n")
+    assert path.read_text(encoding="utf-8") == "old\n"
+    assert [p.name for p in tmp_path.iterdir()] == ["results.jsonl"]
