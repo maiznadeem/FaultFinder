@@ -68,7 +68,8 @@ def add_run_options(p: argparse.ArgumentParser, recordings: str | None) -> None:
     p.add_argument(
         "--retry-errors",
         action="store_true",
-        help="on resume, run again the runs whose row is a provider failure (model_error) and replace that row; "
+        help="on resume, run again the runs whose row is a provider or verifier failure (model_error, verify_error) "
+        "and replace that row; "
         "a decline, a refusal or a spent budget is a result and is kept",
     )
     p.add_argument("--mode", choices=MODES, default="cache")

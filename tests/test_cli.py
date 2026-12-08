@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -283,3 +284,25 @@ def test_eval_reads_the_committed_per_model_store_and_keeps_each_results_files_t
         f"results-v1.3-again/core/{AgentConfig().model}/{CASE}/trace.jsonl",
         f"results-v1.3/core/{AgentConfig().model}/{CASE}/trace.jsonl",
     ]
+
+
+def test_approval_with_nothing_to_read_is_a_no_not_a_crash(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Windows reports NUL as a terminal, so input() meets end of file at once; that must read as "not approved"."""
+    from faultfinder.cli import agent  # noqa: PLC0415
+
+    def eof(prompt: str = "") -> str:
+        raise EOFError
+
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", eof)
+    assert agent._approve("Apply this fix?", assume_yes=False) is False
+    assert "not approved" in capsys.readouterr().out
+
+
+def test_reports_are_written_with_unix_newlines_on_every_os(tmp_path: Path) -> None:
+    results = Path(__file__).parents[1] / "evals" / "results-v1.3" / "hard" / "claude-haiku-5-5.jsonl"
+    out = tmp_path / "report.md"
+    assert main(["report", str(results), "--out", str(out)]) == 0
+    assert b"\r" not in out.read_bytes()

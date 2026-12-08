@@ -252,12 +252,42 @@ def test_a_v2_diagnosis_keeps_its_extra_fields_through_a_results_file(tmp_path: 
 
 
 def test_every_committed_results_file_still_loads() -> None:
-    files = [
-        p
-        for d in ("results", "results-v1.2", "results-v1.3", "baselines")
-        for p in (REPO / "evals" / d).rglob("*.jsonl")
-    ]
-    assert len(files) > 20
+    files = sorted((REPO / "evals").glob("results*/*/*.jsonl")) + sorted(
+        (REPO / "evals" / "baselines").rglob("*.jsonl")
+    )
+    assert len(files) > 80
     for path in files:
         rows = load_results(path)
-        assert rows and all(r.diagnosis is None or type(r.diagnosis) is Diagnosis for r in rows), path
+        assert rows, path
+        for r in rows:
+            v2 = r.config is not None and r.config.has("multi_cause")
+            assert r.diagnosis is None or type(r.diagnosis) is (DiagnosisV2 if v2 else Diagnosis), path
+
+
+def test_a_verifier_that_times_out_leaves_a_transient_row_that_retry_errors_runs_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A timed-out verifier says nothing about the fix, so the run is not the agent's failure and is not final."""
+
+    def timed_out(case: Case, edits: object, isolation: str, now_ms: float | None = None) -> Verdict:
+        return Verdict(applied=True, healthy=False, detail="verification timed out after 180 s", isolation="process")
+
+    monkeypatch.setattr(runner, "verify_isolated", timed_out)
+    case_id = "provider_partial_slowdown-1"
+    (row,) = _suite(tmp_path, ScriptedProvider(_outside_cause_with_a_fix(case_id)), [case_id])
+    assert (row.status, row.fix_applied, row.solved) == ("verify_error", None, False)
+    assert row.detail.startswith("verification timed out")
+    _, again = runner.finished_runs(tmp_path / "results.jsonl", retry=True)
+    assert again == {(case_id, 0)}
+
+
+def test_a_row_cut_off_mid_write_is_left_out_and_the_next_append_starts_on_a_line_of_its_own(tmp_path: Path) -> None:
+    path = tmp_path / "results.jsonl"
+    whole = load_results(COMMITTED)[:2]
+    path.write_text(whole[0].model_dump_json() + "\n" + whole[1].model_dump_json()[:40], encoding="utf-8")
+    assert [r.case_id for r in load_results(path)] == [whole[0].case_id]
+    runner.store_result(path, whole[1], set())
+    assert [r.case_id for r in load_results(path)] == [whole[0].case_id, whole[1].case_id]
+    path.write_text("not json\n" + whole[0].model_dump_json() + "\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_results(path)  # damage before the last line is an error, not something to skip

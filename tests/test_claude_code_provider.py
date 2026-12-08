@@ -185,3 +185,8 @@ def test_no_retry_waits_past_the_deadline(provider: ClaudeCodeProvider, monkeypa
     with pytest.raises(ModelError, match="exit 1"):
         provider.complete(request, deadline=time.monotonic() + 3)  # the first retry would wait 5 s
     assert slept == []
+
+
+def test_a_json_reply_that_is_not_an_object_is_a_model_error() -> None:
+    with pytest.raises(ModelError, match="not an object"):
+        parse_result("[1, 2]", "", turn=1)

@@ -114,3 +114,9 @@ def test_bad_calls_explain_themselves(bundle_case: Case3, name: str, args: dict[
 def test_outputs_are_bounded(bundle_case: Case3) -> None:
     out = Toolset(bundle_case[1]).call("search_logs", {"limit": 50, "order": "oldest"})
     assert len(out) <= MAX_OUTPUT_CHARS + 100
+
+
+@pytest.mark.parametrize("pattern", ["(a+)+$", "(\\w+\\s*)*x", "(x{2,})+", "a" * 301])
+def test_search_code_refuses_patterns_that_can_backtrack_for_ever(pattern: str, bundle_case: Case3) -> None:
+    with pytest.raises(ToolInputError, match="pattern refused"):
+        Toolset(bundle_case[1]).call("search_code", {"pattern": pattern})

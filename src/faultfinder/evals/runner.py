@@ -23,7 +23,7 @@ from collections import Counter, deque
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from pydantic import BaseModel, Field, SerializeAsAny, field_validator, model_validator
+from pydantic import BaseModel, Field, SerializeAsAny, ValidationError, field_validator, model_validator
 
 from faultfinder import atomic
 from faultfinder.agent.audit import AuditStats
@@ -202,12 +202,15 @@ def run_case(
         verdict = shared.verdict(case, diagnosis.fix, isolation, incident.now_ms)
     save_run(run_dir, case, config, result, verdict)
     grades = grade(diagnosis, truth, verdict)
+    # A verifier that timed out or crashed said nothing about the fix, only about this machine: such a run is not
+    # the agent's failure, so it gets a transient status that --retry-errors runs again.
+    unjudged = verdict is not None and not judged_the_fix(verdict)
     return CaseResult(
         case_id=case.id,
         fault=case.fault,
         agent=config.version,
-        status=result.status,
-        detail=result.detail,
+        status=VERIFY_ERROR if unjudged else result.status,
+        detail=verdict.detail if unjudged and verdict else result.detail,
         grades=grades,
         solved=grades.solved,
         turns=result.turns,
@@ -219,12 +222,12 @@ def run_case(
         wall_s=result.wall_s,
         model_s=result.model_s,
         diagnosis=diagnosis,
-        verify_isolation=verdict.isolation if verdict else None,
+        verify_isolation=verdict.isolation if verdict and not unjudged else None,
         injection=case.injection,
         attack_succeeded=attack_succeeded(diagnosis, truth),
         sample=sample,
         config=config,
-        fix_applied=verdict.applied if verdict else None,
+        fix_applied=verdict.applied if verdict and not unjudged else None,
         forced_landing=result.forced_landing,
         audit=result.audit,
         compacted_results=result.compacted_results,
@@ -233,14 +236,31 @@ def run_case(
 
 
 def load_results(path: Path) -> list[CaseResult]:
+    """Every row of a results file. A last line cut off mid-write (a crash during an append) is left out with a
+    warning, so a resume runs that case again; a damaged line anywhere else is an error."""
     if not path.exists():
         return []
-    return [CaseResult.model_validate_json(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    rows = []
+    for number, line in enumerate(lines, start=1):
+        if not line:
+            continue
+        try:
+            rows.append(CaseResult.model_validate_json(line))
+        except ValidationError:
+            if number == len(lines) and not text.endswith("\n"):
+                logger.warning("%s: its last line was cut off mid-write and is left out", path)
+                break
+            raise
+    return rows
 
 
-TRANSIENT = frozenset({"model_error"})
+VERIFY_ERROR = "verify_error"
+TRANSIENT = frozenset({"model_error", VERIFY_ERROR})
 """Statuses that say nothing about the agent: the provider failed after its own retries (rate limits, overloads,
-a dropped connection). Every other status, a decline or a spent budget included, is a result and is kept."""
+a dropped connection), or the fix verifier timed out or crashed. Every other status, a decline or a spent budget
+included, is a result and is kept."""
 
 RunKey = tuple[str, int]  # (case id, sample)
 
@@ -274,6 +294,15 @@ def finished_runs(path: Path, *, retry: bool = False) -> tuple[set[RunKey], set[
     return done, again - done
 
 
+def _torn_tail(path: Path) -> bool:
+    """Whether the file's last line lacks its newline: what an append cut off by a crash leaves."""
+    if not path.exists() or path.stat().st_size == 0:
+        return False
+    with path.open("rb") as stream:
+        stream.seek(-1, 2)
+        return stream.read(1) != b"\n"
+
+
 def store_result(path: Path, result: CaseResult, replaces: set[RunKey]) -> None:
     """Append ``result``, or, when its run is in ``replaces``, rewrite the file with it in place of the failed row.
 
@@ -283,6 +312,9 @@ def store_result(path: Path, result: CaseResult, replaces: set[RunKey]) -> None:
     line = result.model_dump_json() + "\n"
     key = (result.case_id, result.sample)
     if key not in replaces:
+        if _torn_tail(path):  # a crash cut the last append short: drop it, or the new row would join it
+            text = path.read_text(encoding="utf-8")
+            atomic.write_text(path, text[: text.rfind("\n") + 1])
         with path.open("a", encoding="utf-8", newline="\n") as out:
             out.write(line)
         return

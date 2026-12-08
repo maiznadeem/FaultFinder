@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from faultfinder import atomic
 from faultfinder.cli.common import Command
 from faultfinder.evals import dataset, overview, replay_check, report
 from faultfinder.evals.runner import backfill_file, load_results, regrade_file
@@ -29,7 +30,7 @@ def _report(args: argparse.Namespace) -> int:
             + "\n"
         )
     if args.out:
-        Path(args.out).write_text(text, encoding="utf-8")
+        atomic.write_text(Path(args.out), text)  # LF on every OS, so a regenerated report is the same bytes
         print(f"Wrote {args.out}")
     else:
         print(text)
@@ -76,7 +77,7 @@ def _report_all(args: argparse.Namespace) -> int:
         f"ablations: {', '.join(d.as_posix() for d in ablations) or 'none'}"
     )
     text = overview.build(results_dir, Path(args.judge_dir), labels, history, Path(args.baselines_dir), ablations)
-    Path(args.out).write_text(text, encoding="utf-8")
+    atomic.write_text(Path(args.out), text)  # LF on every OS, so a regenerated report is the same bytes
     print(f"Wrote {args.out}")
     return 0
 

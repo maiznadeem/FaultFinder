@@ -2,7 +2,8 @@
 
 The loop owns every limit (turns, tool calls, spend, wall time) and every failure path (an unpriced
 model, bad tool input, unknown tools, a tool that crashes, invalid citations, truncated replies,
-refusals, provider errors), so the run always ends with a definite status rather than an exception.
+refusals, provider errors), so the run ends with a definite status rather than an exception. What it does not
+catch is a fault outside the run: a damaged recording store (``CorruptPack``) or a failing disk is raised.
 
 Loop version 4 adds features, each a small component with its own switch so an ablation can turn it off:
 ``budget`` and ``landing`` (``agent.budget``), ``audit`` (``agent.audit``), ``compaction``

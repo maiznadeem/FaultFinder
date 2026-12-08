@@ -88,7 +88,12 @@ def _approve(prompt: str, assume_yes: bool) -> bool:
     if not sys.stdin.isatty():
         print(f"{prompt} not approved: no terminal to ask in (pass --yes to approve).")
         return False
-    return input(f"{prompt} [y/N] ").strip().lower() in ("y", "yes")
+    try:
+        answer = input(f"{prompt} [y/N] ")
+    except EOFError:  # Windows reports NUL as a terminal; reading it ends at once
+        print("\nnot approved: nothing to read an answer from (pass --yes to approve).")
+        return False
+    return answer.strip().lower() in ("y", "yes")
 
 
 def run_one(args: argparse.Namespace, case_id: str, mode: Mode, recordings: Path | None) -> int:

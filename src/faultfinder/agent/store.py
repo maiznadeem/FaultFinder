@@ -139,8 +139,17 @@ class ResponseStore:
                 out.write(loose_text(response.model_dump(mode="json")))
                 out.flush()
                 os.fsync(out.fileno())
-            with contextlib.suppress(FileExistsError):
+            try:
                 os.link(temp, path)
+            except FileExistsError:
+                pass  # another run stored an answer first; it stays
+            except FileNotFoundError:  # a packer removed the emptied directory meanwhile, as in ``put``
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with contextlib.suppress(FileExistsError):
+                    os.link(temp, path)
+            except OSError:  # a filesystem without hard links: keep the first answer by checking, then renaming
+                if not path.exists():
+                    Path(temp).replace(path)
         finally:
             Path(temp).unlink(missing_ok=True)
 

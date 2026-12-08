@@ -168,6 +168,8 @@ def parse_result(stdout: str, stderr: str, *, turn: int, exit_code: int = 0) -> 
     except json.JSONDecodeError as exc:
         tail = (stderr or stdout).strip().splitlines()[-1:] or ["no output"]
         raise TransientModelError(f"claude -p failed (exit {exit_code}): {tail[0]}") from exc
+    if not isinstance(result, dict):
+        raise ModelError(f"claude -p returned JSON that is not an object: {type(result).__name__}")
     if result.get("is_error") or result.get("subtype") != "success":
         message = f"claude -p failed: {result.get('subtype')}: {str(result.get('result', ''))[:300]}"
         if result.get("api_error_status") in _TRANSIENT_STATUS:

@@ -121,6 +121,13 @@ class ReadFile(_Input):
     end_line: int | None = Field(None, ge=1)
 
 
+MAX_PATTERN_CHARS = 300
+NESTED_QUANTIFIER = re.compile(r"\((?:[^()\\]|\\.)*[*+}](?:[^()\\]|\\.)*\)[*+{]")
+"""A quantified group that itself holds a quantifier, as in ``(a+)+``: Python's ``re`` has no time limit, and a model
+(or text an attacker planted) could hang a run with one. Simple nesting through an inner group is not caught; the
+length cap bounds what is left."""
+
+
 class SearchCode(_Input):
     """Search the deployed code with a regular expression. Returns path:line: text for each match."""
 
@@ -414,6 +421,11 @@ class Toolset:
 
     def _search_code(self, raw: _Input) -> Traced:
         q = SearchCode.model_validate(raw)
+        if len(q.pattern) > MAX_PATTERN_CHARS or NESTED_QUANTIFIER.search(q.pattern):
+            raise ToolInputError(
+                f"pattern refused: at most {MAX_PATTERN_CHARS} characters, and no quantifier on a group that "
+                "holds one (such patterns can backtrack for minutes); search for a simpler pattern"
+            )
         try:
             pattern = re.compile(q.pattern)
         except re.error as exc:
