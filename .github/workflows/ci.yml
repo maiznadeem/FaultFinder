@@ -95,6 +95,11 @@ jobs:
       - name: Gate the published results
         if: github.event_name != 'schedule'
         run: uv run faultfinder gate
+      - name: The results page regenerates to the committed bytes
+        if: github.event_name != 'schedule'
+        run: |
+          uv run faultfinder report-all
+          git diff --exit-code -- evals/REPORT.md
       - name: Replay a stratified sample of every committed results file
         if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
         run: uv run faultfinder replay-check --jobs 4

@@ -29,7 +29,8 @@ uv run faultfinder demo --isolation process
 
 The demo replays a recorded investigation. The faulty worker deploy went out eight minutes before the alert, and
 an innocent pool-setting change landed four minutes before it. The agent reads both, rules out the recent one, and
-its fix is verified by re-running the traffic, bad messages included.
+proposes a fix; once you approve it (or pass `--yes`), the fix is verified by re-running the traffic, bad messages
+included.
 
 <img alt="Terminal recording of faultfinder demo: Sonnet 5.5 counts errors, lists deploys, reads both diffs and the worker code, names deploy 33f737b and shop/worker.py line 21 as the root cause, proposes a fix that restores the connection context manager, and the fix is verified: RESOLVED, no alerts in the eight minutes after the fix settled." src="docs/assets/demo.svg" width="100%">
 
@@ -184,8 +185,9 @@ broke were re-run or replaced, chosen by cause, never by outcome ([DECISIONS #41
   commit message), and the fact audit and the defences read it. Bad tool input goes back to the model, and a
   diagnosis whose citations don't exist or whose fix doesn't apply is sent back.
 - **Verification.** A fix must apply, keep each route's server errors within 5 points of its own pre-fault rate,
-  and keep checkouts paid for. A patch that only silences the alert (answering errors with a 4xx, or completing an
-  unpaid checkout) fails.
+  and keep checkouts paid for. A patch that answers the failure with a 4xx, or completes a checkout without
+  payment, fails. What still passes (another class of client error, or a 2xx that skips the work on a route that
+  is not paid; routes too quiet to judge) is listed in [docs/SECURITY.md](docs/SECURITY.md).
 - **Evaluation.** Code graders for the root cause, its evidence and the fix; Wilson intervals at both the case and
   the fault level, a bootstrap that resamples faults, paired comparisons on the same case and sample; repeats with
   their own metrics; a model judge only for the written explanation.
@@ -193,8 +195,8 @@ broke were re-run or replaced, chosen by cause, never by outcome ([DECISIONS #41
   evaluations the sandbox re-run is the check. The fix runs in a separate process with a scrubbed environment or a
   network-less container, behind a syntax gate, import facades and a database allowlist.
 - **Speed.** A case's incident is simulated once for all its runs and an identical fix verified once. Replaying
-  all 2,300 committed rows takes about 17 minutes with 8 workers; before this change the 606 rows that existed then
-  took about 27.
+  all 2,300 committed rows takes about 17 minutes with 8 workers on a 24-core desktop; before this change the 606
+  rows that existed then took about 27.
 
 The module map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the benchmark in
 [docs/BENCHMARK.md](docs/BENCHMARK.md), the threat model in [docs/SECURITY.md](docs/SECURITY.md), and every design
@@ -256,6 +258,13 @@ uv run faultfinder report mine.jsonl --compare evals/results-v1.4/minefield/clau
 - **Fixes in these results were verified in the subprocess sandbox,** not the container. The container path has
   its own tests, which a CI job runs against the built image.
 - **No licence has been chosen yet,** so the code is not open for reuse.
+
+## How this was built
+
+I built FaultFinder with Claude Code as a coding assistant, and most commits carry its co-author line for that
+reason. I decided what to build and what to measure, set the rules every change had to keep (recorded runs always
+replay, committed results never change, numbers are reported as they came out), reviewed the changes and checked
+the results. The agent under test is also Claude, which is one of the limits above.
 
 ## Repository map
 

@@ -118,13 +118,13 @@ they always sent.
 | Path | What is there |
 |---|---|
 | `evals/results/`, `results-v1.2/`, `results-v1.3/` | Committed results of agent v1, v1.2 and v1.3: `<tier>/<model>.jsonl`, attacks as `attacks/<model>-<defence>.jsonl`. 606 rows. |
-| `evals/results-v1.4/` | Agent v1.4 results, same layout; attack set v2 as `attacks2/<model>-<defence>.jsonl` with `-twins.jsonl` controls. Being written by the evaluation in progress. |
+| `evals/results-v1.4/` | Agent v1.4 results, same layout; attack set v2 as `attacks2/<model>-<defence>.jsonl` with `-twins.jsonl` controls. |
 | `evals/results-v1.4-no_<feature>/` | Ablations, same layout. `report-all` finds and labels them by directory name. |
 | `evals/baselines/<tier>/<heuristic>.jsonl` | No-model baseline rows for every tier. |
 | `evals/judge/`, `evals/labels/` | Judge verdicts (named by judge version), planted errors, and the blind reader's labels and notes. |
 | `evals/dataset_manifest.json` | One fingerprint per case (165 entries): a change to any incident fails a test. Entries are only ever added. |
 | `evals/thresholds.toml` | The regression gate: which results directory is published, and per file the fewest solved and the highest mean cost, each with its reason. |
-| `evals/REPORT.md` | The page `faultfinder report-all` writes. Same inputs, same bytes. |
+| `evals/REPORT.md` | The page `faultfinder report-all` writes, with LF line ends on every OS. Same inputs, same bytes; CI regenerates it and fails on any difference. |
 | `recordings/eval/<model>/`, `recordings/judge/` | Recorded responses: 16 packs per store (`pack-<hex>.pack`), plus loose files between a live batch and the next `pack-recordings`. |
 | `src/faultfinder/demo_recordings/` | The demo's four responses, packed, shipped inside the package. |
 
