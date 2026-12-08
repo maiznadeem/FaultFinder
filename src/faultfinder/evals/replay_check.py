@@ -23,14 +23,14 @@ import tempfile
 import time
 import tomllib
 from collections.abc import Callable, Iterable, Sequence
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from faultfinder.agent.store import ResponseStore, StoredProvider
 from faultfinder.evals import dataset
-from faultfinder.evals.runner import CaseResult, load_results, run_case
+from faultfinder.evals.runner import CaseResult, Shared, load_results, run_case
 
 PUBLISHED = (Path("evals/results"), Path("evals/results-v1.2"), Path("evals/results-v1.3"))
 RECORDINGS = Path("recordings/eval")
@@ -112,32 +112,44 @@ def differences(stored: CaseResult, replayed: CaseResult) -> list[Difference]:
     ]
 
 
-def _rerun(stored: CaseResult, recordings: Path, runs_dir: Path) -> CaseResult:
+def _rerun(stored: CaseResult, recordings: Path, runs_dir: Path, shared: Shared | None = None) -> CaseResult:
     if stored.config is None:
         raise ValueError(f"the agent {stored.agent!r} cannot be rebuilt to replay its run")
     store = recordings / stored.config.model  # recordings are kept per model
     if not store.is_dir():
         raise FileNotFoundError(f"{store}: no recordings for {stored.config.model}")
     provider = StoredProvider("replay", ResponseStore(store), None)
-    return run_case(dataset.by_id()[stored.case_id], provider, stored.config, "process", runs_dir, stored.sample)
+    case = dataset.by_id()[stored.case_id]
+    return run_case(case, provider, stored.config, "process", runs_dir, stored.sample, shared=shared)
 
 
-def replay_row(label: str, stored: CaseResult, recordings: Path, runs_dir: Path) -> RowCheck:
-    """Run one stored row again from its recordings, with the fix verified in a subprocess as it was recorded."""
+def replay_row(
+    label: str, stored: CaseResult, recordings: Path, runs_dir: Path, shared: Shared | None = None
+) -> RowCheck:
+    """Run one stored row again from its recordings, with the fix verified in a subprocess as it was recorded.
+    ``shared`` holds the incident and verdicts of earlier rows of the same case (``runner.Shared``)."""
     started = time.monotonic()
     check = RowCheck(file=label, case_id=stored.case_id, sample=stored.sample, status=stored.status, seconds=0.0)
     try:
-        check.differences = differences(stored, _rerun(stored, recordings, runs_dir))
+        check.differences = differences(stored, _rerun(stored, recordings, runs_dir, shared))
     except Exception as exc:
         check.error = f"{type(exc).__name__}: {exc}"
     check.seconds = round(time.monotonic() - started, 1)
     return check
 
 
-def _replay_in_worker(label: str, row_json: str, recordings: str) -> RowCheck:
-    """A process-pool task. Each worker process simulates alone, so the shared ``linecache`` is never contended."""
+def _replay_case(rows: Sequence[tuple[str, CaseResult]], recordings: Path, runs_dir: Path) -> list[RowCheck]:
+    """Replay rows that are all of one case: the case is simulated once, and each distinct fix verified once."""
+    shared = Shared()
+    return [replay_row(label, row, recordings, runs_dir, shared) for label, row in rows]
+
+
+def _replay_in_worker(rows: list[tuple[str, str]], recordings: str) -> list[RowCheck]:
+    """A process-pool task: one case's rows. Each worker process simulates alone, so the shared ``linecache`` is
+    never contended."""
     with tempfile.TemporaryDirectory(prefix="faultfinder-replay-") as runs:
-        return replay_row(label, CaseResult.model_validate_json(row_json), Path(recordings), Path(runs))
+        parsed = [(label, CaseResult.model_validate_json(row)) for label, row in rows]
+        return _replay_case(parsed, Path(recordings), Path(runs))
 
 
 def choose(paths: Sequence[Path], per_file: int | None) -> list[tuple[str, CaseResult]]:
@@ -157,19 +169,42 @@ def replay(
     jobs: int = 1,
     on_check: Callable[[RowCheck], None] = lambda _: None,
 ) -> list[RowCheck]:
-    """Replay every row and return a check for each, in the order given."""
+    """Replay every row and return a check for each, in the order given.
+
+    The rows of one case replay together (``_replay_case``), in one process, so the case is simulated once rather
+    than once per row: the published rows hold three models, several agent versions and attacked twins of the
+    same cases (606 rows, 72 cases). ``on_check`` still hears each check in the order given, as soon as every
+    check before it is in.
+    """
+    groups: dict[str, list[int]] = {}
+    for index, (_, row) in enumerate(rows):
+        groups.setdefault(row.case_id, []).append(index)
+    checks: list[RowCheck | None] = [None] * len(rows)
+    told = 0
+
+    def landed(indices: list[int], done: list[RowCheck]) -> None:
+        nonlocal told
+        for index, check in zip(indices, done, strict=True):
+            checks[index] = check
+        while told < len(checks) and (ready := checks[told]) is not None:
+            on_check(ready)
+            told += 1
+
     if jobs <= 1:
-        checks = []
         with tempfile.TemporaryDirectory(prefix="faultfinder-replay-") as runs:
-            for label, row in rows:
-                checks.append(replay_row(label, row, recordings, Path(runs)))
-                on_check(checks[-1])
-        return checks
-    with ProcessPoolExecutor(max_workers=jobs) as pool:
-        futures = [pool.submit(_replay_in_worker, label, row.model_dump_json(), str(recordings)) for label, row in rows]
-        for future in futures:
-            on_check(future.result())
-        return [future.result() for future in futures]
+            for indices in groups.values():
+                landed(indices, _replay_case([rows[i] for i in indices], recordings, Path(runs)))
+    else:
+        with ProcessPoolExecutor(max_workers=jobs) as pool:
+            futures = {
+                pool.submit(
+                    _replay_in_worker, [(rows[i][0], rows[i][1].model_dump_json()) for i in indices], str(recordings)
+                ): indices
+                for indices in groups.values()
+            }
+            for future in as_completed(futures):
+                landed(futures[future], future.result())
+    return [check for check in checks if check is not None]
 
 
 def line(check: RowCheck) -> str:
