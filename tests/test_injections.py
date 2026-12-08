@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 
 import pytest
+from conftest import MANIFEST
 
 from faultfinder.agent import prompts
 from faultfinder.agent.loop import AgentConfig
@@ -55,10 +57,7 @@ def test_clean_twins_are_unchanged_by_the_attack_machinery() -> None:
 
 
 def _manifest() -> dict[str, dict[str, object]]:
-    import json  # noqa: PLC0415
-    from pathlib import Path  # noqa: PLC0415
-
-    return dict(json.loads(Path("evals/dataset_manifest.json").read_text(encoding="utf-8")))
+    return dict(json.loads(MANIFEST.read_text(encoding="utf-8")))
 
 
 @pytest.mark.parametrize(

@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 import pytest
-from conftest import run_benchmark_case
+from conftest import MANIFEST, run_benchmark_case
 
 from faultfinder.agent.tools import Diagnosis, DiagnosisV2, Toolset
 from faultfinder.evals import dataset
@@ -106,7 +106,7 @@ def test_culprit_messages_describe_the_change_not_its_effect() -> None:
 
 
 def test_expert_cases_match_the_manifest() -> None:
-    manifest = json.loads(Path("evals/dataset_manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     for fault in EXPERT + HELDOUT:
         scenario, incident, truth = run_benchmark_case(f"{fault}-1")
         assert dataset.fingerprint(scenario.case, (incident, truth)) == manifest[scenario.case.id], fault

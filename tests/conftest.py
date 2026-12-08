@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from functools import cache
+from pathlib import Path
 
 import pytest
 
@@ -11,6 +12,8 @@ from faultfinder.agent.model import Block, ModelRequest, ModelResponse, StopReas
 from faultfinder.sandbox.scenario import Case, GroundTruth, Incident, Scenario, build
 
 Step = Callable[[ModelRequest], ModelResponse] | ModelResponse
+REPO = Path(__file__).parents[1]
+MANIFEST = REPO / "evals" / "dataset_manifest.json"  # by absolute path, so tests pass from any directory
 
 
 @cache

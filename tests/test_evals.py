@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
+from conftest import MANIFEST
 
 from faultfinder.agent.tools import Diagnosis
 from faultfinder.evals import dataset, report
@@ -16,7 +16,6 @@ from faultfinder.sandbox.scenario import Case, GroundTruth, Incident, Scenario, 
 from faultfinder.verify import Verdict
 
 Case3 = tuple[Scenario, Incident, GroundTruth]
-MANIFEST = Path(__file__).parents[1] / "evals" / "dataset_manifest.json"
 HEALTHY = Verdict(applied=True, healthy=True, detail="ok", isolation="process")
 
 
