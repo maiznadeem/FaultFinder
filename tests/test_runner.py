@@ -11,8 +11,8 @@ import pytest
 from conftest import ScriptedProvider, Step, call, reply, run_benchmark_case, text
 
 from faultfinder import atomic
-from faultfinder.agent.loop import AgentConfig
-from faultfinder.agent.model import Provider, Usage
+from faultfinder.agent.loop import AgentConfig, Limits
+from faultfinder.agent.model import ModelError, ModelRequest, ModelResponse, Provider, Usage
 from faultfinder.agent.store import ResponseStore, StoredProvider
 from faultfinder.agent.tools import Diagnosis, DiagnosisV2
 from faultfinder.evals import dataset, runner
@@ -111,6 +111,58 @@ def test_an_interrupted_suite_keeps_finished_runs_and_resumes_the_rest(tmp_path:
     assert len(lines) == 1 and json.loads(lines[0])["case_id"] == CASES[0]
     rows = _suite(tmp_path, ScriptedProvider(_silent_run() * 2), CASES)
     assert [r.case_id for r in rows] == CASES[1:]
+
+
+def _overloaded(_: ModelRequest) -> ModelResponse:
+    raise ModelError("529 overloaded")
+
+
+def test_retry_errors_reruns_only_provider_failures_and_replaces_their_rows(tmp_path: Path) -> None:
+    # First pass, one turn per run: the provider fails, the run spends its turn, the model refuses.
+    first = ScriptedProvider([_overloaded, reply(call("list_deploys", "t1")), reply(text("no"), stop="refusal")])
+    by_id = dataset.by_id()
+    tight = AgentConfig(model="claude-haiku-5-5", limits=Limits(max_turns=1))
+
+    def suite(provider: Provider, *, retry: bool) -> list[CaseResult]:
+        return run_suite(
+            [by_id[c] for c in CASES],
+            provider,
+            tight,
+            isolation="process",
+            results_path=tmp_path / "results.jsonl",
+            runs_dir=tmp_path / "runs",
+            budget_usd=5.0,
+            retry_errors=retry,
+        )
+
+    assert [r.status for r in suite(first, retry=False)] == ["model_error", "budget_exhausted", "refused"]
+    assert suite(ScriptedProvider([]), retry=False) == []  # a plain resume skips every stored row, failures too
+    rerun = suite(ScriptedProvider([reply(call("list_files", "t1"))]), retry=True)
+    assert [(r.case_id, r.status) for r in rerun] == [(CASES[0], "budget_exhausted")]
+    stored = load_results(tmp_path / "results.jsonl")
+    assert [(r.case_id, r.status) for r in stored] == [
+        (CASES[0], "budget_exhausted"),  # in the failed row's place, not appended
+        (CASES[1], "budget_exhausted"),
+        (CASES[2], "refused"),
+    ]
+    assert suite(ScriptedProvider([]), retry=True) == []  # nothing transient is left
+
+
+def test_a_retried_row_is_swapped_in_place_and_every_other_line_is_kept_byte_for_byte(tmp_path: Path) -> None:
+    path = tmp_path / "results.jsonl"
+    lines = [
+        '{"case_id":"a-0","sample":0,"status":"diagnosed","odd spacing":  1}\n',
+        '{"case_id":"b-0","sample":1,"status":"model_error"}\n',
+        '{"case_id":"b-0","sample":0,"status":"model_error"}\n',
+    ]
+    path.write_text("".join(lines), encoding="utf-8")
+    new = CaseResult.model_validate_json(COMMITTED.read_text(encoding="utf-8").splitlines()[0]).model_copy(
+        update={"case_id": "b-0", "sample": 1}
+    )
+    replaces = {("b-0", 1)}
+    runner.store_result(path, new, replaces)
+    assert path.read_text(encoding="utf-8") == lines[0] + new.model_dump_json() + "\n" + lines[2]
+    assert replaces == set()
 
 
 def test_an_older_row_gets_its_config_and_fix_fact_from_what_it_stored() -> None:

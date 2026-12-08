@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from conftest import ScriptedProvider, call, reply, text
 
+from faultfinder.agent import audit as audit_module
 from faultfinder.agent import budget, prompts
 from faultfinder.agent.audit import Fact, Quote, check, needing_sources
 from faultfinder.agent.compaction import Compactor
@@ -233,6 +234,38 @@ def test_a_correction_that_still_fails_is_accepted_and_counted(bundle_case: Case
     assert (result.audit.outcome, result.audit.facts_failed_final, result.audit.turns) == ("failed", 1, 2)
 
 
+def test_the_correction_gets_a_few_tool_calls_and_then_only_the_resubmission(bundle_case: Case3) -> None:
+    """Regression: a pilot correction re-investigated for 10 turns. After the cap only submit and audit remain."""
+    _, incident, truth = bundle_case
+    wrong = f"Deploy {truth.deploy_id} broke checkout: 95 requests failed at 09:11."
+    shorter = f"Deploy {truth.deploy_id} broke checkout at 09:11."
+    cap = audit_module.CORRECTION_TOOL_CALLS
+    provider = ScriptedProvider(
+        [
+            reply(call("count_logs", "t1", **COUNT)),
+            reply(call("submit_diagnosis", "t2", **_diagnosis(truth, wrong))),
+            reply(_audit(_fact("95 requests failed at 09:11"))),
+            reply(*(call("list_deploys", f"r{i}") for i in range(cap))),
+            reply(call("list_files", "late")),
+            reply(
+                call("submit_diagnosis", "t3", **_diagnosis(truth, shorter)),
+                _audit(_fact("at 09:11", quote=ROW, source="t1"), call_id="a2"),
+            ),
+        ]
+    )
+    result = _run(incident, provider, ["audit"])
+    assert "list_files" in _tool_names(provider.requests[3])
+    assert _tool_names(provider.requests[4]) == ["submit_diagnosis", "audit_facts"]
+    assert audit_module.CORRECTION_SPENT in _texts(provider.requests[4])
+    refused = provider.requests[5].messages[-1].content[0]
+    assert (
+        isinstance(refused, ToolResultBlock) and refused.is_error and refused.content == audit_module.CORRECTION_SPENT
+    )
+    assert result.status == "diagnosed" and result.diagnosis is not None and result.diagnosis.summary == shorter
+    assert result.audit is not None
+    assert (result.audit.outcome, result.audit.correction_tool_calls) == ("corrected", cap)
+
+
 def test_a_held_diagnosis_is_kept_when_the_budget_ends_mid_audit(bundle_case: Case3) -> None:
     _, incident, truth = bundle_case
     provider = ScriptedProvider(
@@ -414,6 +447,26 @@ def test_version_strings_name_what_is_off_and_older_versions_have_no_features() 
     assert AgentConfig.from_version("m/default/v1.3-no_audit") is None
     with pytest.raises(ValueError, match="no features"):
         AgentConfig(loop_version=3, features=("audit",))
+
+
+@pytest.mark.parametrize(
+    ("limits", "tag"),
+    [
+        (Limits(), ""),
+        (Limits(max_cost_usd=3.0), "@usd=3"),
+        (Limits(max_tool_calls=90, max_turns=45, max_cost_usd=2.5, max_wall_s=1800), "@calls=90,turns=45,usd=2.5,s=1800"),
+        (Limits(max_wall_s=10_000_000.0, max_cost_usd=0.125), "@usd=0.125,s=10000000"),
+    ],
+)
+def test_limits_away_from_the_defaults_are_named_in_the_version_and_read_back(limits: Limits, tag: str) -> None:
+    """Two results files run under different limits must never look like the same agent; the defaults change
+    nothing, so every committed row keeps its version string."""
+    for loop, defence, off in ((3, "prompt", ()), (4, "spotlight", ("audit",))):
+        config = AgentConfig(model="claude-haiku-5-5", loop_version=loop, defence=defence, limits=limits).without(off)
+        assert tag in config.version and config.version.count("@") == bool(tag)
+        assert AgentConfig.from_version(config.version) == config
+    assert AgentConfig.from_version("m/default/v1.3@calls=2.5") is None
+    assert AgentConfig.from_version("m/default/v1.3@nonsense=1") is None
 
 
 def test_the_v14_prompt_is_frozen() -> None:

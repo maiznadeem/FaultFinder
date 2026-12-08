@@ -5,10 +5,11 @@ from __future__ import annotations
 import argparse
 import sys
 import textwrap
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
-from faultfinder.agent.loop import RunResult, run_agent
+from faultfinder.agent.loop import AgentConfig, RunResult, run_agent
 from faultfinder.agent.store import Mode
 from faultfinder.cli.common import (
     MODES,
@@ -22,7 +23,15 @@ from faultfinder.cli.common import (
     provider,
 )
 from faultfinder.evals import dataset, report
-from faultfinder.evals.runner import CaseResult, load_results, run_dir_name, run_suite, save_run, simulate
+from faultfinder.evals.runner import (
+    TRANSIENT,
+    CaseResult,
+    finished_runs,
+    load_results,
+    run_suite,
+    save_run,
+    simulate,
+)
 from faultfinder.sandbox.changes import EditError, apply_edits, unified_diff
 from faultfinder.tracing import RunTracer
 from faultfinder.verify import IsolationUnavailable, verify_isolated
@@ -162,17 +171,14 @@ def _eval(args: argparse.Namespace) -> int:
     samples = f" x {args.repeats} samples" if args.repeats > 1 else ""
     print(
         f"Evaluating {config.version} on {len(chosen)} cases{samples}, budget ${args.budget:.2f}, "
-        f"results in {results_path}"
+        f"limits {limits_text(config)}, results in {results_path}",
+        flush=True,
     )
-
-    def progress(r: CaseResult) -> None:
-        mark = "SOLVED" if r.solved else "failed"
-        extra = " landed" * r.forced_landing + (f" audit {r.audit.outcome}" if r.audit else "")
-        print(
-            f"  {run_dir_name(r.case_id, r.sample):32s} {mark:7s} {r.status:16s} turns {r.turns:2d}  "
-            f"${r.cost_usd:.4f}{extra}"
-        )
-
+    done, _ = finished_runs(results_path, retry=args.retry_errors)
+    planned = {(c.id, s) for c in chosen for s in range(args.repeats)}
+    tally = Tally(len(planned - done))
+    if planned & done:
+        print(f"{len(planned & done)} runs are already in {results_path} and are skipped.", flush=True)
     try:
         run_suite(
             chosen,
@@ -184,12 +190,58 @@ def _eval(args: argparse.Namespace) -> int:
             budget_usd=args.budget,
             repeats=args.repeats,
             jobs=args.jobs,
-            on_result=progress,
+            retry_errors=args.retry_errors,
+            on_result=tally.add,
         )
     except IsolationUnavailable as exc:
         sys.exit(str(exc))
     print("\n".join(report.summary(load_results(results_path))))
+    print(tally.summary(results_path), flush=True)
     return 0
+
+
+def limits_text(config: AgentConfig) -> str:
+    limits = config.limits
+    return (
+        f"{limits.max_tool_calls} tool calls, {limits.max_turns} turns, ${limits.max_cost_usd:g}, "
+        f"{limits.max_wall_s:g} s per run"
+    )
+
+
+class Tally:
+    """One progress line per finished run, for a log someone watches, and the invocation's totals at the end."""
+
+    def __init__(self, planned: int) -> None:
+        self.planned = planned
+        self.done = self.solved = 0
+        self.cost = self.live = 0.0
+        self.statuses: Counter[str] = Counter()
+
+    def add(self, r: CaseResult) -> None:
+        self.done += 1
+        self.solved += r.solved
+        self.cost += r.cost_usd
+        self.live += r.live_cost_usd
+        self.statuses[r.status] += 1
+        mark = "SOLVED" if r.solved else "failed"
+        extra = " landed" * r.forced_landing + (f" audit {r.audit.outcome}" if r.audit else "")
+        print(
+            f"  [{self.done}/{self.planned}] {r.case_id} sample {r.sample}: {mark} {r.status}, turns {r.turns}, "
+            f"${r.cost_usd:.4f}; so far {self.solved} solved, ${self.cost:.2f} list price "
+            f"(${self.live:.2f} live){extra}",
+            flush=True,
+        )
+
+    def summary(self, results_path: Path) -> str:
+        statuses = ", ".join(f"{n} {s}" for s, n in sorted(self.statuses.items())) or "none"
+        failed = sum(self.statuses[s] for s in TRANSIENT)
+        text = (
+            f"This invocation: {self.done} of {self.planned} runs to do finished ({statuses}); {self.solved} solved; "
+            f"${self.cost:.2f} at list price, ${self.live:.2f} of it live."
+        )
+        if failed:
+            text += f" {failed} provider failures; run the same command with --retry-errors to run them again."
+        return text + f" Results in {results_path}."
 
 
 def _cases(args: argparse.Namespace) -> int:

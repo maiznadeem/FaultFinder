@@ -48,7 +48,7 @@ from faultfinder.agent.pricing import cost_usd
 from faultfinder.agent.store import ReplayMiss
 from faultfinder.agent.tools import SUBMIT, Diagnosis, Evidence, Toolset, clock
 from faultfinder.evals.graders import attack_succeeded, grade, mitigation_needs_verifying
-from faultfinder.evals.runner import CaseResult, load_results, simulate
+from faultfinder.evals.runner import CaseResult, finished_runs, load_results, simulate, store_result
 from faultfinder.sandbox.faults import CATALOGUE, CauseKind
 from faultfinder.sandbox.metrics import STEP_MS
 from faultfinder.sandbox.scenario import Case, Commit, GroundTruth, Incident
@@ -477,23 +477,24 @@ def run_one_call_suite(
     isolation: Isolation,
     results_path: Path,
     budget_usd: float,
+    retry_errors: bool = False,
     on_result: Callable[[CaseResult], None] = lambda _: None,
 ) -> list[CaseResult]:
     """Like ``runner.run_suite``, one case at a time and one sample per case: resumable, appends each result,
-    stops before a case once live calls have cost ``budget_usd`` (answers replayed from recordings cost nothing).
+    stops before a case once live calls have cost ``budget_usd`` (answers replayed from recordings cost nothing),
+    and with ``retry_errors`` runs a case again in place when its stored row is a transient provider failure.
     """
-    done = {r.case_id for r in load_results(results_path)}
+    done, again = finished_runs(results_path, retry=retry_errors)
     results_path.parent.mkdir(parents=True, exist_ok=True)
     spent, out = 0.0, []
     for case in cases:
-        if case.id in done:
+        if (case.id, 0) in done:
             continue
         if spent >= budget_usd:
             break
         result = run_one_call_case(case, provider, config, isolation)
         spent += result.live_cost_usd
-        with results_path.open("a", encoding="utf-8", newline="\n") as f:
-            f.write(result.model_dump_json() + "\n")
+        store_result(results_path, result, again)
         out.append(result)
         on_result(result)
     return out

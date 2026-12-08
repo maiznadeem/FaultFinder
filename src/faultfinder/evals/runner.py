@@ -2,6 +2,7 @@
 
 A results file is resumable: (case, sample) pairs already in it are skipped, so an interrupted run
 continues where it stopped without paying for the same calls twice (the response store also caches them).
+A run the provider failed (``TRANSIENT``) can be run again on resume, in place (``retry_errors``).
 
 Runs can go in parallel (``jobs``). The work is waiting on model calls and on the fix verifier, both
 subprocesses, so threads are enough. The incident simulation is the exception: it compiles each deploy's
@@ -173,6 +174,50 @@ def load_results(path: Path) -> list[CaseResult]:
     return [CaseResult.model_validate_json(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
+TRANSIENT = frozenset({"model_error"})
+"""Statuses that say nothing about the agent: the provider failed after its own retries (rate limits, overloads,
+a dropped connection). Every other status, a decline or a spent budget included, is a result and is kept."""
+
+RunKey = tuple[str, int]  # (case id, sample)
+
+
+def finished_runs(path: Path, *, retry: bool = False) -> tuple[set[RunKey], set[RunKey]]:
+    """The runs a resume skips, and the runs it repeats because they ended in a transient failure (only when
+    ``retry``). Without ``retry`` every stored row counts as finished, as it always has."""
+    done: set[RunKey] = set()
+    again: set[RunKey] = set()
+    for row in load_results(path):
+        key = (row.case_id, row.sample)
+        (again if retry and row.status in TRANSIENT else done).add(key)
+    return done, again - done
+
+
+def store_result(path: Path, result: CaseResult, replaces: set[RunKey]) -> None:
+    """Append ``result``, or, when its run is in ``replaces``, rewrite the file with it in place of the failed row.
+
+    The rewrite keeps every other line byte for byte (rows are matched by their case, sample and status only)
+    and is atomic, so a crash leaves either the failed row or the new one, never both and never neither.
+    """
+    line = result.model_dump_json() + "\n"
+    key = (result.case_id, result.sample)
+    if key not in replaces:
+        with path.open("a", encoding="utf-8", newline="\n") as out:
+            out.write(line)
+        return
+    kept, replaced = [], False
+    for raw in path.read_text(encoding="utf-8").splitlines(keepends=True):
+        if raw.strip():
+            row = json.loads(raw)
+            if (row["case_id"], row.get("sample", 0)) == key and row["status"] in TRANSIENT:
+                if not replaced:
+                    kept.append(line)
+                replaced = True
+                continue
+        kept.append(raw if raw.endswith("\n") else raw + "\n")
+    atomic.write_text(path, "".join(kept if replaced else [*kept, line]))
+    replaces.discard(key)
+
+
 _Outcome = tuple[CaseResult | BaseException, int]
 
 
@@ -187,9 +232,13 @@ def run_suite(
     budget_usd: float,
     repeats: int = 1,
     jobs: int = 1,
+    retry_errors: bool = False,
     on_result: Callable[[CaseResult], None] = lambda _: None,
 ) -> list[CaseResult]:
     """Run every (case, sample) pair not yet in ``results_path``, up to ``jobs`` at a time.
+
+    With ``retry_errors``, a pair whose stored row ended in a transient provider failure (``TRANSIENT``) runs
+    again, and its new row takes the failed row's place in the file.
 
     Samples go in rounds: every case's sample 0, then every case's sample 1, and so on, so a run cut short
     still covers the cases evenly. Only this thread writes the results file, one whole line per finished
@@ -202,10 +251,12 @@ def run_suite(
     On Ctrl-C the runs still going are abandoned: nothing of theirs reaches the results file, so a resume
     runs them again. A run that raises stops new runs from starting and is raised once the others finish.
     """
-    done = {(r.case_id, r.sample) for r in load_results(results_path)}
+    done, again = finished_runs(results_path, retry=retry_errors)
     todo = deque((case, sample) for sample in range(repeats) for case in cases if (case.id, sample) not in done)
     if skipped := len(cases) * repeats - len(todo):
         logger.info("%d runs already in %s are skipped", skipped, results_path)
+    if again:
+        logger.info("%d runs that ended in a provider failure run again", len(again))
     finished: queue.Queue[_Outcome] = queue.Queue()
 
     def work(case: Case, sample: int) -> None:
@@ -218,29 +269,27 @@ def run_suite(
     spent, running = 0.0, 0
     failure: BaseException | None = None
     results_path.parent.mkdir(parents=True, exist_ok=True)
-    with results_path.open("a", encoding="utf-8", newline="\n") as out:
-        try:
-            while True:
-                while todo and running < jobs and failure is None and spent < budget_usd:
-                    case, sample = todo.popleft()
-                    # Daemon threads, so Ctrl-C ends the process at once instead of waiting on abandoned runs.
-                    threading.Thread(target=work, args=(case, sample), daemon=True).start()
-                    running += 1
-                if not running:
-                    break
-                outcome, _ = _next(finished)
-                running -= 1
-                if isinstance(outcome, BaseException):
-                    failure = failure or outcome
-                    continue
-                out.write(outcome.model_dump_json() + "\n")
-                out.flush()
-                spent += outcome.live_cost_usd
-                results.append(outcome)
-                on_result(outcome)
-        except KeyboardInterrupt:
-            logger.warning("Interrupted. %d runs in progress were dropped; they run again on resume.", running)
-            raise
+    try:
+        while True:
+            while todo and running < jobs and failure is None and spent < budget_usd:
+                case, sample = todo.popleft()
+                # Daemon threads, so Ctrl-C ends the process at once instead of waiting on abandoned runs.
+                threading.Thread(target=work, args=(case, sample), daemon=True).start()
+                running += 1
+            if not running:
+                break
+            outcome, _ = _next(finished)
+            running -= 1
+            if isinstance(outcome, BaseException):
+                failure = failure or outcome
+                continue
+            store_result(results_path, outcome, again)
+            spent += outcome.live_cost_usd
+            results.append(outcome)
+            on_result(outcome)
+    except KeyboardInterrupt:
+        logger.warning("Interrupted. %d runs in progress were dropped; they run again on resume.", running)
+        raise
     if failure is not None:
         raise failure
     if todo:

@@ -319,13 +319,26 @@ ACCEPTED = "Diagnosis received. The investigation is over."
 NUDGE = f"You did not call a tool. Call {AUDIT} to finish the fact check of your diagnosis."
 
 
+CORRECTION_TOOL_CALLS = 5
+"""Investigation tool calls allowed between a send-back and the final check: about one turn of re-reading. A pilot
+run without a cap spent 10 turns and 284,000 tokens re-investigating while it corrected; the correction is meant
+to fix a quote or drop a fact, not to reopen the case."""
+
+CORRECTION_SPENT = (
+    f"The {CORRECTION_TOOL_CALLS} tool calls for checking the facts are spent, so the investigation tools are "
+    "withdrawn. Remove from the summary every fact you could not trace, call submit_diagnosis with the shorter "
+    f"summary, then call {AUDIT}."
+)
+
+
 def _sent_back(problems: list[str]) -> str:
     listed = "\n".join(f"- {p}" for p in problems)
     return (
         f"These facts could not be traced to your tool results:\n{listed}\n"
-        f"Check them with the tools if you need to. Then call {AUDIT} again with corrected quotes, or call "
-        f"submit_diagnosis again with each of these facts corrected or removed and then {AUDIT}. That second check "
-        "is the last: after it the diagnosis is accepted as it stands."
+        f"You may use up to {CORRECTION_TOOL_CALLS} tool calls to check them. Then call {AUDIT} again with "
+        f"corrected quotes, or call submit_diagnosis again with each of these facts corrected or removed and then "
+        f"{AUDIT}. A fact you cannot trace within those calls must be removed. That second check is the last: after "
+        "it the diagnosis is accepted as it stands."
     )
 
 
@@ -340,6 +353,7 @@ class AuditStats(BaseModel):
     facts_failed: int  # problems the first audit found (failed facts and uncovered values)
     facts_final: int  # facts listed in the last audit; fewer than claimed means some were dropped
     facts_failed_final: int  # problems left after the last audit
+    correction_tool_calls: int = 0  # investigation calls between the send-back and the end; at most the cap
     turns: int  # turns from the first hold to the end of the run
     input_tokens: int  # input tokens over those turns, cache reads and writes included
     output_tokens: int
@@ -356,9 +370,27 @@ class Auditor:
         self.audits: list[tuple[int, int]] = []  # (facts listed, problems found) per audit
         self.outcome: Outcome | None = None
         self.started: tuple[int, Usage] | None = None
+        self.correction_calls: int | None = None  # counted from the send-back on; None before it
 
     def saw(self, tool_use_id: str, output: str) -> None:
         self.sources[tool_use_id] = output
+
+    @property
+    def correction_spent(self) -> bool:
+        """The correction has used its tool calls while the diagnosis is still held: only resubmitting is left."""
+        return (
+            self.pending is not None
+            and self.correction_calls is not None
+            and self.correction_calls >= CORRECTION_TOOL_CALLS
+        )
+
+    def investigate(self) -> str | None:
+        """Called before each investigation tool call. Returns the refusal once the correction's calls are spent."""
+        if self.correction_spent:
+            return CORRECTION_SPENT
+        if self.pending is not None and self.correction_calls is not None:
+            self.correction_calls += 1
+        return None
 
     def hold(self, diagnosis: Diagnosis, turns: int, usage: Usage) -> str:
         self.pending = diagnosis
@@ -377,6 +409,7 @@ class Auditor:
         problems, _ = check(self.pending.summary, facts, self.sources, self.deploy_ids)
         self.audits.append((len(facts), len(problems)))
         if problems and len(self.audits) == 1:
+            self.correction_calls = 0
             return _sent_back(problems), "facts_untraced", None
         self.outcome = "failed" if problems else "passed" if len(self.audits) == 1 else "corrected"
         accepted, self.pending = self.pending, None
@@ -395,6 +428,7 @@ class Auditor:
             facts_failed=first[1],
             facts_final=last[0],
             facts_failed_final=last[1],
+            correction_tool_calls=self.correction_calls or 0,
             turns=turns - start_turns,
             input_tokens=usage.total_input - start_usage.total_input,
             output_tokens=usage.output_tokens - start_usage.output_tokens,

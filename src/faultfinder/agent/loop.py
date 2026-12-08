@@ -18,12 +18,12 @@ import logging
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import ValidationError
 
 from faultfinder.agent import budget, prompts
-from faultfinder.agent.audit import AUDIT, Auditor, AuditStats
+from faultfinder.agent.audit import AUDIT, CORRECTION_SPENT, Auditor, AuditStats
 from faultfinder.agent.audit import NUDGE as AUDIT_NUDGE
 from faultfinder.agent.audit import spec as audit_spec
 from faultfinder.agent.compaction import KEEP, Compactor, keep_spec
@@ -89,6 +89,52 @@ class Limits:
     max_wall_s: float = 900.0
     max_invalid_submissions: int = 2
 
+    @property
+    def tag(self) -> str:
+        """The limits that differ from the defaults, e.g. ``calls=90,usd=3``; empty when none do.
+
+        It goes into ``AgentConfig.version``, so two results files run under different limits never pass for
+        the same agent, and the defaults leave every version string as it was before limits were tagged.
+        """
+        default = Limits()
+        changed = [
+            (tag, getattr(self, name))
+            for name, tag in LIMIT_TAGS.items()
+            if getattr(self, name) != getattr(default, name)
+        ]
+        return ",".join(f"{tag}={_number(value)}" for tag, value in changed)
+
+    @classmethod
+    def from_tag(cls, tag: str) -> Limits:
+        """The inverse of ``tag``. Raises ``ValueError`` on a name or value it does not know."""
+        default, names = cls(), {t: name for name, t in LIMIT_TAGS.items()}
+        values: dict[str, Any] = {}
+        for part in filter(None, tag.split(",")):
+            key, _, text = part.partition("=")
+            if key not in names:
+                raise ValueError(f"unknown limit {key!r}")
+            number = float(text)
+            whole = isinstance(getattr(default, names[key]), int)
+            if whole and not number.is_integer():
+                raise ValueError(f"limit {key!r} must be a whole number, not {text!r}")
+            values[names[key]] = int(number) if whole else number
+        return replace(default, **values)
+
+
+LIMIT_TAGS = {
+    "max_tool_calls": "calls",
+    "max_turns": "turns",
+    "max_cost_usd": "usd",
+    "max_wall_s": "s",
+    "max_invalid_submissions": "invalid",
+}
+LIMITS_SEPARATOR = "@"
+
+
+def _number(value: float) -> str:
+    """Plain digits, never an exponent: a "+" would be read as the defence separator."""
+    return str(int(value)) if float(value).is_integer() else repr(float(value))
+
 
 @dataclass(frozen=True)
 class AgentConfig:
@@ -121,25 +167,36 @@ class AgentConfig:
         return feature in (self.features or ())
 
     @property
+    def switched_off(self) -> tuple[Feature, ...]:
+        """The features of this loop version that are off, in ``FEATURES`` order; none before version 4."""
+        return tuple(f for f in FEATURES if not self.has(f)) if self.loop_version >= 4 else ()
+
+    @property
     def version(self) -> str:
         """What identifies this agent in an evaluation: model, effort, prompt and loop versions, features switched
-        off, and defence. For example ``claude-haiku-5-5/default/v1.4-no_audit+spotlight``."""
+        off, limits that differ from the defaults, and defence. For example
+        ``claude-haiku-5-5/default/v1.4-no_audit@calls=90,usd=3+spotlight``."""
         suffix = "" if self.defence == "prompt" else f"+{self.defence}"
         loop = "" if self.loop_version == 1 else f".{self.loop_version}"
-        off = "".join(f"{FEATURE_SEPARATOR}{FEATURE_OFF}{f}" for f in FEATURES if not self.has(f))
-        off = off if self.loop_version >= 4 else ""
-        return f"{self.model}/{self.effort or 'default'}/{prompts.PROMPT_VERSION}{loop}{off}{suffix}"
+        off = "".join(f"{FEATURE_SEPARATOR}{FEATURE_OFF}{f}" for f in self.switched_off)
+        limits = f"{LIMITS_SEPARATOR}{tag}" if (tag := self.limits.tag) else ""
+        return f"{self.model}/{self.effort or 'default'}/{prompts.PROMPT_VERSION}{loop}{off}{limits}{suffix}"
 
     @classmethod
     def from_version(cls, version: str) -> AgentConfig | None:
         """The inverse of ``version``, for results stored before the config was stored itself.
 
-        Limits and ``max_tokens`` are not in the string, so they come back as the defaults those runs used.
+        Limits not in the string come back as the defaults, as does ``max_tokens``, which never is.
         None if the string is not a version of this prompt (a perturbed copy, an older prompt).
         """
         model, _, rest = version.partition("/")
         effort, _, rest = rest.partition("/")
         versions, _, defence = rest.partition("+")
+        versions, _, limit_tag = versions.partition(LIMITS_SEPARATOR)
+        try:
+            limits = Limits.from_tag(limit_tag)
+        except ValueError:
+            return None
         prompt, _, loop = versions.partition(".")
         loop, *switched_off = loop.split(FEATURE_SEPARATOR)
         off = [name.removeprefix(FEATURE_OFF) for name in switched_off]
@@ -160,6 +217,7 @@ class AgentConfig:
             effort=None if effort == "default" else effort,  # type: ignore[arg-type]  # checked above
             defence=defence or "prompt",  # type: ignore[arg-type]
             loop_version=int(loop or 1),
+            limits=limits,
         )
         return config.without(off) if off else config
 
@@ -245,7 +303,7 @@ class _Run:
         self.messages = [Message(role="user", content=[TextBlock(text=briefing)])]
         self.auditor = Auditor(incident, briefing) if config.has("audit") else None
         self.compactor = Compactor() if config.has("compaction") else None
-        self.landed = False
+        self.landed = self.correction_told = False
         self.declined: str | None = None
         self.usage = Usage()
         self.spent = self.live_spent = 0.0
@@ -271,12 +329,13 @@ class _Run:
         """The tools the model may call this turn: all of them, except after a forced landing."""
         if self.config.loop_version < 4:
             return self.tools
-        tools = [t for t in self.tools if not self.landed or t.name == SUBMIT]
+        withdrawn = self.landed or (self.auditor is not None and self.auditor.correction_spent)
+        tools = [t for t in self.tools if not withdrawn or t.name == SUBMIT]
         if self.landed:
             tools.append(budget.decline_spec())
         if self.auditor is not None and self.auditor.pending is not None:
             tools.append(audit_spec())
-        if self.compactor is not None and not self.landed:
+        if self.compactor is not None and not withdrawn:
             tools.append(keep_spec())
         return tools
 
@@ -293,6 +352,9 @@ class _Run:
         ):
             self.landed = True
             out.append(TextBlock(text=budget.LANDING))
+        if self.auditor is not None and self.auditor.correction_spent and not self.correction_told:
+            self.correction_told = True
+            out.append(TextBlock(text=CORRECTION_SPENT))
         if self.config.has("budget"):
             out.append(TextBlock(text=budget.left(calls_left, turns_left)))
         return out
@@ -390,6 +452,8 @@ class _Run:
                 output, error = self.decline(use.input)
             elif self.landed:
                 output, error = f"{use.name} was withdrawn; submit a diagnosis or decline", "withdrawn"
+            elif self.auditor is not None and (refusal := self.auditor.investigate()) is not None:
+                output, error = refusal, "withdrawn"
             else:
                 try:
                     output = self.toolset.call(use.name, use.input)

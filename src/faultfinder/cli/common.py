@@ -67,6 +67,12 @@ def add_cases_argument(p: argparse.ArgumentParser) -> None:
 def add_run_options(p: argparse.ArgumentParser, recordings: str) -> None:
     """Options shared by commands that call a model over many cases and append to a results file."""
     p.add_argument("--results", required=True, help="JSON Lines file to append to")
+    p.add_argument(
+        "--retry-errors",
+        action="store_true",
+        help="on resume, run again the runs whose row is a provider failure (model_error) and replace that row; "
+        "a decline, a refusal or a spent budget is a result and is kept",
+    )
     p.add_argument("--mode", choices=MODES, default="cache")
     p.add_argument("--recordings", default=recordings)
     p.add_argument(
@@ -100,7 +106,12 @@ def agent_config(args: argparse.Namespace) -> AgentConfig:
     config = AgentConfig(
         model=args.model,
         effort=args.effort,
-        limits=Limits(max_cost_usd=args.max_cost),
+        limits=Limits(
+            max_cost_usd=args.max_cost,
+            max_tool_calls=args.max_tool_calls,
+            max_turns=args.max_turns,
+            max_wall_s=args.max_seconds,
+        ),
         defence=defence,
         loop_version=getattr(args, "loop_version", 3),
     )
@@ -133,8 +144,14 @@ def add_version_options(p: argparse.ArgumentParser) -> None:
 
 
 def add_agent_options(p: argparse.ArgumentParser) -> None:
+    """Model options and the per-run limits. A limit set away from its default is written into the agent's
+    version string (``Limits.tag``), so results run under other limits never pass for the same agent."""
     add_model_options(p)
-    p.add_argument("--max-cost", type=float, default=1.0, help="stop a run after this many USD")
+    default = Limits()
+    p.add_argument("--max-cost", type=float, default=default.max_cost_usd, help="stop a run after this many USD")
+    p.add_argument("--max-tool-calls", type=int, default=default.max_tool_calls, help="tool calls per run")
+    p.add_argument("--max-turns", type=int, default=default.max_turns, help="model turns per run")
+    p.add_argument("--max-seconds", type=float, default=default.max_wall_s, help="wall-clock seconds per run")
     p.add_argument("--runs", default="runs", help="where run directories go")
 
 

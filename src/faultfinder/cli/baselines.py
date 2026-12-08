@@ -55,7 +55,7 @@ def _one_call(args: argparse.Namespace) -> int:
     def progress(r: CaseResult) -> None:
         mark = "SOLVED" if r.solved else "failed"
         cause = "right cause" if r.grades.root_cause else "wrong cause"
-        print(f"  {r.case_id:32s} {mark:7s} {cause:11s} {r.status:12s} ${r.cost_usd:.4f}")
+        print(f"  {r.case_id:32s} {mark:7s} {cause:11s} {r.status:12s} ${r.cost_usd:.4f}", flush=True)
 
     try:
         run_one_call_suite(
@@ -65,6 +65,7 @@ def _one_call(args: argparse.Namespace) -> int:
             isolation=args.isolation,
             results_path=results_path,
             budget_usd=args.budget,
+            retry_errors=args.retry_errors,
             on_result=progress,
         )
     except IsolationUnavailable as exc:
