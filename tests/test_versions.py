@@ -185,7 +185,9 @@ def test_report_all_finds_versions_and_ablations_from_the_rows_and_stays_silent_
     evals, judge = tmp_path / "evals", tmp_path / "judge"
     judge.mkdir()
     level_cases = ["saved_badge_counts_grow-L1-0", "saved_badge_counts_grow-L3-0"]
-    _write(evals / "results-v1.3" / "core" / "claude-haiku-5-5.jsonl", [_row("a-0", False, V13), _row("b-0", True, V13)])
+    _write(
+        evals / "results-v1.3" / "core" / "claude-haiku-5-5.jsonl", [_row("a-0", False, V13), _row("b-0", True, V13)]
+    )
     assert overview.discover(evals) == overview.Layout(evals / "results-v1.3", (), ())
     alone = overview.build(evals / "results-v1.3", judge, [])
     assert "## Agent v1.3 beside" not in alone and "difficulty dial" not in alone and "fact audit" not in alone

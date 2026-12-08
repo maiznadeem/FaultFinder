@@ -454,14 +454,18 @@ def test_version_strings_name_what_is_off_and_older_versions_have_no_features() 
     [
         (Limits(), ""),
         (Limits(max_cost_usd=3.0), "@usd=3"),
-        (Limits(max_tool_calls=90, max_turns=45, max_cost_usd=2.5, max_wall_s=1800), "@calls=90,turns=45,usd=2.5,s=1800"),
+        (
+            Limits(max_tool_calls=90, max_turns=45, max_cost_usd=2.5, max_wall_s=1800),
+            "@calls=90,turns=45,usd=2.5,s=1800",
+        ),
         (Limits(max_wall_s=10_000_000.0, max_cost_usd=0.125), "@usd=0.125,s=10000000"),
     ],
 )
 def test_limits_away_from_the_defaults_are_named_in_the_version_and_read_back(limits: Limits, tag: str) -> None:
     """Two results files run under different limits must never look like the same agent; the defaults change
     nothing, so every committed row keeps its version string."""
-    for loop, defence, off in ((3, "prompt", ()), (4, "spotlight", ("audit",))):
+    agents: list[tuple[int, prompts.Defence, tuple[str, ...]]] = [(3, "prompt", ()), (4, "spotlight", ("audit",))]
+    for loop, defence, off in agents:
         config = AgentConfig(model="claude-haiku-5-5", loop_version=loop, defence=defence, limits=limits).without(off)
         assert tag in config.version and config.version.count("@") == bool(tag)
         assert AgentConfig.from_version(config.version) == config
