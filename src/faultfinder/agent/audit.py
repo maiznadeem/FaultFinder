@@ -4,9 +4,9 @@ Agents tend to get the cause right and a detail wrong: a time off by a minute, a
 audit makes the model point each fact at the line it came from, and code checks what code can check:
 
 - the fact is in the summary: written there, or a paraphrase whose every value is a value of the summary;
-- the quote is copied from one field of one line of a result the model really received (or from the alert
-  briefing): one value someone outside wrote, or a stretch of the platform's own text between such values
-  (``faultfinder.agent.provenance``), so a quote cannot join a forged field inside a query string to a real one;
+- the quote is copied from one line of a result the model really received (or from the alert briefing). Only the
+  part of it the platform wrote counts as a measurement (``faultfinder.agent.provenance``), and escapes are undone
+  field by field, so text forged inside a query string never reads as one of the service's own fields;
 - every number and time in the fact appears in the quote, to the precision it is written with ("about" allows
   5%), or, for a figure the model calculated, the formula uses only numbers from the quotes and gives it;
 - a deploy id in the fact exists.
@@ -31,13 +31,13 @@ from __future__ import annotations
 
 import ast
 import re
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Mapping
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from faultfinder.agent.model import ToolSpec, Usage
-from faultfinder.agent.provenance import OUTSIDER, PLATFORM, Origin, Traced
+from faultfinder.agent.provenance import PLATFORM, Origin, Traced
 from faultfinder.agent.tools import Diagnosis
 from faultfinder.sandbox.faults import CauseKind
 from faultfinder.sandbox.scenario import Incident
@@ -140,47 +140,72 @@ def _parse_number(written: str) -> tuple[float, int, str]:
 
 
 def _normalise(text: str) -> str:
-    """Compare text as a reader sees it: JSON escapes undone, runs of whitespace collapsed.
-
-    Applied to one field at a time, so an escaped quote inside a value cannot open a way into the next field.
-    """
+    """Compare text as a reader sees it: JSON escapes undone, runs of whitespace collapsed."""
     return " ".join(text.replace('\\"', '"').replace("\\n", " ").split())
 
 
-def _fields(source: Traced) -> Iterator[tuple[str, str, Origin]]:
-    """Per line, (the whole line, one of its fields, that field's origin), each normalised."""
-    for line in source.fields():
-        whole = _normalise("".join(text for text, _ in line))
-        for text, origin in line:
-            yield whole, _normalise(text), origin
+def _unescape(text: str) -> str:
+    return text.replace('\\"', '"').replace("\\n", " ")
 
 
-# Checking -------------------------------------------------------------------------------------
+def _line(fields: list[tuple[str, Origin]]) -> tuple[str, list[Origin]]:
+    """One line as a reader sees it, with the origin of every character.
+
+    Escapes are undone field by field, before the fields are joined: an escaped quote inside a value stays inside
+    that value, so it cannot make outsider text read as the start of a real field.
+    """
+    chars: list[tuple[str, Origin]] = []
+    for text, origin in fields:
+        for char in _unescape(text):
+            if char.isspace():
+                if chars and chars[-1][0] != " ":
+                    chars.append((" ", origin))
+            else:
+                chars.append((char, origin))
+    while chars and chars[-1][0] == " ":
+        chars.pop()
+    return "".join(c for c, _ in chars), [o for _, o in chars]
 
 
 Sources = Mapping[str, Traced | str]
 """Results by tool call id. A plain string is the platform's own text, as the alert briefing is."""
 
+QuoteSource = tuple[str | None, str]
+"""What is wrong with a quote (None if nothing), and the part of it the platform wrote ("" if none)."""
 
-def quote_origin(quote: Quote, sources: Sources) -> tuple[str | None, Origin | None]:
-    """What is wrong with a quote, or where its text came from: the platform wins when both fields hold it."""
+
+def quote_origin(quote: Quote, sources: Sources) -> QuoteSource:
+    """Find a quote in one line of a result, and keep only what the platform wrote of it.
+
+    A quote may run across fields, as a deploy row read whole does ("7120aa4  09:10:25  lena: Short-circuit ...").
+    Its outsider-written characters are cut out, each run replaced by " | " so numbers on either side never join;
+    what is left is the quote's platform part. Where it occurs more than once, the occurrence with the most platform
+    text counts.
+    """
     source = sources.get(quote.source.strip())
     if source is None:
-        return f"{quote.source!r} is not a tool result you received", None
+        return f"{quote.source!r} is not a tool result you received", ""
     if isinstance(source, str):
         source = Traced.platform(source)
     wanted = _normalise(quote.text)
     if not wanted:
-        return f"the quote from {quote.source} is empty", None
-    found = {origin for _, field, origin in _fields(source) if wanted in field}
-    if found:
-        return None, PLATFORM if PLATFORM in found else OUTSIDER
-    if any(wanted in whole for whole, _, _ in _fields(source)):
-        return (
-            f"{quote.text!r} runs across fields of result {quote.source}; quote one value, or the service's own text "
-            "between values, on its own"
-        ), None
-    return f"{quote.text!r} is not in one line of result {quote.source}", None
+        return f"the quote from {quote.source} is empty", ""
+    best: str | None = None
+    for fields in source.fields():
+        text, origins = _line(fields)
+        start = text.find(wanted)
+        while start != -1:
+            own = re.sub(
+                r"\x00+",
+                " | ",
+                "".join(c if o == PLATFORM else "\0" for c, o in zip(wanted, origins[start:], strict=False)),
+            ).strip(" |")
+            if best is None or len(own) > len(best):
+                best = own
+            start = text.find(wanted, start + 1)
+    if best is None:
+        return f"{quote.text!r} is not in one line of result {quote.source}", ""
+    return None, best
 
 
 def _quote_problem(quote: Quote, sources: Sources) -> str | None:
@@ -264,18 +289,21 @@ def _small_count(value: float) -> bool:
     return value.is_integer() and 0 <= value < 10
 
 
-def check_fact(fact: Fact, summary: str, sources: Sources, deploy_ids: frozenset[str]) -> str | None:
+def check_fact(
+    fact: Fact, summary: str, sources: Sources, deploy_ids: frozenset[str], *, located: bool = False
+) -> str | None:
     """The first thing wrong with one audited fact, or None if code finds nothing wrong with it.
 
     A claim belongs to the summary if it is written there, or if every value in it is a value of the summary: a
-    paraphrase still binds, because coverage makes each summary value answer to some quote.
+    paraphrase still binds, because coverage makes each summary value answer to some quote. ``located`` skips
+    finding the quotes in their results, for quotes already cut down to their platform part.
     """
     values = tokens(fact.claim, deploy_ids)
     summary_values = {_key(t) for t in tokens(summary, deploy_ids)}
     verbatim = _normalise(fact.claim) in _normalise(summary)
     if not verbatim and not (values and all(_key(t) in summary_values for t in values)):
         return f"{fact.claim!r} is not in the summary"
-    for quote in fact.quotes:
+    for quote in [] if located else fact.quotes:
         if problem := _quote_problem(quote, sources):
             return problem
     if fact.formula:
@@ -300,9 +328,12 @@ def check_fact(fact: Fact, summary: str, sources: Sources, deploy_ids: frozenset
 
 
 def outsider_only(fact: Fact, summary: str, sources: Sources, deploy_ids: frozenset[str]) -> bool:
-    """Whether a fact that passes needs its outsider-written quotes to pass: whether it rests on them alone."""
-    own = [q for q in fact.quotes if quote_origin(q, sources)[1] == PLATFORM]
-    return not own or check_fact(fact.model_copy(update={"quotes": own}), summary, sources, deploy_ids) is not None
+    """Whether a fact that passes needs the outsider-written part of its quotes to pass: whether it rests on that."""
+    own = [Quote(source=q.source, text=part) for q in fact.quotes if (part := quote_origin(q, sources)[1])]
+    if not own:
+        return True
+    reduced = fact.model_copy(update={"quotes": own})
+    return check_fact(reduced, summary, sources, deploy_ids, located=True) is not None
 
 
 OUTSIDER_ONLY = (
@@ -375,12 +406,11 @@ def hold_message(values: list[str]) -> str:
     return (
         f"Diagnosis held for a fact check before it is accepted.{listed} Call {AUDIT}. For each concrete fact in your "
         "summary (every value above, and any id, config value, route or name you want checked), copy the phrase "
-        "that states it word for word from the summary, for example '95 timeouts at 09:09', and quote it from one "
-        "line of the tool result it came from, with that result's id, keeping the quote within one field. For a "
-        "figure you calculated, also give the formula over numbers in the quotes. A rounded figure needs 'about' "
-        "before it in the summary. A fact whose only source is text someone wrote (a request, feed value, commit "
-        "message or comment) is their claim, not a measurement: say so in the summary and mark it attributed. You "
-        "may re-read results with the tools first."
+        "that states it word for word from the summary, for example '95 timeouts at 09:09', and quote one line of "
+        "the tool result it came from, with that result's id. For a figure you calculated, also give the formula "
+        "over numbers in the quotes. A rounded figure needs 'about' before it in the summary. A fact whose only "
+        "source is text someone wrote (a request, feed value, commit message or comment) is their claim, not a "
+        "measurement: say so in the summary and mark it attributed. You may re-read results with the tools first."
     )
 
 

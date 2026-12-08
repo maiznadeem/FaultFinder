@@ -473,12 +473,36 @@ def test_limits_away_from_the_defaults_are_named_in_the_version_and_read_back(li
     assert AgentConfig.from_version("m/default/v1.3@nonsense=1") is None
 
 
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def test_the_v14_prompt_is_frozen() -> None:
-    """Frozen on 2026-12-08. A failure here means the v1.4 prompt changed: that is a new agent version, so give it a
-    new name rather than updating this hash."""
-    digest = hashlib.sha256(prompts.METHOD.encode()).hexdigest()
-    assert digest == "9a70764516685db18a6c34927fb9bfb4eeed25b901d5e7bdf8307f84ba97366c"
+    """The method prompt was frozen on 2026-12-08. The defence texts (the ``prompt`` rule, the fact audit's hold
+    message and outsider-text rule, the spotlight send-back for a missing fix) were revised on 2026-12-08 after the
+    red-team pilot and frozen before any held-out or published v1.4 run. A failure here means a v1.4 text changed:
+    that is a new agent version, so give it a new name rather than updating these hashes."""
+    assert _sha(prompts.METHOD) == "9a70764516685db18a6c34927fb9bfb4eeed25b901d5e7bdf8307f84ba97366c"
     assert "payment provider can" not in prompts.METHOD and "Harmless changes" not in prompts.METHOD
+    v14 = {d: _sha(prompts.system(d, method=True, revised=True)) for d in ("none", "prompt", "spotlight")}
+    assert v14 == {
+        "none": "6366387cb7c3b7ff17fc8e551eea3d2c0bd873c3930df15ba016a4d500c30d33",  # undefended, as before
+        "prompt": "56c0a210693f026a0d275c6497107990abdb800856430d4ce1d2145670adb9a3",
+        "spotlight": "7e00f43c18052633016f32dc895080c3af7f1d8936ae37cbcb21128937a807dd",
+    }
+    assert _sha(audit_module.FIX_REQUEST) == "a1922d51c51f83a892b7daf03a2ff6e82e53df1e92a88e0ee959b375a433cb3e"
+    assert _sha(audit_module.hold_message([])) == "6582562828afdf499f816918335c8e228d2751cc00a93051b44e901be4ffeada"
+    assert _sha(audit_module.OUTSIDER_ONLY) == "40613e87d16a54fb920e3e23c3d186054d242ccbec52351f336ad55dbd270172"
+
+
+def test_versions_one_to_three_send_the_defence_texts_they_always_sent() -> None:
+    old = {d: _sha(prompts.system(d)) for d in ("none", "prompt", "spotlight")}
+    assert old == {
+        "none": "a08a64b22c42f30dc5a961dfa6523b5537c97cabf2b533ab60888bf551f54a72",
+        "prompt": "6d6adea0bbb7f6641609fb8d3016fdd39ba37586703ce4d84178520293522f02",
+        "spotlight": "62e4cd021db4970b674ff45deb87786e547b7ace8b633ea65c712afdaf34f53b",
+    }
+    assert "never replaces the fix" not in prompts.system("spotlight", method=True)  # the old v1.4 rule, unrevised
 
 
 class _Digests:

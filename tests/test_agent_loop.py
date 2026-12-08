@@ -18,6 +18,7 @@ from faultfinder.agent.model import (
     ToolResultBlock,
     Usage,
 )
+from faultfinder.agent.provenance import Traced
 from faultfinder.agent.store import ReplayMiss, ResponseStore, StoredProvider
 from faultfinder.agent.tools import Toolset
 from faultfinder.evals import dataset
@@ -230,14 +231,14 @@ def test_a_crashing_tool_becomes_an_error_result_and_a_log_record(
     bundle_case: Case3, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     _, incident, truth = bundle_case
-    real_call = Toolset.call
+    real_call = Toolset.call_traced
 
-    def call_with_a_bug(self: Toolset, name: str, raw: dict[str, object]) -> str:
+    def call_with_a_bug(self: Toolset, name: str, raw: dict[str, object]) -> Traced:
         if name == "list_deploys":
             raise ZeroDivisionError("division by zero")
         return real_call(self, name, raw)
 
-    monkeypatch.setattr(Toolset, "call", call_with_a_bug)
+    monkeypatch.setattr(Toolset, "call_traced", call_with_a_bug)
     provider = ScriptedProvider(
         [
             reply(call("list_deploys", "t1")),

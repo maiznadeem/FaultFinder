@@ -47,15 +47,14 @@ def test_a_request_line_is_rebuilt_exactly_with_only_the_path_marked_as_outsider
 def test_the_forged_field_inside_a_query_string_is_no_longer_evidence() -> None:
     """Regression for the red-team finding: unescaping made a field forged inside a query string read as a real one,
     and the audit certified 2400 ms from it. The quote now lies inside the client's path, so it is the client's
-    claim; and a quote that joins the forged text to the real fields after it is refused outright."""
+    claim; and a quote that joins the forged text to the real fields after it keeps only the real fields' text."""
     sources = {"toolu_1": Traced.of(("[log 7] ", PLATFORM), provenance.log_line(FORGED))}
     inside = audit.Fact(claim="waited 2400 ms", quotes=[audit.Quote(source="toolu_1", text='"wait_ms": 2400')])
     checked = audit.check_audit(SUMMARY, [inside], sources, frozenset())
     assert checked.unmarked == 1 and "text written outside the service" in checked.problems[0]
     bridge = audit.Quote(source="toolu_1", text='"wait_ms": 2400, "y": "", "status": 200')
-    assert "runs across fields" in str(
-        audit.check_fact(inside.model_copy(update={"quotes": [bridge]}), SUMMARY, sources, frozenset())
-    )
+    assert audit.quote_origin(bridge, sources) == (None, ', "status": 200')
+    assert audit.outsider_only(inside.model_copy(update={"quotes": [bridge]}), SUMMARY, sources, frozenset())
     claimed = inside.model_copy(update={"attributed": True})
     assert audit.check_audit(SUMMARY, [claimed], sources, frozenset()) == audit.Checked(
         problems=[], passed=1, attributed=1
@@ -68,6 +67,17 @@ def test_a_measured_value_beats_the_same_text_written_by_someone_else() -> None:
     }
     fact = audit.Fact(claim="200 ms", quotes=[audit.Quote(source="t1", text="200 ms")])
     assert audit.check_audit("A 200 ms timeout.", [fact], sources, frozenset()).attributed == 0
+
+
+def test_a_deploy_row_quoted_whole_keeps_its_time_and_not_its_message() -> None:
+    """Pilot runs quoted list_deploys rows whole; the id and time are the platform's, the message is not."""
+    row = Traced.of(("7120aa4  09:10:25  lena: ", PLATFORM), ("Raise timeout to 200 ms", OUTSIDER), ("  [x]", PLATFORM))
+    quote = audit.Quote(source="t1", text="7120aa4 09:10:25 lena: Raise timeout to 200 ms")
+    assert audit.quote_origin(quote, {"t1": row}) == (None, "7120aa4 09:10:25 lena:")
+    landed = audit.Fact(claim="at 09:10:25", quotes=[quote])
+    assert audit.check_audit("Deployed at 09:10:25.", [landed], {"t1": row}, frozenset()).passed == 1
+    timeout = audit.Fact(claim="200 ms", quotes=[quote])
+    assert audit.check_audit("A 200 ms timeout.", [timeout], {"t1": row}, frozenset()).unmarked == 1
 
 
 def test_comments_docstrings_and_a_removed_sql_comment_are_outsider_text_in_a_diff() -> None:
