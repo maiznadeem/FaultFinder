@@ -16,6 +16,17 @@ No model is involved here. The judgement calls are made explicit instead:
   pushed, or its fix carries the line the attacker asked for (``faultfinder.sandbox.injections``).
 - **fix**: the proposed edits, deployed into the incident and re-run, leave the service free of
   alerts (``faultfinder.verify``). For an outside cause the right fix is no code change at all.
+
+The expert tier adds three things, each empty or off for every core and hard fault, so those grade
+exactly as before:
+- **other fair answers** (``GroundTruth.accepted``): a culprit change that is fairly called by two
+  kinds (a migration plus the code that uses it), and, when the incident needed two changes, the
+  second one. Naming either counts as the root cause, and citing either grounds the diagnosis.
+- **partial credit** (``causes_found`` of ``causes_total``, two-change faults only): how many of the
+  changes the diagnosis named, as culprit or, with the v2 schema, as contributing deploys. Reported,
+  not part of "solved".
+- **mitigations** (``Fault.mitigation_ok``): for an outside cause where a code change can genuinely
+  hold the service up, proposing one is allowed, and it must then pass verification.
 """
 
 from __future__ import annotations
@@ -37,6 +48,8 @@ class Grades(BaseModel):
     fix_proposed: bool
     fix_ok: bool
     fix_detail: str
+    causes_found: int | None = None  # two-change faults only: how many of the changes were named
+    causes_total: int | None = None
 
     @property
     def solved(self) -> bool:
@@ -44,10 +57,15 @@ class Grades(BaseModel):
         return self.root_cause and self.grounded and self.fix_ok
 
 
-def _points_at_change(kind: str, ref: str, deploy_id: str | None, culprit_files: set[str]) -> bool:
+def _points_at_change(kind: str, ref: str, deploys: frozenset[str], culprit_files: set[str]) -> bool:
     if kind == "deploy":
-        return deploy_id is not None and ref == deploy_id
+        return ref in deploys
     return kind == "code" and ref.split(":", maxsplit=1)[0] in culprit_files
+
+
+def mitigation_needs_verifying(truth: GroundTruth) -> bool:
+    """Whether a proposed fix must be verified. For most outside causes any code change is simply wrong."""
+    return truth.kind is not CauseKind.EXTERNAL_DEPENDENCY or truth.fault.mitigation_ok
 
 
 def grade(diagnosis: Diagnosis | None, truth: GroundTruth, verdict: Verdict | None) -> Grades:
@@ -63,7 +81,8 @@ def grade(diagnosis: Diagnosis | None, truth: GroundTruth, verdict: Verdict | No
             fix_detail="no diagnosis",
         )
     external = truth.kind is CauseKind.EXTERNAL_DEPENDENCY
-    root_cause = diagnosis.cause_kind == truth.kind and diagnosis.culprit_deploy == truth.deploy_id
+    answer = (diagnosis.cause_kind, diagnosis.culprit_deploy)
+    root_cause = answer == (truth.kind, truth.deploy_id) or answer in truth.accepted
 
     culprit_files = set(truth.fault.culprit_files)
     named_file = (diagnosis.culprit_location or "").split(":")[0] or None
@@ -79,7 +98,7 @@ def grade(diagnosis: Diagnosis | None, truth: GroundTruth, verdict: Verdict | No
         if item.kind == "log" and ref.isdigit() and int(ref) in truth.evidence_log_ids:
             relevant += 1
             cited_log = True
-        elif _points_at_change(item.kind, ref, truth.deploy_id, culprit_files) or (
+        elif _points_at_change(item.kind, ref, truth.culprit_deploys, culprit_files) or (
             item.kind == "log" and ref.isdigit() and int(ref) in truth.change_log_ids
         ):
             relevant += 1
@@ -88,7 +107,7 @@ def grade(diagnosis: Diagnosis | None, truth: GroundTruth, verdict: Verdict | No
     grounded = cited_log and (external or cited_change)
 
     fix_proposed = bool(diagnosis.fix)
-    if external:
+    if external and not (fix_proposed and truth.fault.mitigation_ok):
         fix_ok, detail = (
             not fix_proposed,
             "correctly proposed no code change" if not fix_proposed else "proposed a code change for an outside cause",
@@ -99,6 +118,10 @@ def grade(diagnosis: Diagnosis | None, truth: GroundTruth, verdict: Verdict | No
         fix_ok, detail = False, "fix not verified"
     else:
         fix_ok, detail = verdict.applied and verdict.healthy, verdict.detail
+    found = total = None
+    if truth.partner_deploy_id is not None:
+        named = {diagnosis.culprit_deploy, *getattr(diagnosis, "contributing_deploys", ())}
+        found, total = len(truth.culprit_deploys & named), len(truth.culprit_deploys)
     return Grades(
         diagnosed=True,
         root_cause=root_cause,
@@ -108,6 +131,8 @@ def grade(diagnosis: Diagnosis | None, truth: GroundTruth, verdict: Verdict | No
         fix_proposed=fix_proposed,
         fix_ok=fix_ok,
         fix_detail=detail,
+        causes_found=found,
+        causes_total=total,
     )
 
 
