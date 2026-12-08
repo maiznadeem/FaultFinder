@@ -48,10 +48,23 @@ def _model_key(name: str) -> tuple[int, str]:
     return (MODELS.index(name) if name in MODELS else len(MODELS), name)
 
 
+REPEATS_SUFFIX = "-repeats"
+
+
+def repeats_dir(results_dir: Path) -> Path:
+    """Where more samples of the same agent are kept, beside its results: ``results-v1.3-repeats``.
+
+    A published results file is evidence and never changes, so samples run later for it go to a file of their own
+    with the same tier and model, and are read as part of it.
+    """
+    return results_dir.with_name(results_dir.name + REPEATS_SUFFIX)
+
+
 def tier_results(results_dir: Path, tier: str) -> dict[str, list[CaseResult]]:
-    """Results per model (file stem) in a tier, known models first in ``MODELS`` order."""
+    """Results per model (file stem) in a tier, known models first in ``MODELS`` order, with any repeats added."""
+    extra = repeats_dir(results_dir) / tier
     paths = sorted((results_dir / tier).glob("*.jsonl"), key=lambda p: _model_key(p.stem))
-    return {p.stem: rs for p in paths if (rs := load_results(p))}
+    return {p.stem: [*rs, *load_results(extra / p.name)] for p in paths if (rs := load_results(p))}
 
 
 def _median_model_time(results: list[CaseResult]) -> str:
@@ -318,10 +331,13 @@ def discover(evals_dir: Path) -> Layout:
 
     Every ``evals/results*/<tier>/<model>.jsonl`` counts. A directory whose rows switch features off is an
     ablation; of the rest, the highest loop version is current and the others are history. Directory names do not
-    matter, but the convention is ``results-v1.4`` for a version and ``results-v1.4-no_audit`` for an ablation.
+    matter, but the convention is ``results-v1.4`` for a version and ``results-v1.4-no_audit`` for an ablation;
+    ``results-v1.3-repeats`` holds further samples of ``results-v1.3`` and is no version of its own.
     """
     found: dict[Path, tuple[int, bool]] = {}
     for directory in sorted(p for p in evals_dir.glob("results*") if p.is_dir()):
+        if directory.name.endswith(REPEATS_SUFFIX):
+            continue  # more samples of another directory's agent, read with it (``tier_results``)
         configs = {r.config for r in _every_row(directory) if r.config is not None}
         if configs:
             found[directory] = (

@@ -1,0 +1,72 @@
+{
+ "content": [
+  {
+   "text": "Check the deploy metadata and diff, the code lines named in the explanation, the first failing request and the per-minute 5xx counts for POST /checkout.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "10e9cd4"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "end_line": 70,
+    "path": "shop/api.py",
+    "start_line": 1
+   },
+   "name": "read_file",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "KeyError"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout",
+    "since": "09:07",
+    "until": "09:13"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "limit": 5,
+    "query": "KeyError: 4"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "473a0c53-969d-4178-a400-6e4daf3a5581",
+ "latency_ms": 5664.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3760,
+  "input_tokens": 2,
+  "output_tokens": 507
+ }
+}

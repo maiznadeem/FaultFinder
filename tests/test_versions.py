@@ -213,3 +213,19 @@ def test_report_all_finds_versions_and_ablations_from_the_rows_and_stays_silent_
     assert "**core tier: forced landings and declines (v1.4)**" in text
     assert "## Agent v1.3 to v1.4: budget awareness" in text
     assert "Limits per run: 60 tool calls, 30 turns, $1, 900 s (the defaults)." in text
+
+
+def test_samples_run_later_for_a_published_file_are_read_with_it_and_are_no_version_of_their_own(
+    tmp_path: Path,
+) -> None:
+    evals = tmp_path / "evals"
+    _write(evals / "results-v1.3" / "hard" / "claude-haiku-5-5.jsonl", [_row("a-0", True, V13)])
+    _write(
+        evals / "results-v1.3-repeats" / "hard" / "claude-haiku-5-5.jsonl",
+        [_row("a-0", False, V13, sample=1), _row("a-0", True, V13, sample=2)],
+    )
+    _write(evals / "results-v1.4" / "hard" / "claude-haiku-5-5.jsonl", [_row("a-0", True)])
+    layout = overview.discover(evals)
+    assert layout == overview.Layout(evals / "results-v1.4", (evals / "results-v1.3",), ())
+    rows = overview.tier_results(evals / "results-v1.3", "hard")["claude-haiku-5-5"]
+    assert [(r.sample, r.solved) for r in rows] == [(0, True), (1, False), (2, True)]

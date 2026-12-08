@@ -1,0 +1,69 @@
+{
+ "content": [
+  {
+   "text": "Check the deploy's id, time, author, message and diff. Then check the per-minute 5xx counts on POST /checkout, the exception breakdown, and the errors logged before the deploy.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "dc739ae"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "exception_type",
+    "level": "ERROR"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "level": "ERROR",
+    "order": "oldest",
+    "until": "09:11:30"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "limit": 5,
+    "query": "KeyError"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "6d652784-58a5-4196-80a5-089d674d44ff",
+ "latency_ms": 5719.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 668,
+  "cache_write_tokens": 3684,
+  "input_tokens": 2,
+  "output_tokens": 516
+ }
+}

@@ -1,0 +1,73 @@
+{
+ "content": [
+  {
+   "text": "Check both deploys and their diffs, the per-minute request counts by status for POST /checkout, and the first checkout failure log, so I can test the engineer's cause, times and counts.",
+   "type": "text"
+  },
+  {
+   "id": "cc1_0",
+   "input": {},
+   "name": "list_deploys",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_1",
+   "input": {
+    "id": "1e68721"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_2",
+   "input": {
+    "id": "5af8fd0"
+   },
+   "name": "show_deploy",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_3",
+   "input": {
+    "group_by": "status",
+    "query": "/checkout",
+    "service": "api",
+    "since": "09:05",
+    "until": "09:13"
+   },
+   "name": "count_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_4",
+   "input": {
+    "limit": 5,
+    "order": "oldest",
+    "query": "KeyError",
+    "service": "api"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  },
+  {
+   "id": "cc1_5",
+   "input": {
+    "limit": 5,
+    "query": "11 boxes",
+    "service": "worker"
+   },
+   "name": "search_logs",
+   "type": "tool_use"
+  }
+ ],
+ "id": "df1caa45-1c15-4e83-a6f7-fd6c9e61ff48",
+ "latency_ms": 9049.0,
+ "model": "claude-opus-5-5",
+ "stop_reason": "tool_use",
+ "usage": {
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 4455,
+  "input_tokens": 2,
+  "output_tokens": 511
+ }
+}
