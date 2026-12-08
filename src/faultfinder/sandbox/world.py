@@ -13,13 +13,16 @@ from typing import Any
 
 import greenlet
 
+from faultfinder.sandbox.large_world import LARGE_ROUTE_PARAMS, ZONE_WEIGHTS, Moment, checkout_extras, seed_large
 from faultfinder.sandbox.loader import ShopVersion
 from faultfinder.sandbox.platform import (
     Cache,
+    Carrier,
     Database,
     Logger,
     Mailer,
     Outage,
+    Partners,
     PaymentProvider,
     Pool,
     Runtime,
@@ -35,7 +38,16 @@ ORDERS = 8_000
 
 def baseline_files() -> dict[str, str]:
     """The shop's source tree as shipped in this package, keyed by repository path."""
-    root = resources.files("faultfinder.sandbox") / "shop"
+    return _tree("shop")
+
+
+def large_files() -> dict[str, str]:
+    """The larger shop (the minefield tier's service), keyed by the same ``shop/`` paths as the small one."""
+    return _tree("bigshop")
+
+
+def _tree(package: str) -> dict[str, str]:
+    root = resources.files("faultfinder.sandbox") / package
     files: dict[str, str] = {}
 
     def walk(node: Any, prefix: str) -> None:
@@ -118,6 +130,12 @@ class WorldSpec:
     big_accounts: tuple[tuple[int, int], ...] = ()  # (customer id, extra past orders): accounts far above average
     past_jobs: int = 0  # finished jobs already in the queue table when the window opens
     slow_query_ms: float | None = None  # log every statement slower than this, as a database's slow-query log does
+    # The larger shop: its extra data, the exports worker, outbox sampling, and parameters for its routes.
+    large: bool = False
+    wishlist_rows: int = 600  # saved products already in wishlists when the window opens (larger shop only)
+    # Larger shop only: (from time, (domestic, eu, international) shares of carts), in time order.
+    zone_steps: tuple[tuple[float, tuple[float, float, float]], ...] = ()
+    stale_links_from_ms: float = 0.0  # larger shop only: before this, old share links all still resolve
 
 
 class _Server:
@@ -126,11 +144,15 @@ class _Server:
         self.sched = Scheduler()
         self.telemetry = Telemetry()
         self.db = Database(self.sched)
+        self.db.charge_index_scans = spec.large
         self.cache = Cache(self.sched)
         self.mailer = Mailer(self.sched)
         self.payments = PaymentProvider(
             self.sched, self.telemetry, random.Random(f"{spec.seed}:payments"), list(spec.outages)
         )
+        self.carrier = Carrier(self.sched, self.telemetry, random.Random(f"{spec.seed}:carrier"), list(spec.outages))
+        self.partners = Partners(self.sched, self.telemetry, random.Random(f"{spec.seed}:partners"))
+        self.large_seeded = False
         self.pool: Pool | None = None
         self.version: ShopVersion | None = None
         self.versions: list[ShopVersion] = []
@@ -162,6 +184,9 @@ class _Server:
                 if path.endswith("0001_schema.sql"):
                     _seed_data(self.db, random.Random(f"{self.spec.seed}:data"))
                     _seed_extra(self.db, self.spec)
+        if self.spec.large and not self.large_seeded:
+            seed_large(self.db.conn, random.Random(f"{self.spec.seed}:large-data"), self.spec.wishlist_rows)
+            self.large_seeded = True
         self.db.plans.clear()
         self.config = tomllib.loads(deploy.files["shop/config.toml"])
         # A deploy restarts the service: a fresh connection pool and an empty in-process cache.
@@ -184,6 +209,8 @@ class _Server:
             cache=self.cache,
             log=Logger(self.telemetry, self.sched, service, request_id),
             scheduler=self.sched,
+            carrier=self.carrier,
+            partners=self.partners,
         )
 
     # Tasks -------------------------------------------------------------------------------------
@@ -208,14 +235,15 @@ class _Server:
             "http.request", method=method, path=path, status=status, duration_ms=round(duration, 1), db_queries=queries
         )
 
-    def worker(self) -> None:
+    def worker(self, module: str = "worker") -> None:
         while True:
             assert self.version is not None
             rt = self.runtime("worker", None)
             try:
-                busy = self.version.module("worker").run_once(rt)
+                busy = self.version.module(module).run_once(rt)
             except Exception as exc:
-                rt.log.error("worker.crashed", exc)
+                named = {"worker": module} if module != "worker" else {}  # the small shop's line stays as it was
+                rt.log.error("worker.crashed", exc, **named)
                 self.sched.sleep(5_000)
                 continue
             if not busy:
@@ -251,6 +279,9 @@ class _Server:
         while True:
             depth = self.db.conn.execute("SELECT count(*) FROM jobs WHERE status = 'queued'").fetchone()[0]
             self.telemetry.queue_sample(self.sched.now, depth)
+            if self.spec.large:
+                pending = self.db.conn.execute("SELECT count(*) FROM outbox WHERE status = 'pending'").fetchone()[0]
+                self.telemetry.outbox_sample(self.sched.now, pending)
             self.sched.sleep(10_000)
 
 
@@ -323,6 +354,11 @@ def _poller_arrivals(spec: WorldSpec) -> list[tuple[float, str, dict[str, Any], 
     return out
 
 
+def _moment(spec: WorldSpec, t_ms: float) -> Moment:
+    zones = next((w for start, w in reversed(spec.zone_steps) if t_ms >= start), ZONE_WEIGHTS)
+    return Moment(zones=zones, stale_links=t_ms >= spec.stale_links_from_ms)
+
+
 def _arrivals(spec: WorldSpec) -> list[tuple[float, str, dict[str, Any], str, str]]:
     """Request arrival times (a Poisson process thinned to the traffic rate) and their parameters."""
     rng = random.Random(f"{spec.seed}:traffic")
@@ -330,6 +366,7 @@ def _arrivals(spec: WorldSpec) -> list[tuple[float, str, dict[str, Any], str, st
     routes = [route for route, _ in spec.traffic.mix]
     weights = [weight for _, weight in spec.traffic.mix]
     missing = random.Random(f"{spec.seed}:missing") if spec.traffic.missing_product_share else None
+    extra = random.Random(f"{spec.seed}:route-params") if spec.large else None
     out: list[tuple[float, str, dict[str, Any], str, str]] = []
     t = 0.0
     while True:
@@ -340,7 +377,10 @@ def _arrivals(spec: WorldSpec) -> list[tuple[float, str, dict[str, Any], str, st
             continue
         route = rng.choices(routes, weights)[0]
         request_id = f"{rng.getrandbits(48):012x}"
-        if route == "GET /products/{id}":
+        if extra is not None and route in LARGE_ROUTE_PARAMS:
+            params, path = LARGE_ROUTE_PARAMS[route](extra, _moment(spec, t))
+            out.append((t, route, params, request_id, path))
+        elif route == "GET /products/{id}":
             product_id = min(PRODUCTS, int(rng.paretovariate(1.2)))
             if missing is not None and missing.random() < spec.traffic.missing_product_share:
                 product_id = PRODUCTS + missing.randint(1, 20 * PRODUCTS)
@@ -353,7 +393,10 @@ def _arrivals(spec: WorldSpec) -> list[tuple[float, str, dict[str, Any], str, st
                 {"product_id": rng.randint(1, PRODUCTS), "quantity": rng.randint(1, 3)}
                 for _ in range(rng.randint(1, 3))
             ]
-            out.append((t, route, {"customer_id": rng.randint(1, CUSTOMERS), "items": cart}, request_id, "/checkout"))
+            params = {"customer_id": rng.randint(1, CUSTOMERS), "items": cart}
+            if extra is not None:
+                params |= checkout_extras(extra, _moment(spec, t))
+            out.append((t, route, params, request_id, "/checkout"))
 
 
 def simulate(spec: WorldSpec) -> Telemetry:
@@ -367,6 +410,8 @@ def simulate(spec: WorldSpec) -> Telemetry:
     for t, route, params, request_id, path in _arrivals(spec):
         server.sched.spawn(t, server.request, route, params, request_id, path)
     server.sched.spawn(0, server.worker)
+    if spec.large:
+        server.sched.spawn(0, server.worker, "exports")
     server.sched.spawn(1_000, server.feed)
     server.sched.spawn(0, server.sample)
     for at in spec.malformed_feed_at_ms:

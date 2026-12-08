@@ -8,6 +8,7 @@ the agent reads, lives in ``faultfinder/sandbox/shop``.
 
 from __future__ import annotations
 
+import functools
 import math
 import random
 import re
@@ -54,6 +55,7 @@ QUERY_BASE_MS = 0.6
 SCAN_MS_PER_ROW = 0.03
 ROW_MS = 0.02
 _PLAN_SCAN = re.compile(r"^SCAN (\w+)(?! USING (?:COVERING )?INDEX)")
+_ANY_SCAN = re.compile(r"^SCAN (\w+)")
 
 
 class Connection:
@@ -88,6 +90,9 @@ class Database:
         self.slow_log: Callable[[str, float, int], None] | None = None
         self._sizes: dict[str, int] = {}
         self._sizes_at = -math.inf
+        # The small shop's cost model charges only plain scans. Walking a whole index reads every row as well,
+        # so the larger shop charges those too (its GROUP BY queries are planned as index scans).
+        self.charge_index_scans = False
 
     def table_size(self, table: str) -> int:
         if self.scheduler.now - self._sizes_at > 60_000:
@@ -104,8 +109,24 @@ class Database:
             version = self.conn.execute("PRAGMA schema_version").fetchone()[0]
             explain = f"EXPLAIN QUERY PLAN /* schema {version} */ {sql}"
             self.plans[sql] = [r[3] for r in self.conn.execute(explain, _dummy_params(sql))]
-        scanned = sum(self.table_size(m.group(1)) for line in self.plans[sql] if (m := _PLAN_SCAN.match(line)))
+        aliases = _aliases(sql)
+        pattern = _ANY_SCAN if self.charge_index_scans else _PLAN_SCAN
+        scanned = sum(
+            self.table_size(aliases.get(m.group(1), m.group(1)))
+            for line in self.plans[sql]
+            if (m := pattern.match(line))
+        )
         return QUERY_BASE_MS + scanned * SCAN_MS_PER_ROW + rows * ROW_MS
+
+
+_ALIAS = re.compile(r"\b(?:FROM|JOIN)\s+(\w+)\s+(?:AS\s+)?(\w+)", re.IGNORECASE)
+_NOT_ALIASES = frozenset({"WHERE", "JOIN", "LEFT", "INNER", "CROSS", "ON", "GROUP", "ORDER", "LIMIT", "USING", "SET"})
+
+
+@functools.lru_cache(maxsize=4096)
+def _aliases(sql: str) -> dict[str, str]:
+    """``{alias: table}`` for ``FROM orders o``: a query plan names a scanned table by its alias."""
+    return {m.group(2): m.group(1) for m in _ALIAS.finditer(sql) if m.group(2).upper() not in _NOT_ALIASES}
 
 
 _ALLOWED_ACTIONS = frozenset(
@@ -217,6 +238,7 @@ class Outage:
 
     ``affected_share`` below 1 makes the slowdown partial: only that share of calls is slowed, as when one
     of the provider's backends degrades. At 1 no extra random draw is made, so full outages replay exactly.
+    ``target`` names the dependency; outages of the shipping carrier leave the payment provider alone.
     """
 
     start_ms: float
@@ -224,6 +246,7 @@ class Outage:
     latency_factor: float
     error_rate: float
     affected_share: float = 1.0
+    target: str = "payments"
 
 
 class PaymentProvider:
@@ -241,7 +264,7 @@ class PaymentProvider:
         latency = self._rng.lognormvariate(math.log(280), 0.35)
         failing = False
         for outage in self._outages:
-            if outage.start_ms <= now < outage.end_ms:
+            if outage.target == "payments" and outage.start_ms <= now < outage.end_ms:
                 if outage.affected_share >= 1.0 or self._rng.random() < outage.affected_share:
                     latency *= outage.latency_factor
                 failing = self._rng.random() < outage.error_rate
@@ -256,6 +279,75 @@ class PaymentProvider:
         self._telemetry.payment_call(now, latency, "ok")
         self._charges += 1
         return f"ch_{order_id:06d}_{self._charges}"
+
+
+class CarrierTimeout(TimeoutError):
+    """The carrier did not answer within the client's timeout. A builtin's subclass, so shop code can catch it."""
+
+
+class CarrierError(ConnectionError):
+    """The shipping carrier answered with an error."""
+
+
+class PartnerTimeout(TimeoutError):
+    """A partner's webhook endpoint did not answer in time."""
+
+
+# The carrier's rating API, by service: median latency in ms. International rates go through customs and
+# duty lookups, so they take several times longer than a domestic rate.
+CARRIER_MEDIAN_MS = {"standard": 260.0, "express": 1_100.0, "international": 950.0}
+
+
+class Carrier:
+    """A shipping carrier's rating API with a log-normal latency per service. Used by the larger shop only."""
+
+    def __init__(self, scheduler: Scheduler, telemetry: Telemetry, rng: random.Random, outages: list[Outage]) -> None:
+        self._scheduler = scheduler
+        self._telemetry = telemetry
+        self._rng = rng
+        self._outages = [o for o in outages if o.target == "carrier"]
+
+    def quote(self, zone: str, service: str, weight_g: int, *, timeout_ms: float) -> int:
+        """The price in cents to ship ``weight_g`` grams to ``zone`` with ``service``."""
+        now = self._scheduler.now
+        latency = self._rng.lognormvariate(math.log(CARRIER_MEDIAN_MS.get(service, 400.0)), 0.35)
+        failing = False
+        for outage in self._outages:
+            if outage.start_ms <= now < outage.end_ms and self._rng.random() < outage.affected_share:
+                latency *= outage.latency_factor
+                failing = self._rng.random() < outage.error_rate
+        if latency > timeout_ms:
+            self._scheduler.sleep(timeout_ms)
+            self._telemetry.carrier_call(now, timeout_ms, "timeout", service)
+            raise CarrierTimeout(f"carrier did not answer within {timeout_ms:.0f} ms")
+        self._scheduler.sleep(latency)
+        if failing:
+            self._telemetry.carrier_call(now, latency, "error", service)
+            raise CarrierError("carrier returned 503 Service Unavailable")
+        self._telemetry.carrier_call(now, latency, "ok", service)
+        base = {"domestic": 495, "eu": 1_190, "international": 2_450}.get(zone, 2_450)
+        return base + (weight_g // 500) * {"domestic": 90, "eu": 210, "international": 480}.get(zone, 480)
+
+
+class Partners:
+    """Partners' webhook endpoints (a marketplace, an analytics vendor). Healthy in every scenario: ~120 ms."""
+
+    def __init__(self, scheduler: Scheduler, telemetry: Telemetry, rng: random.Random) -> None:
+        self._scheduler = scheduler
+        self._telemetry = telemetry
+        self._rng = rng
+
+    def post(self, partner: str, topic: str, body: str, *, timeout_ms: float) -> int:
+        """Deliver one event; returns the HTTP status the partner answered with."""
+        now = self._scheduler.now
+        latency = self._rng.lognormvariate(math.log(120), 0.3)
+        if latency > timeout_ms:
+            self._scheduler.sleep(timeout_ms)
+            self._telemetry.partner_call(now, timeout_ms, "timeout")
+            raise PartnerTimeout(f"{partner} did not answer within {timeout_ms:.0f} ms")
+        self._scheduler.sleep(latency)
+        self._telemetry.partner_call(now, latency, "ok")
+        return 202
 
 
 class Mailer:
@@ -324,6 +416,8 @@ class Runtime:
         cache: Cache,
         log: Logger,
         scheduler: Scheduler,
+        carrier: Carrier | None = None,
+        partners: Partners | None = None,
     ) -> None:
         self.config = config
         self.pool = pool
@@ -332,6 +426,10 @@ class Runtime:
         self.cache = cache
         self.log = log
         self._scheduler = scheduler
+        # The larger shop's outside services. The small shop never touches them; they exist there all the same,
+        # so the type is the same for both.
+        self.carrier = carrier or Carrier(scheduler, Telemetry(), random.Random(0), [])
+        self.partners = partners or Partners(scheduler, Telemetry(), random.Random(0))
 
     def sleep_ms(self, ms: float) -> None:
         self._scheduler.sleep(ms)

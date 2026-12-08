@@ -1,0 +1,54 @@
+# Shop service configuration. Deployed together with the code.
+
+[db]
+# Per process. The database accepts 40 connections across all instances, and we run six of them.
+pool_size = 6
+pool_timeout_ms = 250
+
+[payments]
+timeout_ms = 1500
+max_retries = 1
+
+[cache]
+product_ttl_s = 120
+rating_ttl_s = 300
+quote_ttl_s = 900
+
+[worker]
+max_attempts = 3
+retry_base_s = 2
+
+[exports]
+batch_size = 10
+timeout_ms = 2000
+max_attempts = 5
+retry_base_s = 5
+
+[shipping]
+# Rating calls go to the carrier's API; a service without its own timeout below uses timeout_ms.
+timeout_ms = 800
+international_timeout_ms = 2500
+express_timeout_ms = 2500
+free_over_cents = 12000
+fallback_to_table_rates = true
+
+[search]
+page_size = 10
+max_terms = 4
+
+[reviews]
+page_size = 10
+min_body_chars = 12
+max_per_hour = 3
+held_words = ["refund", "scam", "lawyer"]
+
+[webhooks]
+carrier_secret = "whsec-7c1f0e"
+
+[returns]
+link_secret = "rtn-51d2"
+
+[flags]
+shared_wishlists = false
+express_quotes = false
+price_drop_emails = false
