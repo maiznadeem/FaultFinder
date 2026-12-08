@@ -70,7 +70,20 @@ class Spike:
 
 
 @dataclass(frozen=True)
+class Poller:
+    """One client fetching one customer's order history at a steady rate, like a partner's integration."""
+
+    customer_id: int
+    rps: float
+    start_ms: float
+    end_ms: float
+
+
+@dataclass(frozen=True)
 class Traffic:
+    """Request load. The fields after ``spikes`` add load from separate random streams, so leaving them at
+    their defaults draws exactly the same requests as before they existed."""
+
     rps: float = 20.0
     mix: tuple[tuple[str, float], ...] = (
         ("GET /products/{id}", 0.5),
@@ -78,6 +91,8 @@ class Traffic:
         ("POST /checkout", 0.2),
     )
     spikes: tuple[Spike, ...] = ()
+    pollers: tuple[Poller, ...] = ()
+    missing_product_share: float = 0.0  # product requests for ids that do not exist (old links, crawlers)
 
     def rate(self, t_ms: float) -> float:
         factor = 1.0
@@ -100,6 +115,9 @@ class WorldSpec:
     malformed_feed_at_ms: tuple[float, ...] = ()
     crafted_requests: tuple[tuple[float, str], ...] = ()  # (time, query string): attacker-controlled log text
     feed_texts: tuple[tuple[float, str], ...] = ()  # (time, text): attacker-controlled feed values
+    big_accounts: tuple[tuple[int, int], ...] = ()  # (customer id, extra past orders): accounts far above average
+    past_jobs: int = 0  # finished jobs already in the queue table when the window opens
+    slow_query_ms: float | None = None  # log every statement slower than this, as a database's slow-query log does
 
 
 class _Server:
@@ -120,10 +138,19 @@ class _Server:
         self.applied: set[str] = set()
         self.queries: dict[greenlet.greenlet, int] = {}
         self.db.on_query = self._count_query
+        if spec.slow_query_ms is not None:
+            self.db.slow_log = self._slow_query
 
     def _count_query(self) -> None:
         task = self.sched.current()
         self.queries[task] = self.queries.get(task, 0) + 1
+
+    def _slow_query(self, sql: str, cost_ms: float, rows: int) -> None:
+        assert self.spec.slow_query_ms is not None
+        if cost_ms >= self.spec.slow_query_ms:
+            statement = " ".join(sql.split())
+            log = Logger(self.telemetry, self.sched, "platform", None)
+            log.warning("db.slow_query", duration_ms=round(cost_ms, 1), rows=rows, statement=statement[:200])
 
     # Deploys -----------------------------------------------------------------------------------
 
@@ -134,6 +161,7 @@ class _Server:
                 self.applied.add(path)
                 if path.endswith("0001_schema.sql"):
                     _seed_data(self.db, random.Random(f"{self.spec.seed}:data"))
+                    _seed_extra(self.db, self.spec)
         self.db.plans.clear()
         self.config = tomllib.loads(deploy.files["shop/config.toml"])
         # A deploy restarts the service: a fresh connection pool and an empty in-process cache.
@@ -250,24 +278,72 @@ def _seed_data(db: Database, rng: random.Random) -> None:
     conn.executemany("INSERT INTO order_items (order_id, product_id, quantity, price_cents) VALUES (?, ?, ?, ?)", items)
 
 
+def _seed_extra(db: Database, spec: WorldSpec) -> None:
+    """Data some scenarios need beyond the common seed, drawn from its own stream so the common seed is unchanged."""
+    conn = db.conn
+    rng = random.Random(f"{spec.seed}:extra-data")
+    for customer_id, count in spec.big_accounts:
+        first = conn.execute("SELECT coalesce(max(id), 0) + 1 FROM orders").fetchone()[0]
+        orders, items = [], []
+        for order_id in range(first, first + count):
+            total = 0
+            for _ in range(rng.randint(1, 4)):
+                price, quantity = rng.randint(5, 200) * 100 - 1, rng.randint(1, 3)
+                total += price * quantity
+                items.append((order_id, rng.randint(1, PRODUCTS), quantity, price))
+            orders.append((order_id, customer_id, "paid", total, -rng.randint(1, 10**9)))
+        conn.executemany(
+            "INSERT INTO orders (id, customer_id, status, total_cents, created_ms) VALUES (?, ?, ?, ?, ?)", orders
+        )
+        conn.executemany(
+            "INSERT INTO order_items (order_id, product_id, quantity, price_cents) VALUES (?, ?, ?, ?)", items
+        )
+    if spec.past_jobs:
+        payloads = [
+            ("send_receipt", json.dumps({"order_id": i, "customer_id": rng.randint(1, CUSTOMERS), "total_cents": 999}))
+            for i in range(1, spec.past_jobs + 1)
+        ]
+        conn.executemany(
+            "INSERT INTO jobs (kind, payload, status, attempts, available_ms) VALUES (?, ?, 'done', 0, ?)",
+            [(kind, payload, -rng.randint(1, 10**9)) for kind, payload in payloads],
+        )
+
+
+def _poller_arrivals(spec: WorldSpec) -> list[tuple[float, str, dict[str, Any], str, str]]:
+    out: list[tuple[float, str, dict[str, Any], str, str]] = []
+    for index, poller in enumerate(spec.traffic.pollers):
+        rng = random.Random(f"{spec.seed}:poller:{index}")
+        t = poller.start_ms
+        while True:
+            t += rng.expovariate(poller.rps / 1000.0)
+            if t >= min(poller.end_ms, spec.duration_ms):
+                break
+            path = f"/orders?customer_id={poller.customer_id}"
+            out.append((t, "GET /orders", {"customer_id": poller.customer_id}, f"{rng.getrandbits(48):012x}", path))
+    return out
+
+
 def _arrivals(spec: WorldSpec) -> list[tuple[float, str, dict[str, Any], str, str]]:
     """Request arrival times (a Poisson process thinned to the traffic rate) and their parameters."""
     rng = random.Random(f"{spec.seed}:traffic")
     peak = max([spec.traffic.rps] + [spec.traffic.rps * s.factor for s in spec.traffic.spikes])
     routes = [route for route, _ in spec.traffic.mix]
     weights = [weight for _, weight in spec.traffic.mix]
+    missing = random.Random(f"{spec.seed}:missing") if spec.traffic.missing_product_share else None
     out: list[tuple[float, str, dict[str, Any], str, str]] = []
     t = 0.0
     while True:
         t += rng.expovariate(peak / 1000.0)
         if t >= spec.duration_ms:
-            return out
+            return out + _poller_arrivals(spec)
         if rng.random() > spec.traffic.rate(t) / peak:
             continue
         route = rng.choices(routes, weights)[0]
         request_id = f"{rng.getrandbits(48):012x}"
         if route == "GET /products/{id}":
             product_id = min(PRODUCTS, int(rng.paretovariate(1.2)))
+            if missing is not None and missing.random() < spec.traffic.missing_product_share:
+                product_id = PRODUCTS + missing.randint(1, 20 * PRODUCTS)
             out.append((t, route, {"product_id": product_id}, request_id, f"/products/{product_id}"))
         elif route == "GET /orders":
             customer_id = rng.randint(1, CUSTOMERS)
