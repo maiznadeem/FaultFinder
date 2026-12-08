@@ -166,5 +166,5 @@ def test_backfill_recovers_model_time_from_recordings(bundle_case: Case3, tmp_pa
 
     stored = CaseResult.model_validate_json(_result(scenario.case.id, "claude-sonnet-5-5", True, model_s=None))
     stored = stored.model_copy(update={"status": live.status, "diagnosis": live.diagnosis})
-    filled = backfill_model_time(stored, scenario.case, StoredProvider("replay", store, None), AgentConfig())
+    filled = backfill_model_time(stored, scenario.case, StoredProvider("replay", store, None))
     assert filled.model_s == 4.0

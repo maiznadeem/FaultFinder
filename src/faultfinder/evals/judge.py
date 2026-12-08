@@ -15,17 +15,33 @@ passes and fails what they fail. The report shows each labeller separately, name
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from faultfinder.agent.model import Block, Message, ModelRequest, Provider, TextBlock, ToolResultBlock, ToolSpec
+from faultfinder.agent.model import (
+    Block,
+    Message,
+    ModelError,
+    ModelRequest,
+    ModelResponse,
+    Provider,
+    TextBlock,
+    ToolResultBlock,
+    ToolSpec,
+)
+from faultfinder.agent.store import ReplayMiss
 from faultfinder.agent.tools import SUBMIT as AGENT_SUBMIT
 from faultfinder.agent.tools import ToolInputError, Toolset
 from faultfinder.evals.runner import CaseResult
 from faultfinder.sandbox.scenario import Incident
 from faultfinder.sandbox.telemetry import timestamp
+
+logger = logging.getLogger(__name__)
 
 JUDGE_VERSION = "judge-v1"
 
@@ -62,6 +78,17 @@ class JudgeError(RuntimeError):
     """The judge did not return a usable verdict."""
 
 
+def _submitted_verdict(response: ModelResponse) -> Verdict | None:
+    """The verdict in a reply, None if it holds none. Both judges treat a malformed verdict as a ``JudgeError``."""
+    for use in response.tool_uses:
+        if use.name == SUBMIT.name:
+            try:
+                return Verdict.model_validate(use.input)
+            except ValidationError as exc:
+                raise JudgeError(f"malformed verdict: {exc}") from exc
+    return None
+
+
 def judge(provider: Provider, model: str, reference: str, explanation: str) -> Verdict:
     prompt = f"Reference explanation:\n{reference}\n\nEngineer's explanation:\n{explanation}"
     request = ModelRequest(
@@ -72,9 +99,8 @@ def judge(provider: Provider, model: str, reference: str, explanation: str) -> V
         max_tokens=1_000,
     )
     response = provider.complete(request)
-    for use in response.tool_uses:
-        if use.name == SUBMIT.name:
-            return Verdict.model_validate(use.input)
+    if (verdict := _submitted_verdict(response)) is not None:
+        return verdict
     raise JudgeError(f"no verdict in the judge's reply: {response.text[:200]!r}")
 
 
@@ -130,12 +156,8 @@ def judge_with_tools(
             max_tokens=4_000,
         )
         response = provider.complete(request)
-        for use in response.tool_uses:
-            if use.name == SUBMIT.name:
-                try:
-                    return Verdict.model_validate(use.input)
-                except ValidationError as exc:
-                    raise JudgeError(f"malformed verdict: {exc}") from exc
+        if (verdict := _submitted_verdict(response)) is not None:
+            return verdict
         messages.append(Message(role="assistant", content=response.content))
         if not response.tool_uses:
             messages.append(Message(role="user", content=[TextBlock(text=NUDGE_V2)]))
@@ -201,6 +223,11 @@ class JudgeRecord(BaseModel):
     judge: str
     passed: bool
     reason: str
+    sample: int = 0  # the run's sample, as in ``CaseResult``
+
+    @property
+    def key(self) -> tuple[str, str, int, str]:
+        return self.case_id, self.agent, self.sample, self.judge
 
 
 class Label(BaseModel):
@@ -213,36 +240,71 @@ class Label(BaseModel):
     rubric: Literal["v1", "v2"] = "v1"  # which judge's rubric the labeller applied; v1 is the labelling page's
 
 
-def judge_results(
+@dataclass
+class JudgeRun:
+    """What one ``judge_into`` call did."""
+
+    judged: list[JudgeRecord] = field(default_factory=list)
+    skipped: int = 0  # already in the verdicts file
+    failed: list[str] = field(default_factory=list)  # one line per explanation the judge could not grade
+
+
+def load_records(path: Path) -> list[JudgeRecord]:
+    if not path.exists():
+        return []
+    return [JudgeRecord.model_validate_json(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+def judge_into(
+    out: Path,
     results: Sequence[CaseResult],
     provider: Provider,
     model: str,
     mechanisms: dict[str, str],
     incident_for: Callable[[str], Incident] | None = None,
-) -> list[JudgeRecord]:
-    """Judge every explanation in ``results`` (runs without a diagnosis have nothing to judge).
+) -> JudgeRun:
+    """Judge each explanation in ``results`` that ``out`` lacks, appending every verdict as soon as it is made.
 
-    With ``incident_for`` (case id to incident), judge v2 checks the facts with tools; without it, judge v1."""
-    records = []
-    for result in results:
-        if result.diagnosis is None:
-            continue
-        reference, explanation = mechanisms[result.fault], result.diagnosis.summary
-        if incident_for is None:
-            verdict, version = judge(provider, model, reference, explanation), JUDGE_VERSION
-        else:
-            incident = incident_for(result.case_id)
-            verdict, version = judge_with_tools(provider, model, reference, explanation, incident), JUDGE_V2
-        records.append(
-            JudgeRecord(
+    With ``incident_for`` (case id to incident), judge v2 checks the facts with tools; without it, judge v1.
+    Runs without a diagnosis have nothing to judge. One explanation the judge cannot grade (no verdict, a
+    malformed one, a failed call) is logged and left out, so running the same command again retries only it.
+    """
+    version = JUDGE_VERSION if incident_for is None else JUDGE_V2
+    name = f"{version}/{model}"
+    done = {record.key for record in load_records(out)}
+    run = JudgeRun()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("a", encoding="utf-8", newline="\n") as stream:
+        for result in results:
+            if result.diagnosis is None:
+                continue
+            if (result.case_id, result.agent, result.sample, name) in done:
+                run.skipped += 1
+                continue
+            reference, explanation = mechanisms[result.fault], result.diagnosis.summary
+            try:
+                if incident_for is None:
+                    verdict = judge(provider, model, reference, explanation)
+                else:
+                    incident = incident_for(result.case_id)
+                    verdict = judge_with_tools(provider, model, reference, explanation, incident)
+            except (JudgeError, ModelError, ReplayMiss) as exc:
+                problem = f"{result.case_id} ({result.agent}, sample {result.sample}): {type(exc).__name__}: {exc}"
+                logger.warning("Judge could not grade %s", problem)
+                run.failed.append(problem)
+                continue
+            record = JudgeRecord(
                 case_id=result.case_id,
                 agent=result.agent,
-                judge=f"{version}/{model}",
+                judge=name,
                 passed=verdict.passed,
                 reason=verdict.reason,
+                sample=result.sample,
             )
-        )
-    return records
+            stream.write(record.model_dump_json() + "\n")
+            stream.flush()
+            run.judged.append(record)
+    return run
 
 
 def compare_with_labels(

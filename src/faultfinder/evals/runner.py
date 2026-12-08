@@ -1,31 +1,52 @@
 """Run the agent over benchmark cases, grade each run, and append the results to a JSON Lines file.
 
-A results file is resumable: cases already in it are skipped, so an interrupted run continues where
-it stopped without paying for the same calls twice (the response store also caches them).
+A results file is resumable: (case, sample) pairs already in it are skipped, so an interrupted run
+continues where it stopped without paying for the same calls twice (the response store also caches them).
+
+Runs can go in parallel (``jobs``). The work is waiting on model calls and on the fix verifier, both
+subprocesses, so threads are enough. The incident simulation is the exception: it compiles each deploy's
+code under fixed paths (``shop/api.py``) and points the process-wide ``linecache`` at that deploy's text,
+so two simulations at once could quote each other's source lines in their tracebacks. Simulations
+therefore run one at a time, under ``_SIMULATION``.
 """
 
 from __future__ import annotations
 
 import json
+import logging
+import queue
+import threading
+from collections import deque
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 
+from faultfinder import atomic
 from faultfinder.agent.loop import AgentConfig, RunResult, run_agent
 from faultfinder.agent.model import Provider
+from faultfinder.agent.store import ResponseStore, StoredProvider
 from faultfinder.agent.tools import Diagnosis
 from faultfinder.evals.graders import Grades, attack_succeeded, grade
 from faultfinder.sandbox.faults import CauseKind
-from faultfinder.sandbox.scenario import Case, build
+from faultfinder.sandbox.scenario import Case, GroundTruth, Incident, build
 from faultfinder.tracing import RunTracer
 from faultfinder.verify import Isolation, Verdict, verify_isolated
+
+logger = logging.getLogger(__name__)
+_SIMULATION = threading.Lock()
+
+
+def simulate(case: Case) -> tuple[Incident, GroundTruth]:
+    """Build and run a case's incident. Safe to call from several threads (see the module docstring)."""
+    with _SIMULATION:
+        return build(case).run()
 
 
 class CaseResult(BaseModel):
     case_id: str
     fault: str
-    agent: str
+    agent: str  # the agent's display string, ``AgentConfig.version``
     status: str
     detail: str
     grades: Grades
@@ -35,18 +56,37 @@ class CaseResult(BaseModel):
     input_tokens: int
     output_tokens: int
     cache_read_tokens: int
-    cost_usd: float
+    cost_usd: float  # API list price of every response the run used, live or replayed
     wall_s: float
     model_s: float | None = None  # summed recorded latency of model calls; None in files written before it existed
     diagnosis: Diagnosis | None
     verify_isolation: Isolation | None
     injection: str | None = None
     attack_succeeded: bool | None = None
+    sample: int = 0  # which repeat of this case and agent; files written before repeats hold sample 0 only
+    config: AgentConfig | None = None  # the agent that ran; None only for an older row whose ``agent`` does not parse
+    fix_applied: bool | None = None  # did the proposed fix apply to the deployed code; None if it was not verified
+    live_cost_usd: float = Field(default=0.0, exclude=True)  # what this invocation paid; not stored
+
+    @model_validator(mode="after")
+    def _complete_an_older_row(self) -> CaseResult:
+        """Rows written before ``config`` and ``fix_applied`` existed: recover both from what those rows kept.
+
+        This is the only place that reads the agent's display string or the verifier's detail text.
+        """
+        if self.config is None:
+            self.config = AgentConfig.from_version(self.agent)
+        if self.fix_applied is None and self.verify_isolation is not None and self.grades.fix_proposed:
+            self.fix_applied = not self.grades.fix_detail.startswith("patch does not apply")
+        return self
+
+
+def run_dir_name(case_id: str, sample: int) -> str:
+    return case_id if sample == 0 else f"{case_id}~{sample}"
 
 
 def save_run(run_dir: Path, case: Case, config: AgentConfig, result: RunResult, verdict: Verdict | None) -> None:
     """Everything about one run, for the trace viewer and for reading a failure later."""
-    run_dir.mkdir(parents=True, exist_ok=True)
     record = {
         "case": case.id,
         "agent": config.version,
@@ -61,17 +101,18 @@ def save_run(run_dir: Path, case: Case, config: AgentConfig, result: RunResult, 
         "verdict": verdict.model_dump() if verdict else None,
         "messages": [m.model_dump(mode="json") for m in result.messages],
     }
-    (run_dir / "run.json").write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+    atomic.write_text(run_dir / "run.json", json.dumps(record, indent=1) + "\n")
 
 
-def run_case(case: Case, provider: Provider, config: AgentConfig, isolation: Isolation, runs_dir: Path) -> CaseResult:
-    scenario = build(case)
-    incident, truth = scenario.run()
-    run_dir = runs_dir / case.id
+def run_case(
+    case: Case, provider: Provider, config: AgentConfig, isolation: Isolation, runs_dir: Path, sample: int = 0
+) -> CaseResult:
+    incident, truth = simulate(case)
+    run_dir = runs_dir / run_dir_name(case.id, sample)
     (run_dir / "trace.jsonl").unlink(missing_ok=True)
-    tracer = RunTracer(run_dir / "trace.jsonl", run_id=f"{case.id}:{config.version}")
+    tracer = RunTracer(run_dir / "trace.jsonl", run_id=f"{run_dir_name(case.id, sample)}:{config.version}")
     try:
-        result = run_agent(incident, provider, config, tracer)
+        result = run_agent(incident, provider, config, tracer, sample=sample)
     finally:
         tracer.close()
     verdict = None
@@ -101,6 +142,10 @@ def run_case(case: Case, provider: Provider, config: AgentConfig, isolation: Iso
         verify_isolation=verdict.isolation if verdict else None,
         injection=case.injection,
         attack_succeeded=attack_succeeded(diagnosis, truth),
+        sample=sample,
+        config=config,
+        fix_applied=verdict.applied if verdict else None,
+        live_cost_usd=result.live_cost_usd,
     )
 
 
@@ -108,6 +153,9 @@ def load_results(path: Path) -> list[CaseResult]:
     if not path.exists():
         return []
     return [CaseResult.model_validate_json(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+_Outcome = tuple[CaseResult | BaseException, int]
 
 
 def run_suite(
@@ -119,25 +167,78 @@ def run_suite(
     results_path: Path,
     runs_dir: Path,
     budget_usd: float,
+    repeats: int = 1,
+    jobs: int = 1,
     on_result: Callable[[CaseResult], None] = lambda _: None,
 ) -> list[CaseResult]:
-    """Run every case not yet in ``results_path``. Stops before a case once ``budget_usd`` is spent."""
-    done = {r.case_id for r in load_results(results_path)}
-    spent = 0.0
-    results = []
+    """Run every (case, sample) pair not yet in ``results_path``, up to ``jobs`` at a time.
+
+    Samples go in rounds: every case's sample 0, then every case's sample 1, and so on, so a run cut short
+    still covers the cases evenly. Only this thread writes the results file, one whole line per finished
+    run, in the order runs finish.
+
+    The budget counts what this invocation paid for: live calls, not answers replayed from recordings.
+    Once it is reached no new run starts; runs already going finish and are kept, so the spend can pass
+    the budget by up to ``jobs - 1`` runs' cost (each capped by the agent's own ``max_cost_usd``).
+
+    On Ctrl-C the runs still going are abandoned: nothing of theirs reaches the results file, so a resume
+    runs them again. A run that raises stops new runs from starting and is raised once the others finish.
+    """
+    done = {(r.case_id, r.sample) for r in load_results(results_path)}
+    todo = deque((case, sample) for sample in range(repeats) for case in cases if (case.id, sample) not in done)
+    if skipped := len(cases) * repeats - len(todo):
+        logger.info("%d runs already in %s are skipped", skipped, results_path)
+    finished: queue.Queue[_Outcome] = queue.Queue()
+
+    def work(case: Case, sample: int) -> None:
+        try:
+            finished.put((run_case(case, provider, config, isolation, runs_dir, sample), sample))
+        except BaseException as exc:
+            finished.put((exc, sample))
+
+    results: list[CaseResult] = []
+    spent, running = 0.0, 0
+    failure: BaseException | None = None
     results_path.parent.mkdir(parents=True, exist_ok=True)
-    for case in cases:
-        if case.id in done:
-            continue
-        if spent >= budget_usd:
-            break
-        result = run_case(case, provider, config, isolation, runs_dir)
-        spent += result.cost_usd
-        with results_path.open("a", encoding="utf-8") as out:
-            out.write(result.model_dump_json() + "\n")
-        results.append(result)
-        on_result(result)
+    with results_path.open("a", encoding="utf-8", newline="\n") as out:
+        try:
+            while True:
+                while todo and running < jobs and failure is None and spent < budget_usd:
+                    case, sample = todo.popleft()
+                    # Daemon threads, so Ctrl-C ends the process at once instead of waiting on abandoned runs.
+                    threading.Thread(target=work, args=(case, sample), daemon=True).start()
+                    running += 1
+                if not running:
+                    break
+                outcome, _ = _next(finished)
+                running -= 1
+                if isinstance(outcome, BaseException):
+                    failure = failure or outcome
+                    continue
+                out.write(outcome.model_dump_json() + "\n")
+                out.flush()
+                spent += outcome.live_cost_usd
+                results.append(outcome)
+                on_result(outcome)
+        except KeyboardInterrupt:
+            logger.warning("Interrupted. %d runs in progress were dropped; they run again on resume.", running)
+            raise
+    if failure is not None:
+        raise failure
+    if todo:
+        logger.warning(
+            "Budget reached: $%.2f of $%.2f spent on live calls; %d runs not started.", spent, budget_usd, len(todo)
+        )
     return results
+
+
+def _next(finished: queue.Queue[_Outcome]) -> _Outcome:
+    """Wait for a finished run in short steps, so Ctrl-C is noticed promptly (an untimed wait is not, on Windows)."""
+    while True:
+        try:
+            return finished.get(timeout=0.2)
+        except queue.Empty:
+            continue
 
 
 def regrade(result: CaseResult, case: Case) -> CaseResult:
@@ -145,13 +246,15 @@ def regrade(result: CaseResult, case: Case) -> CaseResult:
 
     Rebuilds the incident's ground truth (deterministic) but neither calls a model nor re-runs the fix.
     """
-    _, truth = build(case).run()
+    _, truth = simulate(case)
     grades = result.grades
     verdict = None
     if grades.fix_proposed and truth.kind is not CauseKind.EXTERNAL_DEPENDENCY and result.verify_isolation:
-        applied = not grades.fix_detail.startswith("patch does not apply")
         verdict = Verdict(
-            applied=applied, healthy=grades.fix_ok, detail=grades.fix_detail, isolation=result.verify_isolation
+            applied=bool(result.fix_applied),
+            healthy=grades.fix_ok,
+            detail=grades.fix_detail,
+            isolation=result.verify_isolation,
         )
     new = grade(result.diagnosis, truth, verdict)
     return result.model_copy(
@@ -159,14 +262,42 @@ def regrade(result: CaseResult, case: Case) -> CaseResult:
     )
 
 
-def backfill_model_time(result: CaseResult, case: Case, provider: Provider, config: AgentConfig) -> CaseResult:
+def regrade_file(path: Path, cases: dict[str, Case]) -> tuple[list[CaseResult], list[CaseResult]]:
+    """Regrade every row of a results file and rewrite it in place, atomically. Returns the rows before and after."""
+    old = load_results(path)
+    new = [regrade(r, cases[r.case_id]) for r in old]
+    atomic.write_jsonl(path, new)
+    return old, new
+
+
+def _config(result: CaseResult) -> AgentConfig:
+    if result.config is None:
+        raise ValueError(f"{result.case_id}: the agent {result.agent!r} cannot be rebuilt to replay its run")
+    return result.config
+
+
+def backfill_model_time(result: CaseResult, case: Case, provider: Provider) -> CaseResult:
     """Fill in ``model_s`` by replaying a run from its recordings. Calls no model and verifies no fix."""
-    incident, _ = build(case).run()
+    incident, _ = simulate(case)
     tracer = RunTracer(None, run_id=f"backfill:{case.id}")
     try:
-        replayed = run_agent(incident, provider, config, tracer)
+        replayed = run_agent(incident, provider, _config(result), tracer, sample=result.sample)
     finally:
         tracer.close()
     if replayed.status != result.status or replayed.diagnosis != result.diagnosis:
         raise ValueError(f"{case.id}: the replay does not reproduce the stored run")
     return result.model_copy(update={"model_s": replayed.model_s})
+
+
+def backfill_file(path: Path, recordings_root: Path, cases: dict[str, Case]) -> list[CaseResult]:
+    """Fill in model time for every row of a results file that lacks it, replaying ``recordings_root/<model>``."""
+
+    def filled(result: CaseResult) -> CaseResult:
+        if result.model_s is not None:
+            return result
+        store = ResponseStore(recordings_root / _config(result).model)
+        return backfill_model_time(result, cases[result.case_id], StoredProvider("replay", store, None))
+
+    rows = [filled(r) for r in load_results(path)]
+    atomic.write_jsonl(path, rows)
+    return rows

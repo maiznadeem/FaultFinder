@@ -8,7 +8,16 @@ from pathlib import Path
 import pytest
 from conftest import ScriptedProvider, call, reply, text
 
-from faultfinder.evals.judge import NUDGE_V2, JudgeError, agreement, judge, judge_with_tools
+from faultfinder.evals.judge import (
+    NUDGE_V2,
+    JudgeError,
+    agreement,
+    judge,
+    judge_into,
+    judge_with_tools,
+    load_records,
+)
+from faultfinder.evals.runner import CaseResult
 from faultfinder.sandbox.faults import CATALOGUE
 from faultfinder.sandbox.scenario import GroundTruth, Incident, Scenario
 
@@ -107,7 +116,7 @@ def test_judge_and_agreement_commands(
             reply(call("submit_verdict", "v", passed=False, reason="rule 2")),
         ]
     )
-    monkeypatch.setattr(cli, "_provider", lambda *args: script)
+    monkeypatch.setattr("faultfinder.cli.judging.provider", lambda *args: script)
     verdicts = tmp_path / "verdicts.jsonl"
     assert cli.main(["judge", str(results), "--out", str(verdicts)]) == 0
     records = [JudgeRecord.model_validate_json(line) for line in verdicts.read_text(encoding="utf-8").splitlines()]
@@ -126,6 +135,34 @@ def test_judge_and_agreement_commands(
     out = capsys.readouterr().out
     assert "All: 2 graded by both; agreement 50%, Cohen's kappa 0.00, true-pass 50%, true-fail n/a." in out
     assert "Planted errors: no explanation graded by both." in out
+
+
+def test_a_judge_batch_keeps_each_verdict_and_retries_only_the_failures(tmp_path: Path) -> None:
+    results = [
+        CaseResult.model_validate_json(_result_line(f"dropped_index-{i}", f"Explanation {i}.")) for i in range(3)
+    ]
+    out = tmp_path / "verdicts.jsonl"
+    malformed = reply(call("submit_verdict", "v", reason="no pass field"))
+    first = ScriptedProvider(
+        [reply(call("submit_verdict", "v", passed=True, reason="ok")), malformed, reply(text("?"), stop="end_turn")]
+    )
+    run = judge_into(out, results, first, "m", {"dropped_index": "ref"})
+    assert [r.case_id for r in run.judged] == ["dropped_index-0"]
+    assert [p.split(" ")[0] for p in run.failed] == ["dropped_index-1", "dropped_index-2"]
+    assert len(load_records(out)) == 1  # written as it was made, not at the end
+
+    second = ScriptedProvider([reply(call("submit_verdict", "v", passed=False, reason="r"))] * 2)
+    run = judge_into(out, results, second, "m", {"dropped_index": "ref"})
+    assert (run.skipped, len(run.judged), run.failed) == (1, 2, [])
+    assert [r.case_id for r in load_records(out)] == [f"dropped_index-{i}" for i in range(3)]
+
+
+def test_both_judges_report_a_malformed_verdict_the_same_way(bundle_case: Case3) -> None:
+    malformed = reply(call("submit_verdict", "v", passed="maybe", reason="r"))
+    with pytest.raises(JudgeError, match="malformed verdict"):
+        judge(ScriptedProvider([malformed]), "m", "ref", "exp")
+    with pytest.raises(JudgeError, match="malformed verdict"):
+        judge_with_tools(ScriptedProvider([malformed]), "m", "ref", "exp", bundle_case[1])
 
 
 def _result_line(case_id: str, summary: str) -> str:
@@ -173,7 +210,6 @@ def test_label_page_is_blind_and_puts_failures_first(tmp_path: Path) -> None:
 
 def test_perturbed_explanations_are_marked_and_rotate_error_kinds(tmp_path: Path) -> None:
     from faultfinder.evals.perturb import KINDS, is_perturbed, perturbed_results  # noqa: PLC0415
-    from faultfinder.evals.runner import CaseResult  # noqa: PLC0415
 
     lines = [_result_line(f"dropped_index-{i}", f"Correct explanation {i}.") for i in range(4)]
     results = []
