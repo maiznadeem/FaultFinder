@@ -11,10 +11,11 @@ import argparse
 import logging
 from collections.abc import Sequence
 
-from faultfinder.cli import agent, baselines, judging, results
+from faultfinder.cli import agent, baselines, judging, recordings, results
 from faultfinder.cli.common import Command
 
 COMMANDS: list[Command] = [*agent.COMMANDS, *baselines.COMMANDS, *results.COMMANDS, *judging.COMMANDS]
+COMMANDS += recordings.COMMANDS
 
 
 def build_parser(commands: Sequence[Command] = COMMANDS) -> argparse.ArgumentParser:
