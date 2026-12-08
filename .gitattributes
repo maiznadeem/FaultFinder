@@ -1,1 +1,4 @@
 * text=auto eol=lf
+# Recorded-response packs (faultfinder.agent.store): never converted, so every checkout holds exactly the bytes
+# their header's SHA-256 names; still diffed as text, but collapsed in GitHub's diff view.
+*.pack -text linguist-generated
