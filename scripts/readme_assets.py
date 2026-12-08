@@ -34,15 +34,18 @@ from faultfinder import cli
 from faultfinder.evals.dataset import DEMO_CASE, by_id
 from faultfinder.evals.judge import JudgeRecord
 from faultfinder.evals.perturb import is_perturbed
+from faultfinder.evals.report import by_fault
 from faultfinder.evals.runner import CaseResult, load_results
-from faultfinder.evals.stats import wilson
+from faultfinder.evals.stats import cluster_bootstrap
 from faultfinder.sandbox.metrics import STEP_MS
 from faultfinder.sandbox.scenario import Commit, build
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "docs" / "assets"
 VIEWER_FONTS = ROOT / "src" / "faultfinder" / "fonts"
-RESULTS = ROOT / "evals" / "results-v1.3"
+RESULTS = ROOT / "evals" / "results-v1.4"
+BASELINES = ROOT / "evals" / "baselines"
+CHART_TIER = "minefield"  # the one tier that separates the models (README, "Results")
 JUDGE = ROOT / "evals" / "judge"
 MODELS = (("claude-haiku-5-5", "Haiku 5.5"), ("claude-sonnet-5-5", "Sonnet 5.5"), ("claude-opus-5-5", "Opus 5.5"))
 
@@ -608,47 +611,44 @@ def _results(tier: str, model: str) -> list[CaseResult]:
     return load_results(RESULTS / tier / f"{model}.jsonl")
 
 
-def _judged(model: str) -> tuple[int, int]:
-    records = [
-        JudgeRecord.model_validate_json(line)
-        for tier in ("core", "hard")
-        for line in (JUDGE / f"v2-v1.3-{tier}-{model}.jsonl").read_text(encoding="utf-8").splitlines()
-        if line
-    ]
-    return sum(r.passed for r in records), len(records)
+def _one_call(model: str) -> list[CaseResult]:
+    return load_results(BASELINES / CHART_TIER / f"one-call-{model}.jsonl")
+
+
+def _solved_share(rows: list[CaseResult]) -> tuple[float, float, float, str]:
+    """Share solved with a 95% interval that resamples faults, since a fault's variants succeed or fail together."""
+    mean, lo, hi = cluster_bootstrap(by_fault(rows, lambda r: float(r.solved)))
+    return mean, lo, hi, f"{sum(r.solved for r in rows)}/{len(rows)}"
 
 
 def results_chart(theme: Theme) -> str:
     ts = Typesetter()
     w, h, left, pad = 1000, 404, 168, 40
     panels = [
-        ("Cases solved", "hard tier, 95% interval", "share"),
-        ("Median model time", "hard tier, per case", "seconds"),
-        ("Mean cost per case", "hard tier, API list price", "dollars"),
-        ("No false fact", "judge v2, 95% interval", "share"),
+        ("Runs solved", "v1.4, 95% CI over faults", "share"),
+        ("One call, no tools", "same cases, one prompt", "share"),
+        ("Median model time", "per run", "seconds"),
+        ("Mean cost per run", "API list price", "dollars"),
     ]
-    data: dict[str, list[tuple[float, float, float, str]]] = {p[0]: [] for p in panels}
+    data: dict[str, list[tuple[float, float, float, str] | None]] = {p[0]: [] for p in panels}
     for model, _ in MODELS:
-        hard = _results("hard", model)
-        solved = sum(r.solved for r in hard)
-        lo, hi = wilson(solved, len(hard))
-        data["Cases solved"].append((solved / len(hard), lo, hi, f"{solved}/{len(hard)}"))
-        seconds = statistics.median(r.model_s for r in hard if r.model_s is not None)
+        rows = _results(CHART_TIER, model)
+        data["Runs solved"].append(_solved_share(rows))
+        one = _one_call(model)
+        data["One call, no tools"].append(_solved_share(one) if one else None)
+        seconds = statistics.median(r.model_s for r in rows if r.model_s is not None)
         data["Median model time"].append((seconds, seconds, seconds, f"{seconds:.0f} s"))
-        cost = statistics.mean(r.cost_usd for r in hard)
-        data["Mean cost per case"].append((cost, cost, cost, f"${cost:.2f}"))
-        passed, judged = _judged(model)
-        lo, hi = wilson(passed, judged)
-        data["No false fact"].append((passed / judged, lo, hi, f"{passed}/{judged}"))
+        cost = statistics.mean(r.cost_usd for r in rows)
+        data["Mean cost per run"].append((cost, cost, cost, f"${cost:.2f}"))
 
     gap, top, row_h = 28, 152, 64
     panel_w = (w - pad - left - gap * 3) / 4
     body = [
-        ts.text(pad, 52, "How the three models compare", SANS["title"], theme.ink),
+        ts.text(pad, 52, "The minefield tier: where the models separate", SANS["title"], theme.ink),
         ts.text(
             pad,
             80,
-            "Agent v1.3, one run per case. Hard tier: 16 cases. Explanation accuracy: every diagnosis on both tiers.",
+            "30 cases, 5 faults, 3 runs per case (Opus 2). Solved: right cause, grounded, a fix that works.",
             SANS["sub"],
             theme.muted,
         ),
@@ -667,8 +667,9 @@ def results_chart(theme: Theme) -> str:
         body.append(ts.text(px, 116, head, SANS["label"], theme.ink))
         body.append(ts.text(px, 136, sub, SANS["small"], theme.faint))
         values = data[head]
-        # Shares sit between 50% and 100%, so their axis starts at 50% (dots, not bars, so nothing is cut).
-        vmin, vmax = (0.5, 1.0) if unit == "share" else (0.0, _nice_max(max(v[0] for v in values)))
+        shown = [v for v in values if v is not None]
+        # Shares run from 0% to 100% here: the one-call baseline falls well below the agent for Haiku.
+        vmin, vmax = (0.0, 1.0) if unit == "share" else (0.0, _nice_max(max(v[0] for v in shown)))
 
         def at(value: float, px: float = px, span: float = span, vmin: float = vmin, vmax: float = vmax) -> float:
             return px + span * (max(vmin, value) - vmin) / (vmax - vmin)
@@ -681,8 +682,12 @@ def results_chart(theme: Theme) -> str:
             )
             tick = f"{vmin + (vmax - vmin) * t:.0%}" if unit == "share" else _tick(vmax * t, unit)
             body.append(ts.text(gx, top + 3 * row_h + 22, tick, SANS["tiny"], theme.faint, "middle"))
-        for i, (value, lo, hi, label) in enumerate(values):
+        for i, point in enumerate(values):
             y = top + i * row_h + row_h / 2
+            if point is None:
+                body.append(ts.text(px, y + 5, "not run", SANS["small"], theme.faint))
+                continue
+            value, lo, hi, label = point
             vx = at(value)
             if unit == "share":
                 body.append(
@@ -701,7 +706,7 @@ def results_chart(theme: Theme) -> str:
                 )
                 end_x = px + span
             body.append(ts.text(end_x + 12, y + 5, label, SANS["value"], theme.ink))
-    return svg(w, h, "How Haiku, Sonnet and Opus 5.5 compare on the hard tier", "".join(body), ts)
+    return svg(w, h, "How Haiku, Sonnet and Opus 5.5 compare on the minefield tier", "".join(body), ts)
 
 
 def _nice_max(value: float) -> float:
