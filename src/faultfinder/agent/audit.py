@@ -63,7 +63,7 @@ class Fact(_Input):
     formula: str | None = Field(
         default=None,
         description="Only for a figure you calculated: the arithmetic over numbers in the quotes, "
-        "e.g. 93 / (1182 + 93) * 100",
+        "e.g. 93 / (1182 + 93) * 100. For a range, one formula per end, separated by ;",
     )
 
 
@@ -202,23 +202,30 @@ def _evaluate(node: ast.AST, literals: list[float]) -> float:
 
 
 def _formula_problem(fact: Fact, values: list[Token]) -> str | None:
+    """One formula per number the fact states, separated by ";", so a range can be derived end by end."""
     numbers = [t for t in values if t[0] == "number"]
-    if len(numbers) != 1:
-        return f"a calculated fact must state one number; {fact.claim!r} states {len(numbers)}"
-    literals: list[float] = []
-    try:
-        result = _evaluate(ast.parse(fact.formula or "", mode="eval"), literals)
-    except (SyntaxError, ValueError, ZeroDivisionError) as exc:
-        return f"the formula {fact.formula!r} cannot be evaluated: {exc}"
-    quoted = _quoted_numbers(fact.quotes)
-    for literal in literals:
-        if literal not in quoted and literal not in UNIT_CONSTANTS:
-            return f"{literal:g} in the formula is not in the quotes"
-    _, written, start = numbers[0]
-    claimed = _parse_number(written)[0]
-    if abs(result - claimed) > _tolerance(written, fact.claim, start) + 1e-9:
-        return f"the formula gives {result:.4g}, not {written}"
+    formulas = (fact.formula or "").split(";")
+    if len(numbers) != len(formulas):
+        return f"{fact.claim!r} states {len(numbers)} numbers but gives {len(formulas)} formulas"
+    # Digit runs too, so the milliseconds of "09:07:59.762" can be used as 762.
+    quoted = set(_quoted_numbers(fact.quotes)) | {float(d) for q in fact.quotes for d in re.findall(r"\d+", q.text)}
+    for (_, written, start), formula in zip(numbers, formulas, strict=True):
+        literals: list[float] = []
+        try:
+            result = _evaluate(ast.parse(formula.strip(), mode="eval"), literals)
+        except (SyntaxError, ValueError, ZeroDivisionError) as exc:
+            return f"the formula {formula.strip()!r} cannot be evaluated: {exc}"
+        for literal in literals:
+            if literal not in quoted and literal not in UNIT_CONSTANTS and not _small_count(literal):
+                return f"{literal:g} in the formula is not in the quotes"
+        if abs(result - _parse_number(written)[0]) > _tolerance(written, fact.claim, start) + 1e-9:
+            return f"the formula gives {result:.4g}, not {written}"
     return None
+
+
+def _small_count(value: float) -> bool:
+    """A factor such as "doubled" (2) comes from reasoning, not data; the same small numbers need no source."""
+    return value.is_integer() and 0 <= value < 10
 
 
 def check_fact(fact: Fact, summary: str, sources: Mapping[str, str], deploy_ids: frozenset[str]) -> str | None:

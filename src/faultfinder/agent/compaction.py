@@ -23,7 +23,7 @@ KEEP = "keep_results"
 MAX_CHARS = 40_000  # of tool results still in full, about 10,000 tokens
 KEEP_RECENT = 6
 MAX_KEPT = 12
-STUB_FROM_CHARS = 400  # shorter results cost less than their stub is worth
+STUB_FROM_CHARS = 2_000  # shorter results (deploy lists, metric names) are the map; the pilot re-fetched them
 
 
 class KeepResults(BaseModel):

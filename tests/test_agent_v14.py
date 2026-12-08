@@ -253,12 +253,24 @@ def test_the_audit_rejects(summary: str, fact: Fact, problem: str) -> None:
         ("9% of requests", "85 / (1113 + 85) * 100", False),  # the arithmetic does not hold
         ("7.1% of requests", "85 / (1110 + 85) * 100", False),  # 1110 is in no quote
         ("7.1% of requests", "__import__('os').getpid()", False),  # only arithmetic is evaluated
+        ("about 2226 requests", "1113 * 2", True),  # "doubled": a small factor needs no source
+        ("1113 * 13 = 14469 requests", "1113 * 13", False),  # a larger one does
+        ("7.1-7.5% of requests", "85 / (1113 + 85) * 100; 88 / (1092 + 88) * 100", True),  # a range, end by end
+        ("7.1-7.5% of requests", "85 / (1113 + 85) * 100", False),
     ],
 )
 def test_a_derived_figure_needs_quoted_inputs_and_arithmetic_that_holds(claim: str, formula: str, ok: bool) -> None:
-    fact = Fact(claim=claim, quotes=[Quote(source="t1", text="09:11  | 1113 | 85")], formula=formula)
+    quotes = [Quote(source="t1", text="09:11  | 1113 | 85"), Quote(source="t1", text="09:10  | 1092 | 88")]
+    fact = Fact(claim=claim, quotes=quotes, formula=formula)
     problems, passed = check(f"Errors were {claim}.", [fact], SOURCES, IDS)
     assert (not problems, passed) == (ok, int(ok)), problems
+
+
+def test_a_formula_may_use_the_milliseconds_of_a_quoted_timestamp() -> None:
+    sources = {"t1": '{"ts": "2026-11-14T09:07:59.762Z"}\n{"ts": "2026-11-14T09:07:59.682Z"}'}
+    quotes = [Quote(source="t1", text="09:07:59.762Z"), Quote(source="t1", text="09:07:59.682Z")]
+    fact = Fact(claim="80 ms apart", quotes=quotes, formula="762 - 682")
+    assert check("Lines were 80 ms apart.", [fact], sources, IDS) == ([], 1)
 
 
 def test_the_hold_lists_each_value_needing_a_source_once_and_any_mention_covers_it() -> None:
