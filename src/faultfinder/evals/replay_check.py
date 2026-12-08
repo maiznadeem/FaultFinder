@@ -32,7 +32,21 @@ from faultfinder.agent.store import ResponseStore, StoredProvider
 from faultfinder.evals import dataset
 from faultfinder.evals.runner import CaseResult, Shared, load_results, run_case
 
-PUBLISHED = (Path("evals/results"), Path("evals/results-v1.2"), Path("evals/results-v1.3"))
+PUBLISHED = tuple(
+    Path("evals") / name
+    for name in (
+        "results",
+        "results-v1.2",
+        "results-v1.3",
+        "results-v1.3-repeats",
+        "results-v1.4",
+        "results-v1.4-no_audit",
+        "results-v1.4-no_budget",
+        "results-v1.4-no_compaction",
+        "results-v1.4-no_landing",
+        "results-v1.4-no_method_prompt",
+    )
+)  # every committed results directory; a test checks none is missing
 RECORDINGS = Path("recordings/eval")
 THRESHOLDS = Path("evals/thresholds.toml")
 PER_FILE = 2
