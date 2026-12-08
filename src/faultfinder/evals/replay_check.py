@@ -260,7 +260,11 @@ def gate(thresholds: Thresholds, root: Path = Path()) -> list[Breach]:
     """
     results_dir = root / thresholds.results_dir
     if not results_dir.is_dir():
-        return [Breach(file=thresholds.results_dir, problem="the results directory does not exist")]
+        problem = (
+            "the results directory does not exist yet. Run the evaluations into it before pointing results_dir "
+            "at it, or point results_dir back at the directory the project publishes now"
+        )
+        return [Breach(file=thresholds.results_dir, problem=problem)]
     covered = {t.file for t in thresholds.gate}
     present = {p.relative_to(results_dir).as_posix() for p in results_dir.rglob("*.jsonl")}
     breaches = [Breach(file=f, problem="has no threshold; add one with its reason") for f in sorted(present - covered)]
@@ -286,11 +290,14 @@ def gate(thresholds: Thresholds, root: Path = Path()) -> list[Breach]:
     return breaches
 
 
-def gate_main(argv: Sequence[str] | None = None) -> int:
-    """``gate``: check the published results against ``evals/thresholds.toml``. Exit 1 on any breach."""
-    p = argparse.ArgumentParser(prog="gate", description=gate_main.__doc__)
+def gate_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--thresholds", type=Path, default=THRESHOLDS)
-    args = p.parse_args(argv)
+
+
+def gate_run(args: argparse.Namespace) -> int:
+    if not args.thresholds.is_file():
+        print(f"FAIL {args.thresholds}: no such thresholds file")
+        return 1
     thresholds = load_thresholds(args.thresholds)
     breaches = gate(thresholds)
     for breach in breaches:
@@ -299,6 +306,13 @@ def gate_main(argv: Sequence[str] | None = None) -> int:
     return 1 if breaches else 0
 
 
+def gate_main(argv: Sequence[str] | None = None) -> int:
+    """``gate``: check the published results against ``evals/thresholds.toml``. Exit 1 on any breach."""
+    p = argparse.ArgumentParser(prog="gate", description=gate_main.__doc__)
+    gate_arguments(p)
+    return gate_run(p.parse_args(argv))
+
+
 if __name__ == "__main__":
-    # ``python -m faultfinder.evals.replay_check [gate] ...`` until the cli registers both as commands.
+    # ``python -m faultfinder.evals.replay_check [gate] ...``: the same as ``faultfinder replay-check`` and ``gate``.
     sys.exit(gate_main(sys.argv[2:]) if sys.argv[1:2] == ["gate"] else main(sys.argv[1:]))

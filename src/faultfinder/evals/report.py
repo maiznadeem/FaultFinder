@@ -10,7 +10,9 @@ from __future__ import annotations
 import statistics
 from collections import defaultdict
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 
+from faultfinder.agent.loop import Limits
 from faultfinder.evals import repeats, taxonomy
 from faultfinder.evals.runner import CaseResult
 from faultfinder.evals.stats import cluster_bootstrap, mcnemar, paired_bootstrap, wilson, wilson_rate
@@ -196,30 +198,93 @@ def by_fault_pairs(
     return [groups[f] for f in sorted(groups)]
 
 
+@dataclass(frozen=True)
+class PairedDifference:
+    """B minus A on the runs both made: the same case and the same sample index."""
+
+    estimate: tuple[float, float, float]  # mean difference of per-case means, 95% cluster bootstrap over faults
+    runs: int  # (case, sample) pairs used, in each arm
+    cases: int
+    faults: int
+
+
+def paired_difference(
+    a: Sequence[CaseResult], b: Sequence[CaseResult], value: Callable[[CaseResult], float]
+) -> PairedDifference | None:
+    """``value`` in B minus in A, paired on (case, sample), averaged per case, the cases clustered by fault.
+
+    Only runs both arms made count, so a case run three times in one arm and twice in the other is compared on its
+    first two samples in both, and neither arm's mean leans on runs the other lacks. A sample index has no meaning
+    across agents beyond that (the two runs share the case, not the model's draws). None if no run is common.
+    """
+    runs_a = {(r.case_id, r.sample): r for r in a}
+    runs_b = {(r.case_id, r.sample): r for r in b}
+    per_case: dict[str, list[float]] = defaultdict(list)
+    fault: dict[str, str] = {}
+    for key in sorted(runs_a.keys() & runs_b.keys()):
+        per_case[key[0]].append(value(runs_b[key]) - value(runs_a[key]))
+        fault[key[0]] = runs_a[key].fault
+    if not per_case:
+        return None
+    clusters: dict[str, list[float]] = defaultdict(list)
+    for case_id, diffs in per_case.items():
+        clusters[fault[case_id]].append(statistics.fmean(diffs))
+    return PairedDifference(
+        estimate=cluster_bootstrap([clusters[f] for f in sorted(clusters)]),
+        runs=sum(len(d) for d in per_case.values()),
+        cases=len(per_case),
+        faults=len(clusters),
+    )
+
+
+def limits_of(results: Sequence[CaseResult]) -> str:
+    """The per-run limits these runs used, in words; flagged when they are not all the same."""
+    used = sorted({_limits_words(r.config.limits) if r.config else "not recorded" for r in results})
+    if not used:
+        return "no runs"
+    return used[0] if len(used) == 1 else "MIXED: " + "; ".join(used)
+
+
+def _limits_words(limits: Limits) -> str:
+    words = (
+        f"{limits.max_tool_calls} tool calls, {limits.max_turns} turns, ${limits.max_cost_usd:g}, "
+        f"{limits.max_wall_s:g} s"
+    )
+    return words + (" (the defaults)" if limits == Limits() else "")
+
+
+def same_limits(a: Sequence[CaseResult], b: Sequence[CaseResult]) -> bool:
+    return "MIXED" not in limits_of(a) and limits_of(a) == limits_of(b)
+
+
 def _compare_repeats(a: Sequence[CaseResult], b: Sequence[CaseResult]) -> list[str]:
-    """With repeated runs there is no run-to-run pairing; compare each case's solve rate instead."""
-    rate_a = {r.case_id: r for r in repeats.group_runs(a)}
-    rate_b = {r.case_id: r for r in repeats.group_runs(b)}
-    common = sorted(set(rate_a) & set(rate_b))
-    if not common:
-        return ["No cases in common."]
-    groups: dict[str, list[float]] = defaultdict(list)
-    for c in common:
-        x, y = rate_a[c], rate_b[c]
-        groups[x.fault].append(y.solved / y.n - x.solved / x.n)
-    diff, low, high = cluster_bootstrap([groups[f] for f in sorted(groups)])
+    """With repeated runs the rates are means of per-case rates, paired on the runs both made."""
+    paired = paired_difference(a, b, lambda r: float(r.solved))
+    if paired is None:
+        return ["No runs in common."]
+    diff, low, high = paired.estimate
     return [
-        f"Paired on {len(common)} cases ({len(groups)} faults), each case's solve rate over its runs. "
-        f"A = `{a[0].agent}`, B = `{b[0].agent}`.",
+        f"Paired on {paired.cases} cases ({paired.faults} faults), {paired.runs} runs in each, the same case and "
+        f"sample in both; each case's solve rate over those runs. A = `{a[0].agent}`, B = `{b[0].agent}`.",
         "",
         f"Difference in mean solve rate (B - A): {diff:+.1%} (cluster bootstrap 95% CI {low:+.1%} to {high:+.1%}).",
+    ]
+
+
+def _limits_warning(a: Sequence[CaseResult], b: Sequence[CaseResult]) -> list[str]:
+    if same_limits(a, b):
+        return []
+    return [
+        f"**The two ran under different limits** (A: {limits_of(a)}; B: {limits_of(b)}), so the difference mixes "
+        "the agent change with the limits change.",
+        "",
     ]
 
 
 def compare(a: Sequence[CaseResult], b: Sequence[CaseResult]) -> list[str]:
     """Paired comparison on the cases both versions ran."""
     if repeats.has_repeats(a) or repeats.has_repeats(b):
-        return _compare_repeats(a, b)
+        return _limits_warning(a, b) + _compare_repeats(a, b)
     by_case = {r.case_id: r for r in b}
     pairs = [(x, by_case[x.case_id]) for x in a if x.case_id in by_case]
     if not pairs:
@@ -228,6 +293,7 @@ def compare(a: Sequence[CaseResult], b: Sequence[CaseResult]) -> list[str]:
     turn_mean, turn_low, turn_high = paired_bootstrap([float(y.turns - x.turns) for x, y in pairs])
     name_a, name_b = a[0].agent, b[0].agent
     return [
+        *_limits_warning(a, b),
         f"Paired on {len(pairs)} cases ({len({x.fault for x, _ in pairs})} faults). A = `{name_a}`, B = `{name_b}`.",
         "",
         "| Measure | A | B | Difference (B - A) |",
@@ -308,7 +374,8 @@ def render(title: str, results: Sequence[CaseResult], note: str = "", clean: Seq
         f"# {title}",
         "",
         f"Agent `{agent}`, {runs} from {faults(results)} faults. "
-        f"Fixes verified with isolation: {', '.join(isolation) or 'none needed'}.",
+        f"Fixes verified with isolation: {', '.join(isolation) or 'none needed'}. "
+        f"Limits per run: {limits_of(results)}.",
         *([note] if note else []),
         "",
         "## Summary",

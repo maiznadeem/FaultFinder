@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 
 from faultfinder.cli.common import Command
-from faultfinder.evals import dataset, overview, report
+from faultfinder.evals import dataset, overview, replay_check, report
 from faultfinder.evals.runner import backfill_file, load_results, regrade_file
 
 
@@ -37,7 +37,13 @@ def _report(args: argparse.Namespace) -> int:
 
 
 def _report_all_arguments(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--results-dir", default="evals/results-v1.3", help="the current agent's results")
+    p.add_argument(
+        "--evals-dir",
+        default="evals",
+        help="where results*/ directories are found; the current version, its history and its ablations are read "
+        "from the rows (see overview.discover)",
+    )
+    p.add_argument("--results-dir", default=None, help="the current agent's results (default: discovered)")
     p.add_argument("--judge-dir", default="evals/judge")
     p.add_argument(
         "--labels",
@@ -48,8 +54,8 @@ def _report_all_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--history",
         nargs="*",
-        default=["evals/results", "evals/results-v1.2"],
-        help="earlier agent versions' results, oldest first, each compared with the next",
+        default=None,
+        help="earlier agent versions' results, oldest first, each compared with the next (default: discovered)",
     )
     p.add_argument(
         "--baselines-dir",
@@ -61,8 +67,15 @@ def _report_all_arguments(p: argparse.ArgumentParser) -> None:
 
 def _report_all(args: argparse.Namespace) -> int:
     labels = [Path(p) for p in args.labels]
-    history = [Path(d) for d in args.history]
-    text = overview.build(Path(args.results_dir), Path(args.judge_dir), labels, history, Path(args.baselines_dir))
+    layout = overview.discover(Path(args.evals_dir))
+    results_dir = Path(args.results_dir) if args.results_dir else layout.current
+    history = [Path(d) for d in args.history] if args.history is not None else list(layout.history)
+    ablations = list(layout.ablations) if results_dir == layout.current else []
+    print(
+        f"Current: {results_dir.as_posix()}; history: {', '.join(d.as_posix() for d in history) or 'none'}; "
+        f"ablations: {', '.join(d.as_posix() for d in ablations) or 'none'}"
+    )
+    text = overview.build(results_dir, Path(args.judge_dir), labels, history, Path(args.baselines_dir), ablations)
     Path(args.out).write_text(text, encoding="utf-8")
     print(f"Wrote {args.out}")
     return 0
@@ -98,6 +111,18 @@ def _files_argument(p: argparse.ArgumentParser) -> None:
 
 
 COMMANDS = [
+    Command(
+        "replay-check",
+        "replay committed results from their recordings; exit 1 if any row differs (no model calls)",
+        replay_check.add_arguments,
+        replay_check.run,
+    ),
+    Command(
+        "gate",
+        "check the published results against evals/thresholds.toml; exit 1 on any breach",
+        replay_check.gate_arguments,
+        replay_check.gate_run,
+    ),
     Command("report", "write a Markdown report from a results file", _report_arguments, _report),
     Command("report-all", "write one page with every measured result", _report_all_arguments, _report_all),
     Command(

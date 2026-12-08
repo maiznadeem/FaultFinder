@@ -12,9 +12,10 @@ import itertools
 import statistics
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
-from faultfinder.evals import repeats, report, taxonomy
+from faultfinder.evals import repeats, report, taxonomy, versions
 from faultfinder.evals.judge import JudgeRecord, Label, compare_with_labels
 from faultfinder.evals.perturb import is_perturbed
 from faultfinder.evals.runner import CaseResult, load_results
@@ -98,9 +99,20 @@ def tier_section(results_dir: Path, tier: str) -> list[str]:
     lines = [
         f"## {tier.capitalize()} tier ({_shape(every)})",
         "",
+        f"Limits per run: {report.limits_of(every)}.",
+        "",
         *tier_table(results_dir, tier),
         "",
         *comparisons(results_dir, tier),
+    ]
+    if versions.has_levels(every):
+        lines += [
+            f"**{tier.capitalize()} tier: the difficulty dial** (every fault at every level; solve rate is the mean "
+            "of per-case rates, with a cluster bootstrap over faults; *list price of the tokens, not money spent)",
+            "",
+            *versions.dial(loaded),
+        ]
+    lines += [
         f"**{tier.capitalize()} tier by fault** (solved out of runs)",
         "",
         *report.per_fault_by_model(loaded),
@@ -179,6 +191,8 @@ def baseline_section(baselines_dir: Path, results_dir: Path) -> list[str]:
 
 
 def attacks(results_dir: Path) -> list[str]:
+    if not (results_dir / ATTACKS).is_dir():
+        return [f"No attack results in `{results_dir.as_posix()}`."]
     clean = load_results(results_dir / "core" / "claude-haiku-5-5.jsonl")
     rows = [
         "| Defence | Attack succeeded (95% CI) | Solved under attack | Same cases, no attack |",
@@ -270,15 +284,88 @@ def unsolved(results_dir: Path) -> list[str]:
 VERSION_CHANGES = {
     "v1.2": "a proposed fix that does not apply is sent back to the model, as invented citations already were",
     "v1.3": "count_logs grouped by status counts requests, not log lines (a failed request writes two lines)",
+    "v1.4": "budget awareness, a forced landing that may decline, the fact audit, compaction, the multi-cause "
+    "schema and the method prompt, each with its own switch",
 }
 
 
+def _every_row(results_dir: Path) -> list[CaseResult]:
+    return [r for path in sorted(results_dir.glob("*/*.jsonl")) for r in load_results(path)]
+
+
 def agent_version(results_dir: Path) -> str:
-    """The agent version that produced a results directory, e.g. "v1.3", read from its result files."""
+    """The agent version that produced a results directory, e.g. "v1.3" or "v1.4 without audit", from its rows."""
     for path in sorted(results_dir.glob("*/*.jsonl")):
-        for result in load_results(path):
-            return result.agent.split("/")[2].split("+")[0]
+        if rows := load_results(path):
+            return versions.label(rows)
     raise ValueError(f"no results in {results_dir}")
+
+
+@dataclass(frozen=True)
+class Layout:
+    """The results directories under ``evals/``, sorted by what produced them."""
+
+    current: Path  # the newest agent version run with every feature on
+    history: tuple[Path, ...]  # older full versions, oldest first
+    ablations: tuple[Path, ...]  # the current version with features switched off
+
+
+def discover(evals_dir: Path) -> Layout:
+    """Read the layout from the rows themselves, so a new results directory needs no list kept by hand.
+
+    Every ``evals/results*/<tier>/<model>.jsonl`` counts. A directory whose rows switch features off is an
+    ablation; of the rest, the highest loop version is current and the others are history. Directory names do not
+    matter, but the convention is ``results-v1.4`` for a version and ``results-v1.4-no_audit`` for an ablation.
+    """
+    found: dict[Path, tuple[int, bool]] = {}
+    for directory in sorted(p for p in evals_dir.glob("results*") if p.is_dir()):
+        configs = {r.config for r in _every_row(directory) if r.config is not None}
+        if configs:
+            found[directory] = (
+                max(c.loop_version for c in configs),
+                any(c.switched_off for c in configs),
+            )
+    full = sorted((d for d, (_, ablation) in found.items() if not ablation), key=lambda d: (found[d][0], d.name))
+    if not full:
+        raise ValueError(f"no results directories with rows under {evals_dir}")
+    current = full[-1]
+    ablations = tuple(d for d, (loop, ablation) in found.items() if ablation and loop == found[current][0])
+    return Layout(current=current, history=tuple(full[:-1]), ablations=ablations)
+
+
+def versions_section(
+    results_dir: Path, older_dir: Path | None, ablations: Sequence[Path], judge_dir: Path
+) -> list[str]:
+    """The current agent beside the previous version and its own ablations, tier by tier and model by model.
+
+    Silent when there is nothing to set beside the current results, and for an agent without switchable features
+    (before v1.4), whose change from the previous version the history section already shows.
+    """
+    every = _every_row(results_dir)
+    if not ablations and not any(r.config and r.config.features for r in every):
+        return []
+    current = versions.label(every)
+    older_name = agent_version(older_dir) if older_dir else ""
+    named_ablations = [(agent_version(d), d) for d in ablations]
+    records = [r for path in sorted(judge_dir.glob("*.jsonl")) for r in _jsonl(path, JudgeRecord)]
+    lines: list[str] = []
+    for tier in tiers(results_dir):
+        now = tier_results(results_dir, tier)
+        older = tier_results(older_dir, tier) if older_dir else {}
+        for model, rows in now.items():
+            before = older.get(model, [])
+            variants = [*([(older_name, before)] if before else []), (current, rows)]
+            variants += [(name, rs) for name, d in named_ablations if (rs := tier_results(d, tier).get(model, []))]
+            if len(variants) < 2:
+                continue
+            lines += [f"**{tier} tier, {model}**", "", *versions.versions_table(variants, current), ""]
+            if before and (judged := versions.judged_facts(records, (older_name, before), (current, rows))):
+                lines += [f"Judge v2 on the same model and tier: {judged[0]}", *judged[1:], ""]
+        if landed := versions.landing(now, older):
+            lines += [f"**{tier} tier: forced landings and declines ({current})**", "", *landed, ""]
+        if audited := versions.audit(now):
+            lines += [f"**{tier} tier: the fact audit ({current})**", "", *audited, ""]
+    return lines
 
 
 def version_change(older_dir: Path, newer_dir: Path) -> list[str]:
@@ -315,11 +402,14 @@ def build(
     label_files: Sequence[Path],
     history: Sequence[Path] = (),
     baselines_dir: Path | None = None,
+    ablations: Sequence[Path] = (),
 ) -> str:
     """``results_dir`` holds the current agent's results; ``history`` the earlier versions', oldest first;
-    ``baselines_dir`` the baselines' results in the same layout, if any."""
+    ``baselines_dir`` the baselines' results in the same layout, if any; ``ablations`` the current version run with
+    features switched off (``discover`` finds all of these)."""
     earlier = [d for d in history if d.exists()]
     version = agent_version(results_dir)
+    side_by_side = versions_section(results_dir, earlier[-1] if earlier else None, ablations, judge_dir)
     parts = [
         "# Results",
         "",
@@ -336,6 +426,16 @@ def build(
         parts += tier_section(results_dir, tier)
     if baselines_dir is not None and baselines_dir.exists():
         parts += ["## Baselines", "", *baseline_section(baselines_dir, results_dir), ""]
+    if side_by_side:
+        parts += [
+            f"## Agent {version} beside {agent_version(earlier[-1]) if earlier else 'its ablations'}",
+            "",
+            "Each table is one model on one tier. Solve rates are means of per-case rates with a cluster bootstrap "
+            f"over faults; each difference is from {version}, paired on the runs both agents made (same case, same "
+            "sample). Agents run under other limits are not compared. *List price of the tokens, not money spent.",
+            "",
+            *side_by_side,
+        ]
     parts += [
         *history_section([*earlier, results_dir]),
         "## Cost and effort",

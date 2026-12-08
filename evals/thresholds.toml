@@ -1,6 +1,17 @@
-# The regression gate: `python -m faultfinder.evals.replay_check gate`, run in CI on every push.
+# The regression gate: `faultfinder gate` (or `python -m faultfinder.evals.replay_check gate`), run in CI on every
+# push.
 #
 # `results_dir` is the results the project publishes now. Each file in it needs an entry here, or the gate fails.
+#
+# Publishing a new results directory (for example evals/results-v1.4 when v1.4's runs are in):
+# 1. Run the evaluations into it first. Until it exists, keep results_dir where it is; a results_dir that does not
+#    exist fails the gate with a message saying so.
+# 2. Change results_dir and replace the [[gate]] entries below with one per file in the new directory (the gate
+#    lists any file without one). Set each from that file's own numbers: min_solved per repeat (the solved count
+#    divided by the number of samples), max_mean_cost_usd as the mean cost plus 15%, and say where they came from in
+#    `reason`. A tier run with higher limits (the agent string carries them, e.g. `v1.4@usd=3`) costs more per run,
+#    so its cost limit comes from its own results, not from another tier's.
+# 3. Run `faultfinder gate` and commit the new directory and this file together.
 # The numbers are the agent v1.3 results as committed. To publish worse or costlier results, change the
 # threshold in the same commit and say why in its reason; that edit is the review point.
 #

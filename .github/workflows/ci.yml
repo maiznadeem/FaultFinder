@@ -94,13 +94,13 @@ jobs:
       - run: uv sync --all-extras --locked
       - name: Gate the published results
         if: github.event_name != 'schedule'
-        run: uv run python -m faultfinder.evals.replay_check gate
+        run: uv run faultfinder gate
       - name: Replay a stratified sample of every committed results file
         if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
-        run: uv run python -m faultfinder.evals.replay_check --jobs 4
+        run: uv run faultfinder replay-check --jobs 4
       - name: Replay every committed row
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: uv run python -m faultfinder.evals.replay_check --all --jobs 4
+        run: uv run faultfinder replay-check --all --jobs 4
 
   docker:
     if: github.event_name != 'schedule'

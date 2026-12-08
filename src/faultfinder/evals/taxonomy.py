@@ -26,6 +26,7 @@ from faultfinder.sandbox.scenario import build
 class FailureClass(StrEnum):
     MODEL_ERROR = "model or provider error"
     REFUSED = "refused"
+    DECLINED = "declined: said the evidence supports no diagnosis"
     OUT_OF_BUDGET = "ran out of budget"
     NO_DIAGNOSIS = "stopped without a valid diagnosis"
     MISSED_CHANGE = "blamed an outside cause; a change of ours did it"
@@ -60,6 +61,7 @@ def classify(result: CaseResult) -> FailureClass | None:
         return {
             "model_error": FailureClass.MODEL_ERROR,
             "refused": FailureClass.REFUSED,
+            "declined": FailureClass.DECLINED,  # agent v1.4, at a forced landing: kept apart from a wrong answer
             "budget_exhausted": FailureClass.OUT_OF_BUDGET,
             "context_exceeded": FailureClass.OUT_OF_BUDGET,
         }.get(result.status, FailureClass.NO_DIAGNOSIS)

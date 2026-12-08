@@ -114,6 +114,45 @@ def test_a_repeat_never_replays_another_samples_answers(recordings: Path, tmp_pa
     assert [(r.sample, r.status) for r in rows] == [(0, "diagnosed"), (1, "model_error")]  # sample 1 was never recorded
 
 
+def test_a_long_batch_logs_each_run_keeps_its_limits_and_retries_only_provider_failures(
+    recordings: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    results = tmp_path / "results.jsonl"
+    args = ["eval", CASE, "--mode", "replay", "--recordings", str(recordings), "--results", str(results),
+            "--isolation", "process", "--runs", str(tmp_path / "runs"), "--repeats", "2",
+            "--max-tool-calls", "90", "--max-seconds", "1800"]  # fmt: skip
+    assert main(args) == 0
+    out = capsys.readouterr().out
+    assert "limits 90 tool calls, 30 turns, $1, 1800 s per run" in out
+    assert f"[1/2] {CASE} sample 0: SOLVED diagnosed, turns 3," in out
+    assert f"[2/2] {CASE} sample 1: failed model_error, turns 1, $0.0000; so far 1 solved" in out
+    assert "This invocation: 2 of 2 runs to do finished (1 diagnosed, 1 model_error); 1 solved" in out
+    assert "1 provider failures; run the same command with --retry-errors" in out
+    rows = load_results(results)
+    assert {r.agent for r in rows} == {"claude-sonnet-5-5/default/v1.3@calls=90,s=1800"}
+    assert {r.config.limits.max_tool_calls for r in rows if r.config} == {90}
+
+    assert main(args) == 0
+    assert "2 runs are already in" in capsys.readouterr().out
+    assert main([*args, "--retry-errors"]) == 0  # sample 1 still has no recording, so it fails again, in place
+    out = capsys.readouterr().out
+    assert "1 runs are already in" in out and f"[1/1] {CASE} sample 1" in out
+    assert sorted((r.sample, r.status) for r in load_results(results)) == [(0, "diagnosed"), (1, "model_error")]
+
+
+def test_replay_check_and_gate_are_commands(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    thresholds = tmp_path / "thresholds.toml"
+    thresholds.write_text('results_dir = "evals/results-v9.9"\ngate = []\n', encoding="utf-8")
+    assert main(["gate", "--thresholds", str(thresholds)]) == 1
+    out = capsys.readouterr().out
+    assert "FAIL evals/results-v9.9: the results directory does not exist yet" in out
+    assert main(["gate", "--thresholds", str(tmp_path / "missing.toml")]) == 1
+    assert "no such thresholds file" in capsys.readouterr().out
+    (tmp_path / "empty").mkdir()
+    assert main(["replay-check", str(tmp_path / "empty")]) == 1  # nothing replayed proves nothing
+    assert "Replaying 0 rows" in capsys.readouterr().out
+
+
 def test_an_unpriced_model_is_refused_before_anything_runs(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(["run", CASE, "--model", "claude-unknown-1"])
