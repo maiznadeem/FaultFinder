@@ -145,8 +145,7 @@ def test_dataset_matches_its_manifest(variant: int) -> None:
 
 def test_every_case_is_in_the_manifest() -> None:
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    every = dataset.cases() + dataset.injection_cases() + dataset.hard_cases()
-    assert sorted(manifest) == sorted(c.id for c in every)
+    assert sorted(manifest) == sorted(dataset.by_id())
     assert all(Case.from_dict(m["case"]).id == case_id for case_id, m in manifest.items())
 
 

@@ -27,6 +27,7 @@ MAX_OUTPUT_CHARS = 12_000
 REQUEST_EVENT = "http.request"  # one line per request; a failure also writes a request.failed line
 STATUS_NOTE = " Grouped by status, it counts requests (one http.request line each), not every line with a status."
 _TIME = re.compile(r"^(\d{1,2}):(\d{2})(?::(\d{2}))?$")
+_IMPORT_LABEL = "2026-11-12 (before the window)"
 
 
 class ToolInputError(ValueError):
@@ -152,6 +153,26 @@ class Diagnosis(_Input):
     confidence: float = Field(ge=0, le=1)
 
 
+class DiagnosisV2(Diagnosis):
+    """Submit the diagnosis. This ends the investigation. Every claim must rest on cited evidence."""
+
+    contributing_deploys: list[str] = Field(
+        default_factory=list,
+        max_length=3,
+        description="Other deploys the incident also needed, when it took more than one change to break the "
+        "service; empty otherwise",
+    )
+    trigger: str | None = Field(
+        None,
+        description="What set the incident off now, if that is not the root cause itself: for example a traffic "
+        "rise, data growth, a dependency slowing down, or a later deploy. Null if the cause acted directly",
+    )
+
+
+DiagnosisSchema = Literal["v1", "v2"]
+"""v1: one cause (agent versions up to v1.3). v2: adds contributing deploys and the trigger."""
+
+
 # The toolset ---------------------------------------------------------------------------------
 
 
@@ -175,12 +196,16 @@ SUBMIT = "submit_diagnosis"
 class Toolset:
     """The tools bound to one incident."""
 
-    def __init__(self, incident: Incident, *, requests_by_status: bool = True) -> None:
+    def __init__(
+        self, incident: Incident, *, requests_by_status: bool = True, diagnosis_schema: DiagnosisSchema = "v1"
+    ) -> None:
         """``requests_by_status=False`` keeps the original count_logs, which counted every line carrying a status:
         a failed request writes two (http.request and request.failed), so errors looked doubled. Recorded runs
-        made with it replay only against it."""
+        made with it replay only against it. ``diagnosis_schema="v2"`` lets the agent name more than one cause;
+        v1 keeps the submit tool byte-identical for recorded runs."""
         self.incident = incident
         self.requests_by_status = requests_by_status
+        self.diagnosis_model: type[Diagnosis] = DiagnosisV2 if diagnosis_schema == "v2" else Diagnosis
         self._metrics = {s.key: s for s in incident.series}
         self._commits = {c.id: c for c in incident.commits}
         count_doc = (CountLogs.__doc__ or "") + (STATUS_NOTE if requests_by_status else "")
@@ -201,7 +226,7 @@ class Toolset:
                 Tool("list_files", NoInput, self._list_files, "List the files in the deployed code."),
                 Tool("read_file", ReadFile, self._read_file, ReadFile.__doc__ or ""),
                 Tool("search_code", SearchCode, self._search_code, SearchCode.__doc__ or ""),
-                Tool(SUBMIT, Diagnosis, lambda _: "Diagnosis received.", Diagnosis.__doc__ or ""),
+                Tool(SUBMIT, self.diagnosis_model, lambda _: "Diagnosis received.", Diagnosis.__doc__ or ""),
             )
         }
 
@@ -312,7 +337,12 @@ class Toolset:
     def _list_deploys(self, raw: _Input) -> str:
         rows = []
         for commit in self.incident.commits:
-            when = "2026-11-12 (before the window)" if commit.at_ms < 0 else clock(commit.at_ms)
+            when = clock(commit.at_ms)
+            if commit.at_ms < 0:
+                # The initial import keeps its original label. Only expert cases have later commits before the
+                # window, and those show their real date and time.
+                stamp = timestamp(commit.at_ms)
+                when = f"{stamp[:10]} {stamp[11:16]} (before the window)" if commit.before else _IMPORT_LABEL
             files = ", ".join(commit.files_changed) if commit.before else "(initial import)"
             rows.append(f"{commit.id}  {when}  {commit.author}: {commit.message}  [{files}]")
         return "\n".join(rows)

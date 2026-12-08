@@ -8,12 +8,21 @@ from dataclasses import replace
 from functools import cache
 
 import pytest
+from conftest import run_benchmark_case
 
 from faultfinder.sandbox.changes import Edit, EditError, apply_edits
 from faultfinder.sandbox.faults import CATALOGUE, CORE, CauseKind
 from faultfinder.sandbox.metrics import build_series, evaluate_alerts
 from faultfinder.sandbox.platform import Outage
-from faultfinder.sandbox.scenario import Case, GroundTruth, Incident, Scenario, build, verify_fix
+from faultfinder.sandbox.scenario import (
+    EXPERT_TIERS,
+    Case,
+    GroundTruth,
+    Incident,
+    Scenario,
+    build,
+    verify_fix,
+)
 from faultfinder.sandbox.world import MINUTE, Deploy, WorldSpec, baseline_files, simulate
 
 ALL_DISTRACTORS = ("document_cache_ttl", "log_charge_amount", "orders_docstring")
@@ -21,6 +30,10 @@ ALL_DISTRACTORS = ("document_cache_ttl", "log_charge_amount", "orders_docstring"
 
 @cache
 def run_case(fault: str) -> tuple[Scenario, Incident, GroundTruth]:
+    if CATALOGUE[fault].tier in EXPERT_TIERS:
+        # Expert faults are designed per variant, so the tests use a real benchmark case (all four variants of
+        # every expert fault were checked the same way when the tier was built).
+        return run_benchmark_case(f"{fault}-1")
     # Hard faults bring their own decoy commits, which reuse two of the distractor edits.
     distractors = ("document_cache_ttl", "log_charge_amount") if fault in CORE else ("document_cache_ttl",)
     scenario = build(Case(f"{fault}-t", fault, seed=11, distractors=distractors, brownout=True))

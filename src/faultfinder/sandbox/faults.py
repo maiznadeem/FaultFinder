@@ -1,79 +1,23 @@
 """The fault catalogue: each fault is a realistic change (or outside event) that breaks the shop.
 
-A fault knows how to introduce itself into a scenario, which alert it should trip, what the right
-diagnosis is, which log lines count as evidence for it, and a reference fix. The reference fix is
-not shown to the agent; tests use it to prove each fault is real and fixable.
+The building blocks (``Fault``, ``FaultPlan``, ``CauseKind``) live in ``fault_kit``. This module holds the
+core and hard tiers and gathers every tier into ``CATALOGUE``.
 """
 
 from __future__ import annotations
 
 import random
-from collections.abc import Callable
-from dataclasses import dataclass
-from enum import StrEnum
 
 from faultfinder.sandbox.changes import Edit
+from faultfinder.sandbox.fault_kit import CauseKind, Fault, FaultCommit, FaultPlan
+from faultfinder.sandbox.fault_kit import event_is as _event_is
+from faultfinder.sandbox.fault_kit import exception_contains as _exception_contains
+from faultfinder.sandbox.faults_expert import EXPERT_FAULTS
+from faultfinder.sandbox.faults_heldout import HELDOUT_FAULTS
 from faultfinder.sandbox.platform import Outage
 from faultfinder.sandbox.telemetry import LogLine
 
-
-class CauseKind(StrEnum):
-    """What kind of thing caused the incident."""
-
-    CODE_CHANGE = "code_change"
-    CONFIG_CHANGE = "config_change"
-    SCHEMA_CHANGE = "schema_change"
-    EXTERNAL_DEPENDENCY = "external_dependency"
-
-
-@dataclass(frozen=True)
-class FaultCommit:
-    author: str
-    message: str
-    edits: tuple[Edit, ...]
-
-
-@dataclass(frozen=True)
-class FaultPlan:
-    """How one variant of a fault enters a scenario, relative to the fault time ``t0``."""
-
-    commit: FaultCommit | None
-    outages: tuple[Outage, ...] = ()
-    malformed_after_ms: tuple[float, ...] = ()
-    decoys: tuple[tuple[float, FaultCommit], ...] = ()  # innocent commits at an offset from t0, part of the trap
-
-
-@dataclass(frozen=True)
-class Fault:
-    id: str
-    title: str
-    mechanism: str  # the reference explanation the judge compares the agent's against
-    kind: CauseKind
-    alert_prefix: str
-    culprit_files: tuple[str, ...]
-    plan: Callable[[random.Random, float], FaultPlan]
-    is_evidence: Callable[[LogLine], bool]
-    fix: Callable[[FaultPlan], tuple[Edit, ...]] | None = None
-    tier: str = "core"  # "hard" faults remove the shortcuts the core ones leave (see below)
-
-    def reference_fix(self, plan: FaultPlan) -> tuple[Edit, ...]:
-        """A fix that resolves the incident. By default, the fault's own commit undone."""
-        if self.fix is not None:
-            return self.fix(plan)
-        if plan.commit is None:
-            return ()
-        return tuple(Edit(path=e.path, old=e.new, new=e.old) for e in reversed(plan.commit.edits))
-
-
-def _exception_contains(*needles: str) -> Callable[[LogLine], bool]:
-    def check(line: LogLine) -> bool:
-        return line.exception is not None and any(n in line.exception for n in needles)
-
-    return check
-
-
-def _event_is(*events: str) -> Callable[[LogLine], bool]:
-    return lambda line: line.event in events
+__all__ = ["CATALOGUE", "CORE", "EXPERT", "HARD", "HELDOUT", "CauseKind", "Fault", "FaultCommit", "FaultPlan"]
 
 
 def _slow_orders(line: LogLine) -> bool:
@@ -608,7 +552,11 @@ CATALOGUE: dict[str, Fault] = {
         SYMPTOM_ELSEWHERE,
         COINCIDENT_OUTAGE,
         REFACTOR_HIDES_FAULT,
+        *EXPERT_FAULTS,
+        *HELDOUT_FAULTS,
     )
 }
 CORE = sorted(f.id for f in CATALOGUE.values() if f.tier == "core")
 HARD = sorted(f.id for f in CATALOGUE.values() if f.tier == "hard")
+EXPERT = sorted(f.id for f in CATALOGUE.values() if f.tier == "expert")
+HELDOUT = sorted(f.id for f in CATALOGUE.values() if f.tier == "heldout")

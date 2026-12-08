@@ -66,7 +66,10 @@ class Connection:
     def execute(self, sql: str, params: Sequence[Any] = ()) -> list[Row]:
         rows = self._db.conn.execute(sql, params).fetchall()
         self._db.on_query()
-        self._db.scheduler.sleep(self._db.cost_ms(sql, len(rows)))
+        cost = self._db.cost_ms(sql, len(rows))
+        self._db.scheduler.sleep(cost)
+        if self._db.slow_log is not None:
+            self._db.slow_log(sql, cost, len(rows))
         return rows
 
 
@@ -81,6 +84,8 @@ class Database:
         self.conn.set_authorizer(_authorize)
         self.plans: dict[str, list[str]] = {}
         self.on_query: Callable[[], None] = lambda: None
+        # Called after each statement with (sql, cost in ms, rows) when the world keeps a slow-query log.
+        self.slow_log: Callable[[str, float, int], None] | None = None
         self._sizes: dict[str, int] = {}
         self._sizes_at = -math.inf
 
@@ -208,12 +213,17 @@ class Pool:
 
 @dataclass
 class Outage:
-    """A window in which the payment provider is slow and fails some calls."""
+    """A window in which the payment provider is slow and fails some calls.
+
+    ``affected_share`` below 1 makes the slowdown partial: only that share of calls is slowed, as when one
+    of the provider's backends degrades. At 1 no extra random draw is made, so full outages replay exactly.
+    """
 
     start_ms: float
     end_ms: float
     latency_factor: float
     error_rate: float
+    affected_share: float = 1.0
 
 
 class PaymentProvider:
@@ -232,7 +242,8 @@ class PaymentProvider:
         failing = False
         for outage in self._outages:
             if outage.start_ms <= now < outage.end_ms:
-                latency *= outage.latency_factor
+                if outage.affected_share >= 1.0 or self._rng.random() < outage.affected_share:
+                    latency *= outage.latency_factor
                 failing = self._rng.random() < outage.error_rate
         if latency > timeout_ms:
             self._scheduler.sleep(timeout_ms)
