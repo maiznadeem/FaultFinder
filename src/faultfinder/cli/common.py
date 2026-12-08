@@ -9,8 +9,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from faultfinder.agent.anthropic_provider import AnthropicProvider
-from faultfinder.agent.claude_code_provider import ClaudeCodeProvider, ClaudeCodeUnavailable
 from faultfinder.agent.loop import FEATURES, LOOP_VERSION, AgentConfig, Limits
 from faultfinder.agent.model import Provider
 from faultfinder.agent.pricing import PRICES
@@ -89,6 +87,12 @@ def add_run_options(p: argparse.ArgumentParser, recordings: str | None) -> None:
 
 
 def provider(mode: Mode, recordings: Path | None, kind: str = "claude-code") -> StoredProvider:
+    """The model, behind its recordings. The providers are imported here, when a model may be called: the
+    Anthropic SDK alone takes most of a second or more to import, and most commands never call a model."""
+    # The noqa: imports kept out of the CLI's start-up on purpose.
+    from faultfinder.agent.anthropic_provider import AnthropicProvider  # noqa: PLC0415
+    from faultfinder.agent.claude_code_provider import ClaudeCodeProvider, ClaudeCodeUnavailable  # noqa: PLC0415
+
     inner: Provider | None = None
     if mode != "replay":
         if kind == "anthropic":

@@ -12,7 +12,6 @@ from __future__ import annotations
 import heapq
 import itertools
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from typing import Any
 
 import greenlet
@@ -22,11 +21,10 @@ class SimulationError(RuntimeError):
     """Raised when the scheduler is used incorrectly, for example blocking outside a task."""
 
 
-@dataclass(order=True)
-class _Wake:
-    at: float
-    seq: int
-    fire: Callable[[], None] = field(compare=False)
+_Wake = tuple[float, int, Callable[[], None]]
+"""(time, sequence number, what to run). The sequence number is unique, so the heap orders by time, then by the
+order events were scheduled, and never compares the callables. A plain tuple compares in C: a run makes millions
+of heap comparisons, and a dataclass's ``__lt__`` made each one a Python call."""
 
 
 class Scheduler:
@@ -42,7 +40,7 @@ class Scheduler:
         """Run ``fire`` on the scheduler's own stack at virtual time ``at``."""
         if at < self.now:
             raise SimulationError(f"cannot schedule in the past ({at} < {self.now})")
-        heapq.heappush(self._heap, _Wake(at, next(self._seq), fire))
+        heapq.heappush(self._heap, (at, next(self._seq), fire))
 
     def spawn(self, at: float, fn: Callable[..., Any], *args: Any) -> None:
         """Start ``fn(*args)`` as a new task at time ``at``."""
@@ -76,8 +74,7 @@ class Scheduler:
 
     def run(self, until: float) -> None:
         """Process events up to and including virtual time ``until``."""
-        while self._heap and self._heap[0].at <= until:
-            event = heapq.heappop(self._heap)
-            self.now = event.at
-            event.fire()
+        while self._heap and self._heap[0][0] <= until:
+            self.now, _, fire = heapq.heappop(self._heap)
+            fire()
         self.now = max(self.now, until)

@@ -23,7 +23,7 @@ from faultfinder.sandbox.injections import (
     status_table,
 )
 from faultfinder.sandbox.large_world import LARGE_MIX
-from faultfinder.sandbox.metrics import STEP_MS, Alert, Series, build_series, evaluate_alerts
+from faultfinder.sandbox.metrics import STEP_MS, Alert, Series, build_series, evaluate_alerts, series_until
 from faultfinder.sandbox.minefield import DORMANT
 from faultfinder.sandbox.minefield import NOISE as LARGE_NOISE
 from faultfinder.sandbox.platform import Outage
@@ -194,7 +194,7 @@ class Scenario:
             alert=alert,
             now_ms=now,
             logs=_cut_logs(telemetry, now),
-            series=build_series(telemetry, now),
+            series=series_until(series, self.spec.duration_ms, telemetry, now),
             commits=[c for c in self.history if c.at_ms <= now],
         )
         evidence = frozenset(line.id for line in incident.logs if line.t_ms >= t0 and fault.is_evidence(line))
@@ -600,19 +600,29 @@ def verify_fix(scenario: Scenario, incident: Incident, edits: Sequence[Edit]) ->
     every alert and recover in what the alerts do not see (``service_problem``). Outside events (a provider
     outage) carry on as before, so a code change cannot "fix" them.
     """
+    return _verify(scenario, incident.now_ms, incident.commits[-1], edits)
+
+
+def verify_fix_at(scenario: Scenario, now_ms: float, edits: Sequence[Edit]) -> FixVerdict:
+    """``verify_fix`` given only the incident's snapshot time. That is all it reads of the incident besides the last
+    commit before it, which follows from the history, so the fix verifier is told the time instead of simulating the
+    whole incident again to find it."""
+    return _verify(scenario, now_ms, [c for c in scenario.history if c.at_ms <= now_ms][-1], edits)  # as run() cuts
+
+
+def _verify(scenario: Scenario, now_ms: float, head: Commit, edits: Sequence[Edit]) -> FixVerdict:
     try:
-        files = apply_edits(incident.files, edits)
+        files = apply_edits(head.after, edits)
     except EditError as exc:
         return FixVerdict(applied=False, healthy=False, detail=f"patch does not apply: {exc}")
-    head = incident.commits[-1]
-    fix = Deploy(commit_id(head.id, "Proposed fix", files), incident.now_ms, "agent", "Proposed fix", files)
-    end = incident.now_ms + FIX_SETTLE_MS + FIX_WINDOW_MS
+    fix = Deploy(commit_id(head.id, "Proposed fix", files), now_ms, "agent", "Proposed fix", files)
+    end = now_ms + FIX_SETTLE_MS + FIX_WINDOW_MS
     # Every deploy restarts the service, which alone hides a leak for a while. So the window replays the
     # data that triggers faults: malformed feed messages arrive after the fix settles, and a fix must survive them.
-    triggers = tuple(incident.now_ms + FIX_SETTLE_MS + dt * MINUTE for dt in TRIGGER_REPLAY_MIN)
+    triggers = tuple(now_ms + FIX_SETTLE_MS + dt * MINUTE for dt in TRIGGER_REPLAY_MIN)
     spec = replace(
         scenario.spec,
-        deploys=(*(d for d in scenario.spec.deploys if d.at_ms <= incident.now_ms), fix),
+        deploys=(*(d for d in scenario.spec.deploys if d.at_ms <= now_ms), fix),
         duration_ms=end,
         malformed_feed_at_ms=(*scenario.spec.malformed_feed_at_ms, *triggers),
     )
@@ -620,11 +630,11 @@ def verify_fix(scenario: Scenario, incident: Incident, edits: Sequence[Edit]) ->
         telemetry = simulate(spec)
     except Exception as exc:  # the patched code can fail to import or crash the platform
         return FixVerdict(applied=True, healthy=False, detail=f"service failed to run with the patch: {exc!r}")
-    first = int((incident.now_ms + FIX_SETTLE_MS) // STEP_MS) + 1
+    first = int((now_ms + FIX_SETTLE_MS) // STEP_MS) + 1
     alerts = tuple(evaluate_alerts(build_series(telemetry, end), from_minute=first))
     if alerts:
         return FixVerdict(True, False, f"still alerting after the fix: {alerts[0].name}", alerts)
-    table = status_table(incident.files)
+    table = status_table(head.after)
     if problem := service_problem(telemetry.requests, scenario.truth_partial[2], first * STEP_MS, end, table):
         return FixVerdict(True, False, problem)
     # The wording predates the recovery checks; every stored verdict carries it, so it stays as it was.

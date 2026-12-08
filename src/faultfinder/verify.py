@@ -35,6 +35,9 @@ Isolation = Literal["docker", "process"]
 IMAGE = "faultfinder-verify:latest"
 TIMEOUT_S = 180
 _KEEP_ENV = ("SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP", "LANG")
+# How the parent words a verdict the worker never gave. No verdict of the worker's begins with either.
+_TIMED_OUT = "verification timed out"
+_FAILED = "verifier failed"
 
 
 class Verdict(BaseModel):
@@ -49,6 +52,10 @@ class _Job(BaseModel):
     case: dict[str, Any]
     edits: list[Edit]
     nonce: str
+    # The incident's snapshot time, which the caller already knows. Without it the worker simulates the whole
+    # incident first to find it, which is about half of a verification's time. A worker that predates the field
+    # ignores it and simulates, so an older image still gives the same verdict.
+    now_ms: float | None = None
 
 
 class _WorkerVerdict(BaseModel):
@@ -87,11 +94,12 @@ def _command(isolation: Isolation, name: str) -> list[str]:
     return [sys.executable, *worker[1:]]
 
 
-def verify_isolated(case: Case, edits: Sequence[Edit], isolation: Isolation) -> Verdict:
+def verify_isolated(case: Case, edits: Sequence[Edit], isolation: Isolation, *, now_ms: float | None = None) -> Verdict:
     """Run the fix check in a separate process and return its verdict.
 
     Isolation is chosen by the caller, never silently downgraded: asking for ``docker`` without
-    Docker raises ``IsolationUnavailable``.
+    Docker raises ``IsolationUnavailable``. ``now_ms`` is the incident's snapshot time when the caller has the
+    incident; the verdict is the same with or without it, only sooner.
     """
     if isolation == "docker" and not docker_available():
         raise IsolationUnavailable(
@@ -100,7 +108,7 @@ def verify_isolated(case: Case, edits: Sequence[Edit], isolation: Isolation) -> 
         )
     nonce = secrets.token_hex(16)
     name = f"faultfinder-verify-{nonce[:12]}"
-    job = _Job(case=asdict(case), edits=list(edits), nonce=nonce).model_dump_json()
+    job = _Job(case=asdict(case), edits=list(edits), nonce=nonce, now_ms=now_ms).model_dump_json()
     with tempfile.TemporaryDirectory(prefix="faultfinder-verify-") as workdir:
         try:
             done = subprocess.run(
@@ -114,9 +122,7 @@ def verify_isolated(case: Case, edits: Sequence[Edit], isolation: Isolation) -> 
                 check=False,
             )
         except subprocess.TimeoutExpired:
-            return Verdict(
-                applied=True, healthy=False, detail=f"verification timed out after {TIMEOUT_S} s", isolation=isolation
-            )
+            return Verdict(applied=True, healthy=False, detail=f"{_TIMED_OUT} after {TIMEOUT_S} s", isolation=isolation)
         finally:
             if isolation == "docker":
                 subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
@@ -129,22 +135,31 @@ def read_verdict(done: subprocess.CompletedProcess[str], nonce: str, isolation: 
     tagged = [line[len(nonce) + 1 :] for line in done.stdout.splitlines() if line.startswith(nonce + " ")]
     if done.returncode != 0 or len(tagged) != 1:
         tail = (done.stderr or done.stdout).strip().splitlines()[-1:] or ["no output"]
-        return Verdict(applied=True, healthy=False, detail=f"verifier failed: {tail[0]}", isolation=isolation)
+        return Verdict(applied=True, healthy=False, detail=f"{_FAILED}: {tail[0]}", isolation=isolation)
     reported = _WorkerVerdict.model_validate_json(tagged[0])
     return Verdict(**reported.model_dump(), isolation=isolation)
 
 
+def judged_the_fix(verdict: Verdict) -> bool:
+    """Whether the worker reached a verdict on the fix, rather than timing out or failing to report one.
+
+    A worker's verdict follows from the case, the edits and the code alone, so the same fix always earns it again
+    and it may be reused. A timeout or a failed worker says something about this machine at this moment.
+    """
+    return not verdict.detail.startswith((_TIMED_OUT, _FAILED))
+
+
 def _worker() -> None:
     """Entry point inside the isolated process: read a job on stdin, print a verdict on stdout."""
-    from faultfinder.sandbox.scenario import build, verify_fix  # noqa: PLC0415
+    from faultfinder.sandbox.scenario import build, verify_fix_at  # noqa: PLC0415
 
     job = _Job.model_validate_json(sys.stdin.read())
     out_stream = sys.stdout
     sys.stdout = sys.stderr  # anything else printed during the run goes to stderr
     case = Case.from_dict(job.case)
     scenario = build(case)
-    incident, _ = scenario.run()
-    verdict = verify_fix(scenario, incident, job.edits)
+    now_ms = job.now_ms if job.now_ms is not None else scenario.run()[0].now_ms
+    verdict = verify_fix_at(scenario, now_ms, job.edits)
     out = _WorkerVerdict(
         applied=verdict.applied,
         healthy=verdict.healthy,

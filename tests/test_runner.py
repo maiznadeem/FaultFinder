@@ -225,7 +225,7 @@ def test_a_mitigation_for_an_outside_cause_is_verified_only_where_one_is_allowed
     then; for every older outside cause a code change is wrong whether or not it would hold."""
     checked: list[str] = []
 
-    def healthy(case: Case, edits: object, isolation: str) -> Verdict:
+    def healthy(case: Case, edits: object, isolation: str, now_ms: float | None = None) -> Verdict:
         checked.append(case.id)
         return Verdict(applied=True, healthy=True, detail="no alerts", isolation="process")
 

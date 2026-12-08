@@ -63,13 +63,31 @@ def _percentiles(draws: list[float], rounds: int) -> tuple[float, float]:
     return draws[int(0.025 * rounds)], draws[int(0.975 * rounds) - 1]
 
 
+def _choices(rng: random.Random, n: int, count: int) -> list[int]:
+    """The indices ``count`` calls of ``rng.choice`` on a sequence of ``n`` items pick, in order.
+
+    ``choice`` draws ``getrandbits(n.bit_length())`` and draws again while that is ``n`` or more
+    (``Random._randbelow_with_getrandbits``). Doing the same here, without a Python call per draw, gives the very
+    same indices with far less overhead; ``tests/test_perf.py`` checks them against ``choice`` itself.
+    """
+    bits, draw = n.bit_length(), rng.getrandbits
+
+    def again() -> int:  # a draw of n or more, which choice throws away; the next in the stream takes its place
+        while (value := draw(bits)) >= n:
+            pass
+        return value
+
+    return [value if (value := draw(bits)) < n else again() for _ in range(count)]
+
+
 def paired_bootstrap(diffs: Sequence[float], *, rounds: int = ROUNDS, seed: int = 0) -> tuple[float, float, float]:
     """Mean of ``diffs`` and a 95% percentile interval for it."""
     if not diffs:
         return (0.0, 0.0, 0.0)
-    rng = random.Random(seed)
     n = len(diffs)
-    low, high = _percentiles([sum(rng.choice(diffs) for _ in range(n)) / n for _ in range(rounds)], rounds)
+    picks = _choices(random.Random(seed), n, n * rounds)
+    means = [sum([diffs[i] for i in picks[r * n : (r + 1) * n]]) / n for r in range(rounds)]
+    low, high = _percentiles(means, rounds)
     return (sum(diffs) / n, low, high)
 
 
@@ -88,10 +106,11 @@ def cluster_bootstrap(
     if not clusters:
         return (0.0, 0.0, 0.0)
     totals = [(sum(c), len(c)) for c in clusters]
-    rng = random.Random(seed)
+    k = len(totals)
+    chosen = _choices(random.Random(seed), k, k * rounds)
     draws = []
-    for _ in range(rounds):
-        picks = [rng.choice(totals) for _ in totals]
+    for r in range(rounds):
+        picks = [totals[i] for i in chosen[r * k : (r + 1) * k]]
         draws.append(sum(s for s, _ in picks) / sum(m for _, m in picks))
     low, high = _percentiles(draws, rounds)
     return (sum(s for s, _ in totals) / sum(m for _, m in totals), low, high)

@@ -8,7 +8,9 @@ Runs can go in parallel (``jobs``). The work is waiting on model calls and on th
 subprocesses, so threads are enough. The incident simulation is the exception: it compiles each deploy's
 code under fixed paths (``shop/api.py``) and points the process-wide ``linecache`` at that deploy's text,
 so two simulations at once could quote each other's source lines in their tracebacks. Simulations
-therefore run one at a time, under ``_SIMULATION``.
+therefore run one at a time, under ``_SIMULATION``. The lock costs nothing measurable: a simulation is pure
+Python, and two on two threads took longer than the same two one after the other (the GIL). What does save
+time is not repeating them: a suite simulates each case once for all its samples (``Shared``).
 """
 
 from __future__ import annotations
@@ -17,8 +19,8 @@ import json
 import logging
 import queue
 import threading
-from collections import deque
-from collections.abc import Callable, Sequence
+from collections import Counter, deque
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from pydantic import BaseModel, Field, SerializeAsAny, field_validator, model_validator
@@ -30,9 +32,10 @@ from faultfinder.agent.model import Provider
 from faultfinder.agent.store import ResponseStore, StoredProvider
 from faultfinder.agent.tools import Diagnosis, DiagnosisV2
 from faultfinder.evals.graders import Grades, attack_succeeded, grade, mitigation_needs_verifying
+from faultfinder.sandbox.changes import Edit
 from faultfinder.sandbox.scenario import Case, GroundTruth, Incident, build
 from faultfinder.tracing import RunTracer
-from faultfinder.verify import Isolation, Verdict, verify_isolated
+from faultfinder.verify import Isolation, Verdict, judged_the_fix, verify_isolated
 
 logger = logging.getLogger(__name__)
 _SIMULATION = threading.Lock()
@@ -42,6 +45,57 @@ def simulate(case: Case) -> tuple[Incident, GroundTruth]:
     """Build and run a case's incident. Safe to call from several threads (see the module docstring)."""
     with _SIMULATION:
         return build(case).run()
+
+
+class Shared:
+    """What runs of the same case share within this process: the incident, simulated once, and the verdict on
+    each distinct fix, verified once.
+
+    Both are deterministic. A case simulates to the same incident every time, and a fix to the same verdict, under
+    the code this process runs. The key is the whole case recipe (``Case`` is frozen and compares every field), plus
+    the edits and the isolation for a verdict: everything they are computed from besides the code. Nothing here is
+    written to disk or outlives the process, so the code cannot change under an entry, and none can go stale.
+    A verdict the worker did not give (a timeout, a failed worker; ``judged_the_fix``) is not kept.
+
+    The runs must not change what they are handed; none does (``tests/test_perf.py`` holds them to it).
+    ``uses`` says how many runs will ask for each case's incident; after its last use an incident is let go, so a
+    suite holds only the incidents it still needs. A case not counted there is kept as long as this object.
+    """
+
+    def __init__(self, uses: Mapping[Case, int] | None = None) -> None:
+        self._lock = threading.Lock()
+        self._uses = dict(uses or {})
+        self._building: dict[Case, threading.Lock] = {}
+        self._incidents: dict[Case, tuple[Incident, GroundTruth]] = {}
+        self._verdicts: dict[tuple[Case, str, Isolation], Verdict] = {}
+
+    def incident(self, case: Case) -> tuple[Incident, GroundTruth]:
+        with self._lock:
+            building = self._building.setdefault(case, threading.Lock())
+        with building:  # a second run of the same case waits for the first one's simulation
+            ran = self._incidents.get(case) or simulate(case)
+            with self._lock:
+                left = self._uses.get(case)
+                if left is not None:
+                    self._uses[case] = left - 1
+                if left == 1:
+                    self._incidents.pop(case, None)
+                    self._building.pop(case, None)
+                else:
+                    self._incidents[case] = ran
+        return ran
+
+    def verdict(self, case: Case, fix: Sequence[Edit], isolation: Isolation, now_ms: float) -> Verdict:
+        key = (case, json.dumps([edit.model_dump() for edit in fix]), isolation)
+        with self._lock:
+            known = self._verdicts.get(key)
+        if known is not None:
+            return known.model_copy(deep=True)
+        verdict = verify_isolated(case, fix, isolation, now_ms=now_ms)
+        if judged_the_fix(verdict):
+            with self._lock:
+                self._verdicts[key] = verdict.model_copy(deep=True)
+        return verdict
 
 
 class CaseResult(BaseModel):
@@ -121,9 +175,19 @@ def save_run(run_dir: Path, case: Case, config: AgentConfig, result: RunResult, 
 
 
 def run_case(
-    case: Case, provider: Provider, config: AgentConfig, isolation: Isolation, runs_dir: Path, sample: int = 0
+    case: Case,
+    provider: Provider,
+    config: AgentConfig,
+    isolation: Isolation,
+    runs_dir: Path,
+    sample: int = 0,
+    *,
+    shared: Shared | None = None,
 ) -> CaseResult:
-    incident, truth = simulate(case)
+    """Run the agent on one case, verify its fix if it proposed one, and grade it. ``shared`` holds what other runs
+    of this case in this process already built; without it the case is simulated and the fix verified afresh."""
+    shared = shared or Shared()
+    incident, truth = shared.incident(case)
     run_dir = runs_dir / run_dir_name(case.id, sample)
     (run_dir / "trace.jsonl").unlink(missing_ok=True)
     tracer = RunTracer(run_dir / "trace.jsonl", run_id=f"{run_dir_name(case.id, sample)}:{config.version}")
@@ -135,7 +199,7 @@ def run_case(
     diagnosis = result.diagnosis
     if diagnosis is not None and diagnosis.fix and mitigation_needs_verifying(truth):
         # In an evaluation the approval gate is this sandboxed re-run; nothing outside it changes.
-        verdict = verify_isolated(case, diagnosis.fix, isolation)
+        verdict = shared.verdict(case, diagnosis.fix, isolation, incident.now_ms)
     save_run(run_dir, case, config, result, verdict)
     grades = grade(diagnosis, truth, verdict)
     return CaseResult(
@@ -269,6 +333,10 @@ def run_suite(
     On Ctrl-C the runs still going are abandoned: nothing of theirs reaches the results file, so a resume
     runs them again. A run that raises stops new runs from starting and is raised once the others finish.
     A file that holds another agent's rows is refused (``MixedResults``) before anything runs.
+
+    A case is simulated once for all its samples, and a fix one sample proposed is not verified again when another
+    proposes the same edits (``Shared``). With repeats, that keeps each case's incident (about 30 MB) from its first
+    sample to its last.
     """
     check_same_agent(results_path, config)
     done, again = finished_runs(results_path, retry=retry_errors)
@@ -278,10 +346,11 @@ def run_suite(
     if again:
         logger.info("%d runs that ended in a provider failure run again", len(again))
     finished: queue.Queue[_Outcome] = queue.Queue()
+    shared = Shared(Counter(case for case, _ in todo))
 
     def work(case: Case, sample: int) -> None:
         try:
-            finished.put((run_case(case, provider, config, isolation, runs_dir, sample), sample))
+            finished.put((run_case(case, provider, config, isolation, runs_dir, sample, shared=shared), sample))
         except BaseException as exc:
             finished.put((exc, sample))
 
