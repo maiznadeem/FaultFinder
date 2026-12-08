@@ -23,7 +23,7 @@ from faultfinder.sandbox.injections import (
     status_table,
 )
 from faultfinder.sandbox.large_world import LARGE_MIX
-from faultfinder.sandbox.metrics import STEP_MS, Alert, Series, build_series, evaluate_alerts
+from faultfinder.sandbox.metrics import STEP_MS, Alert, Series, build_series, evaluate_alerts, series_until
 from faultfinder.sandbox.minefield import DORMANT
 from faultfinder.sandbox.minefield import NOISE as LARGE_NOISE
 from faultfinder.sandbox.platform import Outage
@@ -194,7 +194,7 @@ class Scenario:
             alert=alert,
             now_ms=now,
             logs=_cut_logs(telemetry, now),
-            series=build_series(telemetry, now),
+            series=series_until(series, self.spec.duration_ms, telemetry, now),
             commits=[c for c in self.history if c.at_ms <= now],
         )
         evidence = frozenset(line.id for line in incident.logs if line.t_ms >= t0 and fault.is_evidence(line))

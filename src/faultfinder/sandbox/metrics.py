@@ -173,6 +173,21 @@ def build_series(telemetry: Telemetry, end_ms: float) -> list[Series]:
     return out
 
 
+def series_until(built: list[Series], built_to_ms: float, telemetry: Telemetry, end_ms: float) -> list[Series]:
+    """``build_series(telemetry, end_ms)``, cut from ``built`` (``build_series(telemetry, built_to_ms)``) when that
+    gives the same points, and built again otherwise.
+
+    It does when ``end_ms`` is a whole minute, after the start and no later than ``built_to_ms``: then every minute
+    before ``end_ms`` holds the same samples in both, and both list the same series, because which routes and
+    services get a series is read from all of the telemetry, whatever the end. An incident's snapshot ends on a
+    whole minute (an alert fires on one, and the tail is whole minutes), so it is cut rather than aggregated again.
+    """
+    if end_ms <= 0 or end_ms % STEP_MS or end_ms > built_to_ms:
+        return build_series(telemetry, end_ms)
+    minutes = int(end_ms // STEP_MS)
+    return [replace(s, points=s.points[:minutes]) for s in built]
+
+
 def _larger_shop_series(
     telemetry: Telemetry, per_minute: Callable[[Iterable[tuple[float, float]], str], tuple[float | None, ...]]
 ) -> list[Series]:

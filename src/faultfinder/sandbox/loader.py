@@ -26,6 +26,7 @@ import ast
 import builtins
 import collections.abc
 import dataclasses
+import functools
 import importlib.abc
 import importlib.machinery
 import importlib.util
@@ -177,6 +178,19 @@ def _import_guard(package: str) -> Callable[..., Any]:
     return guarded_import
 
 
+@functools.lru_cache(maxsize=2048)
+def _checked_code(path: str, source: str) -> types.CodeType:
+    """``source`` checked (``check_source``) and compiled under ``path``.
+
+    Both depend on nothing but the path and the text, and a scenario's deploys carry most files unchanged (a
+    minefield case loads about 370 modules from about 30 distinct files), so each distinct file is checked and
+    compiled once per process. A file that fails the check raises again on every load: exceptions are not cached.
+    A code object is immutable, and each load still runs it in a fresh module namespace.
+    """
+    check_source(path, source)
+    return compile(source, path, "exec")
+
+
 class _SourceLoader(importlib.abc.Loader):
     def __init__(self, path: str, source: str, safe_builtins: dict[str, object]) -> None:
         self.path = path
@@ -187,12 +201,12 @@ class _SourceLoader(importlib.abc.Loader):
         return None
 
     def exec_module(self, module: types.ModuleType) -> None:
-        check_source(self.path, self.source)
+        code = _checked_code(self.path, self.source)
         namespace = module.__dict__
         for key in ("__loader__", "__spec__", "__file__", "__cached__"):
             namespace.pop(key, None)
         namespace["__builtins__"] = self.safe_builtins
-        exec(compile(self.source, self.path, "exec"), namespace)
+        exec(code, namespace)
 
 
 class _TreeFinder(importlib.abc.MetaPathFinder):
@@ -228,9 +242,15 @@ class ShopVersion:
         sys.modules[self.package] = package
         self._finder = _TreeFinder(self.package, self.files, safe_builtins)
         sys.meta_path.insert(0, self._finder)
+        self._loaded: dict[str, types.ModuleType] = {}
 
     def module(self, name: str) -> types.ModuleType:
-        return importlib.import_module(f"{self.package}.{name}")
+        """The module, imported on first use. The platform asks on every request, so a module that imported is
+        kept here rather than looked up through the import system each time; one that failed is tried again."""
+        loaded = self._loaded.get(name)
+        if loaded is None:
+            loaded = self._loaded[name] = importlib.import_module(f"{self.package}.{name}")
+        return loaded
 
     def activate_sources(self) -> None:
         """Point ``linecache`` at this version's text so tracebacks quote the right lines."""
@@ -240,6 +260,7 @@ class ShopVersion:
                 linecache.cache[path] = (len(text), None, lines, path)
 
     def unload(self) -> None:
+        self._loaded.clear()
         for name in [n for n in sys.modules if n == self.package or n.startswith(self.package + ".")]:
             del sys.modules[name]
         if self._finder in sys.meta_path:
