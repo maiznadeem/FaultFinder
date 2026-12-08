@@ -3,19 +3,30 @@
 The loop owns every limit (turns, tool calls, spend, wall time) and every failure path (an unpriced
 model, bad tool input, unknown tools, a tool that crashes, invalid citations, truncated replies,
 refusals, provider errors), so the run always ends with a definite status rather than an exception.
+
+Loop version 4 adds features, each a small component with its own switch so an ablation can turn it off:
+``budget`` and ``landing`` (``agent.budget``), ``audit`` (``agent.audit``), ``compaction``
+(``agent.compaction``), ``multi_cause`` (the v2 diagnosis schema) and ``method_prompt`` (``prompts.METHOD``).
+The loop calls them at fixed points: what to send (``offered_tools``, the compacted view), what to add after
+each turn (``notes``), the tools they own (``run_tool``), and what to accept (``submit``). With every switch
+off, or in versions 1 to 3, none of them is built and requests are byte for byte what they always were.
 """
 
 from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from pydantic import ValidationError
 
-from faultfinder.agent import prompts
+from faultfinder.agent import budget, prompts
+from faultfinder.agent.audit import AUDIT, Auditor, AuditStats
+from faultfinder.agent.audit import NUDGE as AUDIT_NUDGE
+from faultfinder.agent.audit import spec as audit_spec
+from faultfinder.agent.compaction import KEEP, Compactor, keep_spec
 from faultfinder.agent.model import (
     Block,
     DeadlineExceeded,
@@ -26,6 +37,7 @@ from faultfinder.agent.model import (
     Provider,
     TextBlock,
     ToolResultBlock,
+    ToolSpec,
     ToolUseBlock,
     Usage,
 )
@@ -38,6 +50,7 @@ from faultfinder.tracing import RunTracer
 
 Status = Literal[
     "diagnosed",  # submitted a valid diagnosis
+    "declined",  # said the evidence supports no diagnosis (only offered at a forced landing)
     "no_diagnosis",  # stopped talking without submitting
     "budget_exhausted",  # hit the turn, tool-call, spend or time limit
     "refused",  # the model declined
@@ -48,9 +61,21 @@ Status = Literal[
 logger = logging.getLogger(__name__)
 
 
-LOOP_VERSION = 3
+LOOP_VERSION = 4
 """1: citations checked before a diagnosis is accepted. 2: the proposed fix must also apply to the deployed code.
-3: count_logs grouped by status counts requests, not lines (a failed request writes two lines)."""
+3: count_logs grouped by status counts requests, not lines (a failed request writes two lines).
+4: the features below, each switchable."""
+
+Feature = Literal["audit", "budget", "compaction", "landing", "method_prompt", "multi_cause"]
+FEATURES: dict[Feature, str] = {
+    "audit": "trace every fact in the summary to a tool result before the diagnosis is accepted",
+    "budget": "tell the model the tool calls and turns it has left",
+    "compaction": "shorten older tool results once the conversation is large",
+    "landing": "near the end of the budget, withdraw the tools and ask for a diagnosis or a reasoned decline",
+    "method_prompt": "the v1.4 system prompt, which teaches method and names no trap",
+    "multi_cause": "the v2 diagnosis schema: contributing deploys and the trigger",
+}
+FEATURE_SEPARATOR, FEATURE_OFF = "-", "no_"
 
 Observer = Callable[[str, dict[str, object]], None]
 """Called with ("model", {...}) after each model reply and ("tool", {...}) after each tool call."""
@@ -72,14 +97,38 @@ class AgentConfig:
     max_tokens: int = 8_000
     limits: Limits = field(default_factory=Limits)
     defence: prompts.Defence = "prompt"
-    loop_version: int = LOOP_VERSION  # older versions stay runnable, so recorded runs replay exactly
+    loop_version: int = 3
+    """Without a version, a config is v1.3: what every committed recording and older caller assumes. The command
+    line asks for a version explicitly. Older versions stay runnable, so recorded runs replay exactly."""
+    features: tuple[Feature, ...] | None = None
+    """The switched-on features, sorted. None means every feature the loop version has: all of them from 4."""
+
+    def __post_init__(self) -> None:
+        chosen = (FEATURES if self.loop_version >= 4 else ()) if self.features is None else self.features
+        if unknown := set(chosen) - FEATURES.keys():
+            raise ValueError(f"unknown features: {', '.join(sorted(unknown))}")
+        if chosen and self.loop_version < 4:
+            raise ValueError(f"loop version {self.loop_version} has no features; they start at 4")
+        object.__setattr__(self, "features", tuple(sorted(set(chosen))))
+
+    def without(self, names: Iterable[str]) -> AgentConfig:
+        off = set(names)
+        if unknown := off - FEATURES.keys():
+            raise ValueError(f"unknown features: {', '.join(sorted(unknown))}; known: {', '.join(FEATURES)}")
+        return replace(self, features=tuple(f for f in self.features or () if f not in off))
+
+    def has(self, feature: Feature) -> bool:
+        return feature in (self.features or ())
 
     @property
     def version(self) -> str:
-        """What identifies this agent in an evaluation: model, effort, prompt and loop versions, and defence."""
+        """What identifies this agent in an evaluation: model, effort, prompt and loop versions, features switched
+        off, and defence. For example ``claude-haiku-5-5/default/v1.4-no_audit+spotlight``."""
         suffix = "" if self.defence == "prompt" else f"+{self.defence}"
         loop = "" if self.loop_version == 1 else f".{self.loop_version}"
-        return f"{self.model}/{self.effort or 'default'}/{prompts.PROMPT_VERSION}{loop}{suffix}"
+        off = "".join(f"{FEATURE_SEPARATOR}{FEATURE_OFF}{f}" for f in FEATURES if not self.has(f))
+        off = off if self.loop_version >= 4 else ""
+        return f"{self.model}/{self.effort or 'default'}/{prompts.PROMPT_VERSION}{loop}{off}{suffix}"
 
     @classmethod
     def from_version(cls, version: str) -> AgentConfig | None:
@@ -92,6 +141,8 @@ class AgentConfig:
         effort, _, rest = rest.partition("/")
         versions, _, defence = rest.partition("+")
         prompt, _, loop = versions.partition(".")
+        loop, *switched_off = loop.split(FEATURE_SEPARATOR)
+        off = [name.removeprefix(FEATURE_OFF) for name in switched_off]
         if (
             not model
             or ":" in model  # a perturbed copy's prefix, "perturbed:<kind>:"
@@ -99,14 +150,18 @@ class AgentConfig:
             or effort not in ("default", "low", "medium", "high")
             or defence not in ("", "none", "spotlight")
             or not (loop == "" or loop.isdigit())
+            or any(not name.startswith(FEATURE_OFF) for name in switched_off)
+            or not set(off) <= FEATURES.keys()
+            or (off and int(loop or 1) < 4)
         ):
             return None
-        return cls(
+        config = cls(
             model=model,
             effort=None if effort == "default" else effort,  # type: ignore[arg-type]  # checked above
             defence=defence or "prompt",  # type: ignore[arg-type]
             loop_version=int(loop or 1),
         )
+        return config.without(off) if off else config
 
 
 @dataclass
@@ -122,6 +177,9 @@ class RunResult:
     messages: list[Message]
     model_s: float = 0.0  # summed latency of the model calls, as recorded; the same live or replayed
     live_cost_usd: float = 0.0  # the part of cost_usd from calls made now, not answered from a recording
+    forced_landing: bool = False  # the tools were withdrawn at the budget reserve (feature ``landing``)
+    audit: AuditStats | None = None  # what the fact audit did (feature ``audit``); None if nothing was submitted
+    compacted_results: int = 0  # tool results shortened to a stub by the end (feature ``compaction``)
 
 
 def validate_citations(diagnosis: Diagnosis, incident: Incident) -> list[str]:
@@ -145,6 +203,8 @@ def validate_citations(diagnosis: Diagnosis, incident: Incident) -> list[str]:
             problems.append(f"metric {ref!r} does not exist")
     if diagnosis.culprit_deploy is not None and diagnosis.culprit_deploy not in deploys:
         problems.append(f"culprit_deploy {diagnosis.culprit_deploy!r} does not exist")
+    contributing = getattr(diagnosis, "contributing_deploys", ())  # v2 only
+    problems += [f"contributing deploy {d!r} does not exist" for d in contributing if d not in deploys]
     return problems
 
 
@@ -170,9 +230,21 @@ class _Run:
         self.observer = observer
         self.sample = sample
         self.limits = config.limits
-        self.toolset = Toolset(incident, requests_by_status=config.loop_version >= 3)
+        self.toolset = Toolset(
+            incident,
+            requests_by_status=config.loop_version >= 3,
+            diagnosis_schema="v2" if config.has("multi_cause") else "v1",
+        )
         self.tools = self.toolset.specs()
-        self.messages = [Message(role="user", content=[TextBlock(text=prompts.briefing(incident))])]
+        self.system = prompts.system(config.defence, method=config.has("method_prompt"))
+        briefing = prompts.briefing(incident)
+        if config.has("budget"):
+            briefing += budget.opening(self.limits.max_tool_calls, self.limits.max_turns)
+        self.messages = [Message(role="user", content=[TextBlock(text=briefing)])]
+        self.auditor = Auditor(incident, briefing) if config.has("audit") else None
+        self.compactor = Compactor() if config.has("compaction") else None
+        self.landed = False
+        self.declined: str | None = None
         self.usage = Usage()
         self.spent = self.live_spent = 0.0
         self.model_ms = 0.0
@@ -191,12 +263,45 @@ class _Run:
         if time.monotonic() > self.deadline:
             raise self.out_of_time()
 
+    # The feature hooks. Each is the identity when its features are off. ------------------------
+
+    def offered_tools(self) -> list[ToolSpec]:
+        """The tools the model may call this turn: all of them, except after a forced landing."""
+        if self.config.loop_version < 4:
+            return self.tools
+        tools = [t for t in self.tools if not self.landed or t.name == SUBMIT]
+        if self.landed:
+            tools.append(budget.decline_spec())
+        if self.auditor is not None and self.auditor.pending is not None:
+            tools.append(audit_spec())
+        if self.compactor is not None and not self.landed:
+            tools.append(keep_spec())
+        return tools
+
+    def notes(self) -> list[Block]:
+        """Text added after a turn's tool results: the landing order once, then what is left."""
+        calls_left = self.limits.max_tool_calls - self.tool_calls
+        turns_left = self.limits.max_turns - self.turns
+        out: list[Block] = []
+        if self.config.has("landing") and not self.landed and budget.must_land(calls_left, turns_left):
+            self.landed = True
+            out.append(TextBlock(text=budget.LANDING))
+        if self.config.has("budget"):
+            out.append(TextBlock(text=budget.left(calls_left, turns_left)))
+        return out
+
+    def counts_against_budget(self, name: str) -> bool:
+        """Marking evidence and tracing facts read nothing new, so they cost no tool call."""
+        return not (name == AUDIT and self.auditor) and not (name == KEEP and self.compactor)
+
+    # The loop ------------------------------------------------------------------------------------
+
     def ask_model(self) -> ModelResponse:
         request = ModelRequest(
             model=self.config.model,
-            system=prompts.system(self.config.defence),
-            messages=self.messages,
-            tools=self.tools,
+            system=self.system,
+            messages=self.compactor.view(self.messages) if self.compactor else self.messages,
+            tools=self.offered_tools(),
             max_tokens=self.config.max_tokens,
             effort=self.config.effort,
             sample=self.sample,
@@ -234,20 +339,26 @@ class _Run:
             if self.nudges > 2:
                 raise _Stop("no_diagnosis", "the model stopped without submitting a diagnosis")
             nudge = prompts.NUDGE_TRUNCATED if response.stop_reason == "max_tokens" else prompts.NUDGE_SUBMIT
-            self.messages = [*self.messages, Message(role="user", content=[TextBlock(text=nudge)])]
+            if self.auditor is not None and self.auditor.pending is not None and response.stop_reason != "max_tokens":
+                nudge = AUDIT_NUDGE
+            self.messages = [*self.messages, Message(role="user", content=[TextBlock(text=nudge), *self.notes()])]
             return
 
         results: list[Block] = []
         accepted: Diagnosis | None = None
+        submission_failed = False
         for use in response.tool_uses:
             output, error, accepted = self.run_tool(use, accepted)
             results.append(ToolResultBlock(tool_use_id=use.id, content=output, is_error=error is not None))
+            submission_failed |= use.name == SUBMIT and error is not None
         # Every tool_use gets its result, even when the run is about to end, so the transcript stays valid.
-        self.messages = [*self.messages, Message(role="user", content=results)]
+        self.messages = [*self.messages, Message(role="user", content=[*results, *self.notes()])]
 
         if accepted is not None:
             raise _Stop("diagnosed", "diagnosis submitted", accepted)
-        if any(use.name == SUBMIT for use in response.tool_uses):
+        if self.declined is not None:
+            raise _Stop("declined", self.declined)
+        if submission_failed:
             self.invalid_submissions += 1
             if self.invalid_submissions > self.limits.max_invalid_submissions:
                 raise _Stop("no_diagnosis", "every submitted diagnosis was invalid")
@@ -255,16 +366,28 @@ class _Run:
             raise _Stop("budget_exhausted", f"reached {self.limits.max_tool_calls} tool calls")
 
     def run_tool(self, use: ToolUseBlock, accepted: Diagnosis | None) -> tuple[str, str | None, Diagnosis | None]:
-        self.tool_calls += 1
+        counted = self.counts_against_budget(use.name)
+        self.tool_calls += counted
         with self.tracer.tool(use.name, use.id, use.input) as span:
             error: str | None = None
-            if self.tool_calls > self.limits.max_tool_calls:
+            if counted and self.tool_calls > self.limits.max_tool_calls:
                 output, error = f"tool call limit ({self.limits.max_tool_calls}) reached", "limit"
             elif use.name == SUBMIT:
-                output, error, accepted = _submit(use.input, self.incident, accepted, self.config.loop_version)
+                output, error, accepted = self.submit(use.input, accepted)
+            elif use.name == AUDIT and self.auditor is not None:
+                output, error, audited = self.auditor.audit(use.input)
+                accepted = accepted or audited
+            elif use.name == KEEP and self.compactor is not None:
+                output, error = self.keep(use.input)
+            elif use.name == budget.DECLINE and self.landed:
+                output, error = self.decline(use.input)
+            elif self.landed:
+                output, error = f"{use.name} was withdrawn; submit a diagnosis or decline", "withdrawn"
             else:
                 try:
                     output = self.toolset.call(use.name, use.input)
+                    if self.auditor is not None:
+                        self.auditor.saw(use.id, output)
                     if self.config.defence == "spotlight":
                         output = prompts.spotlight(use.name, output)
                 except ToolInputError as exc:
@@ -277,7 +400,33 @@ class _Run:
         self.observer("tool", {"name": use.name, "input": use.input, "error": error, "chars": len(output)})
         return output, error, accepted
 
+    def submit(self, raw: dict[str, object], accepted: Diagnosis | None) -> tuple[str, str | None, Diagnosis | None]:
+        output, error, diagnosis = _submit(raw, self.incident, accepted, self.config.loop_version, self.toolset)
+        if diagnosis is None or diagnosis is accepted or self.auditor is None:
+            return output, error, diagnosis
+        return self.auditor.hold(diagnosis, self.turns, self.usage), None, None
+
+    def keep(self, raw: dict[str, object]) -> tuple[str, str | None]:
+        assert self.compactor is not None
+        ids = raw.get("ids")
+        if not (isinstance(ids, list) and ids and all(isinstance(i, str) for i in ids)):
+            return "invalid input for keep_results: give ids, a list of tool call ids", "invalid_input"
+        try:
+            return self.compactor.keep(ids, self.messages), None
+        except ValueError as exc:
+            return str(exc), "invalid_input"
+
+    def decline(self, raw: dict[str, object]) -> tuple[str, str | None]:
+        try:
+            self.declined = budget.Decline.model_validate(raw).reason
+        except ValidationError:
+            return "invalid input for decline_diagnosis: give a reason", "invalid_input"
+        return "Declined. The investigation is over.", None
+
     def result(self, stop: _Stop) -> RunResult:
+        if stop.diagnosis is None and self.auditor is not None and self.auditor.pending is not None:
+            # A diagnosis that passed every other check is not thrown away because its fact check ran out of time.
+            stop = _Stop("diagnosed", f"{stop.detail}; accepted before its fact check finished", self.auditor.pending)
         return RunResult(
             status=stop.status,
             diagnosis=stop.diagnosis,
@@ -290,6 +439,9 @@ class _Run:
             messages=self.messages,
             model_s=round(self.model_ms / 1000, 3),
             live_cost_usd=round(self.live_spent, 6),
+            forced_landing=self.landed,
+            audit=self.auditor.stats(self.turns, self.usage) if self.auditor else None,
+            compacted_results=len(self.compactor.stubbed) if self.compactor else 0,
         )
 
 
@@ -330,12 +482,12 @@ def run_agent(
 
 
 def _submit(
-    raw: dict[str, object], incident: Incident, already: Diagnosis | None, loop_version: int
+    raw: dict[str, object], incident: Incident, already: Diagnosis | None, loop_version: int, toolset: Toolset
 ) -> tuple[str, str | None, Diagnosis | None]:
     if already is not None:
         return "a diagnosis was already submitted in this turn", "duplicate", already
     try:
-        diagnosis = Diagnosis.model_validate(raw)
+        diagnosis = toolset.diagnosis_model.model_validate(raw)
     except ValidationError as exc:
         problems = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'input'}: {e['msg']}" for e in exc.errors())
         return f"diagnosis rejected, fix and resubmit: {problems}", "invalid_input", None
