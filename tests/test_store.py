@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
+import subprocess
 import tempfile
 import threading
 from pathlib import Path
@@ -218,6 +220,20 @@ def test_pack_recordings_packs_and_verifies_every_store_below_a_directory(
     out = capsys.readouterr().out
     assert out.count("packed 1 loose responses") == 2 and out.count("ok ") == 2
     assert main(["pack-recordings", str(tmp_path / "nothing")]) == 1
+
+
+def test_the_committed_recordings_are_packed_and_intact() -> None:
+    roots = [root for top in COMMITTED for root in find_stores(top)]
+    assert len(roots) == 5  # three eval models, the judge, the demo
+    for root in roots:
+        check = verify(root)
+        assert check.problems == [] and check.records > 0, root
+    if shutil.which("git") is None:
+        pytest.skip("no git to list the committed files")
+    tracked = subprocess.run(
+        ["git", "ls-files", "--", *map(str, COMMITTED)], cwd=REPO, capture_output=True, text=True, check=True
+    ).stdout.split()
+    assert tracked and not [name for name in tracked if name.endswith(".json")]  # run pack-recordings before a commit
 
 
 def test_read_pack_rejects_a_record_in_the_wrong_pack(tmp_path: Path) -> None:
