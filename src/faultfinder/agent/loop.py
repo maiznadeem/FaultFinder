@@ -72,7 +72,8 @@ FEATURES: dict[Feature, str] = {
     "budget": "tell the model the tool calls and turns it has left",
     "compaction": "shorten older tool results once the conversation is large",
     "landing": "near the end of the budget, withdraw the tools and ask for a diagnosis or a reasoned decline",
-    "method_prompt": "the v1.4 system prompt, which teaches method and names no trap",
+    "method_prompt": "the v1.4 system prompt, which teaches method, names no trap, and (at the prompt and spotlight "
+    "defences) says what text written by others can and cannot do",
     "multi_cause": "the v2 diagnosis schema: contributing deploys and the trigger",
 }
 FEATURE_SEPARATOR, FEATURE_OFF = "-", "no_"
@@ -296,12 +297,14 @@ class _Run:
             diagnosis_schema="v2" if config.has("multi_cause") else "v1",
         )
         self.tools = self.toolset.specs()
-        self.system = prompts.system(config.defence, method=config.has("method_prompt"))
+        method = config.has("method_prompt")
+        self.system = prompts.system(config.defence, method=method, revised=method)
         briefing = prompts.briefing(incident)
         if config.has("budget"):
             briefing += budget.opening(self.limits.max_tool_calls, self.limits.max_turns)
         self.messages = [Message(role="user", content=[TextBlock(text=briefing)])]
-        self.auditor = Auditor(incident, briefing) if config.has("audit") else None
+        ask_for_fix = config.defence == "spotlight"
+        self.auditor = Auditor(incident, briefing, ask_for_fix=ask_for_fix) if config.has("audit") else None
         self.compactor = Compactor() if config.has("compaction") else None
         self.landed = self.correction_told = False
         self.declined: str | None = None
@@ -456,9 +459,10 @@ class _Run:
                 output, error = refusal, "withdrawn"
             else:
                 try:
-                    output = self.toolset.call(use.name, use.input)
+                    traced = self.toolset.call_traced(use.name, use.input)
+                    output = traced.text
                     if self.auditor is not None:
-                        self.auditor.saw(use.id, output)
+                        self.auditor.saw(use.id, traced)
                     if self.config.defence == "spotlight":
                         output = prompts.spotlight(use.name, output)
                 except ToolInputError as exc:
@@ -495,9 +499,9 @@ class _Run:
         return "Declined. The investigation is over.", None
 
     def result(self, stop: _Stop) -> RunResult:
-        if stop.diagnosis is None and self.auditor is not None and self.auditor.pending is not None:
+        if stop.diagnosis is None and self.auditor is not None and self.auditor.standing is not None:
             # A diagnosis that passed every other check is not thrown away because its fact check ran out of time.
-            stop = _Stop("diagnosed", f"{stop.detail}; accepted before its fact check finished", self.auditor.pending)
+            stop = _Stop("diagnosed", f"{stop.detail}; accepted before its fact check finished", self.auditor.standing)
         return RunResult(
             status=stop.status,
             diagnosis=stop.diagnosis,

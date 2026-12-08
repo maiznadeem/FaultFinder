@@ -222,8 +222,8 @@ def audit(by_model: Mapping[str, Sequence[CaseResult]]) -> list[str]:
     lines = [
         "| Model | Runs audited | Passed | Corrected | Failed | Unfinished | Facts claimed / run "
         "| Problems found / run | Problems left / run | Correction tool calls / run | Audit turns / run "
-        "| Audit input tokens / run |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| Audit input tokens / run | Outsider-only facts, stated as fact / kept as claims | Sent back for a fix |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for model, rows in audited.items():
         if not rows:
@@ -238,13 +238,19 @@ def audit(by_model: Mapping[str, Sequence[CaseResult]]) -> list[str]:
             f"| {model} | {len(rows)} of {len(by_model[model])} | {outcomes['passed']} | {outcomes['corrected']} "
             f"| {outcomes['failed']} | {outcomes['unfinished']} | {mean('facts_claimed'):.1f} "
             f"| {mean('facts_failed'):.1f} | {mean('facts_failed_final'):.1f} | {mean('correction_tool_calls'):.1f} "
-            f"| {mean('turns'):.1f} | {mean('input_tokens'):,.0f} |"
+            f"| {mean('turns'):.1f} | {mean('input_tokens'):,.0f} "
+            f"| {sum(s.facts_outsider_unmarked for s in stats)} / {sum(s.facts_outsider for s in stats)} "
+            f"| {sum(s.fix_requested for s in stats)} |"
         )
     return [
         *lines,
         "",
         "Means are over audited runs. Problems found: failed facts and uncovered values at the first check; "
-        "problems left: after the last. The audit's cost counts every turn from the first hold to the end of the run.",
+        "problems left: after the last. The audit's cost counts every turn from the first hold to the end of the run. "
+        "Outsider-only facts rest on nothing but text written outside the service (a request, feed value, commit "
+        "message or comment): totals of those first stated as fact, and of those kept in the end as attributed, "
+        "unverified claims. Sent back for a fix: runs at the spotlight defence whose fixless diagnosis leaned on such "
+        "text.",
     ]
 
 

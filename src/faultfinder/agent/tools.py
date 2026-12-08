@@ -16,7 +16,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from faultfinder.agent import provenance
 from faultfinder.agent.model import ToolSpec
+from faultfinder.agent.provenance import OUTSIDER, PLATFORM, Traced
 from faultfinder.sandbox.changes import Edit
 from faultfinder.sandbox.faults import CauseKind
 from faultfinder.sandbox.metrics import STEP_MS
@@ -59,10 +61,10 @@ def parse_clock(value: str, incident: Incident) -> float:
     return float(ms)
 
 
-def _bounded(text: str) -> str:
-    if len(text) <= MAX_OUTPUT_CHARS:
-        return text
-    return text[:MAX_OUTPUT_CHARS] + "\n[output truncated; narrow the query to see the rest]"
+def _bounded(result: Traced) -> Traced:
+    if len(result.text) <= MAX_OUTPUT_CHARS:
+        return result
+    return Traced.of(result.cut(MAX_OUTPUT_CHARS), ("\n[output truncated; narrow the query to see the rest]", PLATFORM))
 
 
 # Inputs --------------------------------------------------------------------------------------
@@ -183,7 +185,7 @@ DiagnosisSchema = Literal["v1", "v2"]
 class Tool:
     name: str
     input: type[_Input]
-    run: Callable[[_Input], str]
+    run: Callable[[_Input], Traced]
     description: str
 
     def spec(self) -> ToolSpec:
@@ -229,7 +231,12 @@ class Toolset:
                 Tool("list_files", NoInput, self._list_files, "List the files in the deployed code."),
                 Tool("read_file", ReadFile, self._read_file, ReadFile.__doc__ or ""),
                 Tool("search_code", SearchCode, self._search_code, SearchCode.__doc__ or ""),
-                Tool(SUBMIT, self.diagnosis_model, lambda _: "Diagnosis received.", Diagnosis.__doc__ or ""),
+                Tool(
+                    SUBMIT,
+                    self.diagnosis_model,
+                    lambda _: Traced.platform("Diagnosis received."),
+                    Diagnosis.__doc__ or "",
+                ),
             )
         }
 
@@ -238,6 +245,10 @@ class Toolset:
 
     def call(self, name: str, raw: dict[str, object]) -> str:
         """Run a tool. Raises ``ToolInputError`` with a message meant for the model."""
+        return self.call_traced(name, raw).text
+
+    def call_traced(self, name: str, raw: dict[str, object]) -> Traced:
+        """``call``, with where each part of the result came from (``faultfinder.agent.provenance``)."""
         tool = self.tools.get(name)
         if tool is None:
             raise ToolInputError(f"there is no tool named {name!r}; available: {', '.join(self.tools)}")
@@ -271,32 +282,38 @@ class Toolset:
             out.append(line)
         return out
 
-    def _search_logs(self, raw: _Input) -> str:
+    def _search_logs(self, raw: _Input) -> Traced:
         f = SearchLogs.model_validate(raw)
         lines = self._matching(f)
         if not lines:
-            return "No log lines match."
+            return Traced.platform("No log lines match.")
         shown = (lines[::-1] if f.order == "newest" else lines)[: f.limit]
         header = f"{len(lines)} lines match; showing {len(shown)} ({f.order} first). Format: [log <id>] <line>"
-        return "\n".join([header, *(f"[log {line.id}] {line.render()}" for line in shown)])
+        rows = [Traced.of((f"[log {line.id}] ", PLATFORM), provenance.log_line(line)) for line in shown]
+        return Traced.lines([Traced.platform(header), *rows])
 
-    def _count_logs(self, raw: _Input) -> str:
+    def _count_logs(self, raw: _Input) -> Traced:
         f = CountLogs.model_validate(raw)
         lines = self._matching(f)
         counting_requests = self.requests_by_status and f.group_by == "status" and f.event is None
         if counting_requests:
             lines = [line for line in lines if line.event == REQUEST_EVENT]
         if not lines:
-            return "No log lines match."
+            return Traced.platform("No log lines match.")
         key = _GROUPERS[f.group_by]
         totals = Counter(key(line) for line in lines)
         groups = [g for g, _ in totals.most_common(6)]
         table: dict[int, Counter[str]] = defaultdict(Counter)
         for line in lines:
             table[int(line.t_ms // STEP_MS)][key(line)] += 1
-        rows = [f"minute | {' | '.join(groups)}"]
+        # A path or an exception's text is what someone else wrote; the counts are the platform's.
+        label = OUTSIDER if f.group_by in ("path", "exception_type") else PLATFORM
+        heading: list[tuple[str, provenance.Origin]] = [("minute | ", PLATFORM)]
+        for i, group in enumerate(groups):
+            heading += [(" | " if i else "", PLATFORM), (group, label)]
+        rows = [Traced.of(*heading)]
         rows.extend(
-            f"{clock(minute * STEP_MS)[:5]}  | " + " | ".join(str(table[minute][g]) for g in groups)
+            Traced.platform(f"{clock(minute * STEP_MS)[:5]}  | " + " | ".join(str(table[minute][g]) for g in groups))
             for minute in range(min(table), max(table) + 1)
         )
         others = len(totals) - len(groups)
@@ -304,19 +321,21 @@ class Toolset:
         footer = f"{len(lines)} {unit} in {len(totals)} groups" + (
             f"; {others} smaller groups not shown" if others else ""
         )
-        return "\n".join([*rows, footer])
+        return Traced.lines([*rows, Traced.platform(footer)])
 
     # Metrics -------------------------------------------------------------------------------
 
-    def _list_metrics(self, raw: _Input) -> str:
+    def _list_metrics(self, raw: _Input) -> Traced:
         names: dict[str, list[str]] = defaultdict(list)
         units: dict[str, str] = {}
         for series in self.incident.series:
             names[series.name].append(", ".join(f"{k}={v}" for k, v in series.labels) or "-")
             units[series.name] = f"{series.unit}: {series.help}"
-        return "\n".join(f"{name} [{units[name]}] labels: {'; '.join(labels)}" for name, labels in names.items())
+        return Traced.platform(
+            "\n".join(f"{name} [{units[name]}] labels: {'; '.join(labels)}" for name, labels in names.items())
+        )
 
-    def _query_metric(self, raw: _Input) -> str:
+    def _query_metric(self, raw: _Input) -> Traced:
         q = QueryMetric.model_validate(raw)
         named = [s for s in self.incident.series if s.name == q.name]
         if not named:
@@ -333,11 +352,11 @@ class Toolset:
             rows.append(
                 f"{clock(minute * STEP_MS)[:5]}  | " + " | ".join("-" if v is None else f"{v:g}" for v in values)
             )
-        return "\n".join(rows)
+        return Traced.platform("\n".join(rows))
 
     # Deploys and code ---------------------------------------------------------------------
 
-    def _list_deploys(self, raw: _Input) -> str:
+    def _list_deploys(self, raw: _Input) -> Traced:
         rows = []
         for commit in self.incident.commits:
             when = clock(commit.at_ms)
@@ -347,46 +366,74 @@ class Toolset:
                 stamp = timestamp(commit.at_ms)
                 when = f"{stamp[:10]} {stamp[11:16]} (before the window)" if commit.before else _IMPORT_LABEL
             files = ", ".join(commit.files_changed) if commit.before else "(initial import)"
-            rows.append(f"{commit.id}  {when}  {commit.author}: {commit.message}  [{files}]")
-        return "\n".join(rows)
+            rows.append(
+                Traced.of(
+                    (f"{commit.id}  {when}  {commit.author}: ", PLATFORM),
+                    (commit.message, OUTSIDER),
+                    (f"  [{files}]", PLATFORM),
+                )
+            )
+        return Traced.lines(rows)
 
-    def _show_deploy(self, raw: _Input) -> str:
+    def _show_deploy(self, raw: _Input) -> Traced:
         q = ShowDeploy.model_validate(raw)
         commit = self._commits.get(q.id)
         if commit is None:
             raise ToolInputError(f"no deploy {q.id!r}; call list_deploys for the ids")
         if not commit.before:
-            return f"{commit.id} {commit.author}: {commit.message}\n(initial import; read the files directly)"
-        return f"deploy {commit.id} by {commit.author}: {commit.message}\n\n{commit.diff}"
+            return Traced.of(
+                (f"{commit.id} {commit.author}: ", PLATFORM),
+                (commit.message, OUTSIDER),
+                ("\n(initial import; read the files directly)", PLATFORM),
+            )
+        return Traced.of(
+            (f"deploy {commit.id} by {commit.author}: ", PLATFORM),
+            (commit.message, OUTSIDER),
+            ("\n\n", PLATFORM),
+            provenance.diff(commit.diff, commit.before, commit.after),
+        )
 
-    def _list_files(self, raw: _Input) -> str:
-        return "\n".join(f"{path} ({text.count(chr(10))} lines)" for path, text in self.incident.files.items())
+    def _list_files(self, raw: _Input) -> Traced:
+        return Traced.platform(
+            "\n".join(f"{path} ({text.count(chr(10))} lines)" for path, text in self.incident.files.items())
+        )
 
-    def _read_file(self, raw: _Input) -> str:
+    def _read_file(self, raw: _Input) -> Traced:
         q = ReadFile.model_validate(raw)
         text = self.incident.files.get(q.path)
         if text is None:
             raise ToolInputError(f"no file {q.path!r}; call list_files")
         lines = text.splitlines()
         end = min(q.end_line or len(lines), len(lines))
-        return "\n".join(f"{i:4d}  {lines[i - 1]}" for i in range(q.start_line, end + 1)) or "(no lines in that range)"
+        spans = provenance.free_text(q.path, text)
+        rows = [
+            Traced.of((f"{i:4d}  ", PLATFORM), *provenance.code_line(lines[i - 1], spans[i - 1]))
+            for i in range(q.start_line, end + 1)
+        ]
+        return Traced.lines(rows) if rows else Traced.platform("(no lines in that range)")
 
-    def _search_code(self, raw: _Input) -> str:
+    def _search_code(self, raw: _Input) -> Traced:
         q = SearchCode.model_validate(raw)
         try:
             pattern = re.compile(q.pattern)
         except re.error as exc:
             raise ToolInputError(f"bad regular expression: {exc}") from exc
-        hits = [
-            f"{path}:{n}: {line.strip()}"
-            for path, text in self.incident.files.items()
-            if fnmatch.fnmatch(path, q.path_glob)
-            for n, line in enumerate(text.splitlines(), start=1)
-            if pattern.search(line)
-        ]
-        return (
-            "\n".join(hits[:50]) + (f"\n({len(hits) - 50} more)" if len(hits) > 50 else "") if hits else "No matches."
-        )
+        hits = []
+        for path, text in self.incident.files.items():
+            if not fnmatch.fnmatch(path, q.path_glob):
+                continue
+            spans = provenance.free_text(path, text)
+            for n, line in enumerate(text.splitlines(), start=1):
+                if pattern.search(line):
+                    shown = line.strip()
+                    offset = len(line) - len(line.lstrip())
+                    hits.append(
+                        Traced.of((f"{path}:{n}: ", PLATFORM), *provenance.code_line(shown, spans[n - 1], offset))
+                    )
+        if not hits:
+            return Traced.platform("No matches.")
+        more = (f"\n({len(hits) - 50} more)", PLATFORM) if len(hits) > 50 else ("", PLATFORM)
+        return Traced.of(Traced.lines(hits[:50]), more)
 
 
 def _exception_type(line: LogLine) -> str:
