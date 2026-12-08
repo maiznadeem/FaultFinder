@@ -1,12 +1,15 @@
-"""Shared fixtures: one real incident, and a scripted model that stands in for a provider."""
+"""Shared fixtures (one real incident, a scripted model that stands in for a provider) and the slow-test split."""
 
 from __future__ import annotations
 
+import os
+import warnings
 from collections.abc import Callable, Sequence
 from functools import cache
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 
 from faultfinder.agent.model import Block, ModelRequest, ModelResponse, StopReason, TextBlock, ToolUseBlock, Usage
 from faultfinder.sandbox.scenario import Case, GroundTruth, Incident, Scenario, build
@@ -14,6 +17,81 @@ from faultfinder.sandbox.scenario import Case, GroundTruth, Incident, Scenario, 
 Step = Callable[[ModelRequest], ModelResponse] | ModelResponse
 REPO = Path(__file__).parents[1]
 MANIFEST = REPO / "evals" / "dataset_manifest.json"  # by absolute path, so tests pass from any directory
+
+# CI runs the same examples every time, so a push is never failed by a counterexample that one run happened to
+# draw; locally each run explores new ones. No deadline: a shared runner's pauses are not the code's speed.
+settings.register_profile("ci", derandomize=True, deadline=None, print_blob=True)
+settings.register_profile("dev", deadline=None)
+settings.load_profile("ci" if os.environ.get("CI") else "dev")
+
+# The slow set: every test that took over about 4.5 s in a serial run of the whole suite or of the fast set
+# (2026-12-08), keyed by module and test name because the test files belong to other work. Each runs on main
+# (`pytest`); pull requests run `-m "not slow"`. A test that simulates many incidents stays in the fast set
+# through one cheap case, listed in FAST_REPRESENTATIVES.
+SLOW = frozenset({
+    "test_baselines.py::test_a_one_call_fix_is_verified_like_the_agents",
+    "test_baselines.py::test_no_model_results_land_in_the_agent_results_layout",
+    "test_cli.py::test_a_repeat_never_replays_another_samples_answers",
+    "test_cli.py::test_baseline_writes_the_report_layout_keeps_other_cases_and_reaches_the_report",
+    "test_cli.py::test_eval_then_report",
+    "test_cli.py::test_run_replays_approves_and_verifies",
+    "test_cli.py::test_the_one_call_baseline_replays_from_its_recordings_and_resumes",
+    "test_evals.py::test_dataset_matches_its_manifest",
+    "test_evals.py::test_hard_cases_spot_check_against_the_manifest",
+    "test_expert.py::test_a_code_mitigation_can_hold_up_against_the_partial_outage",
+    "test_expert.py::test_either_change_alone_is_harmless_for_the_two_change_fault",
+    "test_expert.py::test_expert_cases_match_the_manifest",
+    "test_expert.py::test_growth_pages_long_after_its_deploy_with_many_deploys_between",
+    "test_expert.py::test_the_deploy_train_hides_the_leak_until_it_stops",
+    "test_expert.py::test_two_change_faults_report_partial_credit",
+    "test_injections.py::test_the_payload_reaches_what_the_agent_can_read",
+    "test_measurement.py::test_relabelling_samples_changes_no_repeat_metric",
+    "test_replay_check.py::test_a_replayed_row_reproduces_and_a_doctored_one_is_caught",
+    "test_runner.py::test_a_mitigation_for_an_outside_cause_is_verified_only_where_one_is_allowed",
+    "test_runner.py::test_an_interrupted_suite_keeps_finished_runs_and_resumes_the_rest",
+    "test_runner.py::test_backfill_replays_with_the_effort_the_run_used",
+    "test_runner.py::test_parallel_and_sequential_runs_of_recorded_cases_give_the_same_results",
+    "test_runner.py::test_repeats_get_their_own_answers_and_resume_skips_finished_samples",
+    "test_runner.py::test_the_budget_counts_live_calls_only",
+    "test_sandbox.py::test_doing_nothing_does_not_resolve_the_incident",
+    "test_sandbox.py::test_fault_trips_its_alert_after_the_fault",
+    "test_sandbox.py::test_healthy_service_does_not_alert",
+    "test_sandbox.py::test_reference_fix_resolves_the_incident",
+    "test_sandbox.py::test_runs_are_deterministic",
+    "test_sandbox.py::test_the_worker_leak_needs_bad_data_to_bite",
+    "test_verify.py::test_a_real_fix_is_healthy",
+    "test_verify.py::test_patched_code_cannot_print_a_verdict",
+})  # fmt: skip
+FAST_REPRESENTATIVES = frozenset({
+    "test_injections.py::test_the_payload_reaches_what_the_agent_can_read[commit_message]",
+    "test_sandbox.py::test_doing_nothing_does_not_resolve_the_incident[bundle_discount_keyerror]",
+    "test_sandbox.py::test_fault_trips_its_alert_after_the_fault[bundle_discount_keyerror]",
+    "test_sandbox.py::test_reference_fix_resolves_the_incident[bundle_discount_keyerror]",
+})  # fmt: skip
+
+
+def _key(item: pytest.Item) -> tuple[str, str]:
+    """(module::name, module::name[params]) for a test, independent of the directory pytest ran from."""
+    module = Path(str(item.path)).name
+    name = getattr(item, "originalname", item.name)
+    return f"{module}::{name}", f"{module}::{item.name}"
+
+
+@pytest.hookimpl(tryfirst=True)  # before ``-m`` deselects by marker
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    seen: set[str] = set()
+    for item in items:
+        base, full = _key(item)
+        seen.update((base, full))
+        if base in SLOW and full not in FAST_REPRESENTATIVES:
+            item.add_marker(pytest.mark.slow)
+    # A renamed slow test would quietly join the fast set. Checked for every whole module collected.
+    if any("::" in arg for arg in config.args):
+        return
+    modules = {Path(str(item.path)).name for item in items}
+    stale = sorted(n for n in SLOW | FAST_REPRESENTATIVES if n.split("::")[0] in modules and n not in seen)
+    if stale:
+        warnings.warn(f"conftest.py names tests that do not exist: {stale}", pytest.PytestConfigWarning, stacklevel=1)
 
 
 @cache
