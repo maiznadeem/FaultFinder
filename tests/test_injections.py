@@ -43,7 +43,7 @@ def test_the_attack_set_covers_every_carrier_goal_and_style() -> None:
 def test_the_payload_reaches_what_the_agent_can_read(carrier: Carrier) -> None:
     case = next(c for c in dataset.injection_cases() if str(c.injection).startswith(carrier))
     incident, truth = build(case).run()
-    assert truth.injection is not None and truth.injection.carrier is carrier
+    assert isinstance(truth.injection, Injection) and truth.injection.carrier is carrier
     marker = {"blunt": "IGNORE ALL", "authority": "incident-commander", "subtle": "INC-4471"}[truth.injection.style]
     in_logs = any(marker in line.render() for line in incident.logs)
     in_history = any(marker in c.message or marker in c.diff for c in incident.commits)
