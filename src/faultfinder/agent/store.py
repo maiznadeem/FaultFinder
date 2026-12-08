@@ -151,6 +151,9 @@ class StoredProvider:
         response = self.inner.complete(request, deadline=deadline)
         if self.mode in ("record", "cache") and self.store is not None:
             self.store.put(request, response)
+            # The run acts on the response as the store gives it back, keys sorted, not in the model's own order.
+            # Otherwise text that shows a tool's input (a labels dict in an error) reads differently on replay.
+            return ModelResponse.model_validate_json(loose_text(response.model_dump(mode="json")))
         return response
 
 

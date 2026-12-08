@@ -16,6 +16,7 @@ from faultfinder.agent.model import (
     ModelRequest,
     ModelResponse,
     ToolResultBlock,
+    ToolUseBlock,
     Usage,
 )
 from faultfinder.agent.provenance import Traced
@@ -188,6 +189,24 @@ def test_record_then_replay_reproduces_the_run(bundle_case: Case3, tmp_path: Pat
     assert replayed.diagnosis == recorded.diagnosis
     assert replayed.cost_usd == recorded.cost_usd
     assert (recorded.live_cost_usd, replayed.live_cost_usd) == (recorded.cost_usd, 0.0)  # a replay costs nothing
+
+
+def test_a_recorded_run_replays_whatever_key_order_the_model_wrote_its_input_in(
+    bundle_case: Case3, tmp_path: Path
+) -> None:
+    """The store keeps a response with its keys sorted. A run that acted on the model's own order would quote
+    labels in an order its replay never sees, and the replay would miss at the next turn."""
+    _, incident, truth = bundle_case
+    unsorted = {"status": "5xx", "route": "GET /nowhere"}  # matches no series, so the error quotes the labels
+    script = [
+        reply(ToolUseBlock(id="t1", name="query_metric", input={"name": "http_requests", "labels": unsorted})),
+        reply(call("submit_diagnosis", "t2", **_diagnosis(truth, min(truth.evidence_log_ids)))),
+    ]
+    store = ResponseStore(tmp_path / "rec")
+    recorded = _run(incident, StoredProvider("record", store, ScriptedProvider(list(script))))
+    replayed = _run(incident, StoredProvider("replay", store, None))
+    assert recorded.status == "diagnosed"
+    assert (replayed.status, replayed.detail) == ("diagnosed", recorded.detail)
 
 
 def test_replay_fails_loudly_when_the_agent_changed(bundle_case: Case3, tmp_path: Path) -> None:
