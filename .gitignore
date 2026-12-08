@@ -7,3 +7,6 @@ __pycache__/
 dist/
 runs/
 .env
+.hypothesis/
+.coverage
+.coverage.*
