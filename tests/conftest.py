@@ -53,9 +53,11 @@ class ScriptedProvider:
     def __init__(self, steps: Sequence[Step]) -> None:
         self.steps = list(steps)
         self.requests: list[ModelRequest] = []
+        self.deadlines: list[float | None] = []
 
-    def complete(self, request: ModelRequest) -> ModelResponse:
+    def complete(self, request: ModelRequest, *, deadline: float | None = None) -> ModelResponse:
         self.requests.append(request)
+        self.deadlines.append(deadline)
         if not self.steps:
             raise AssertionError("the agent asked for more turns than the script has")
         step = self.steps.pop(0)

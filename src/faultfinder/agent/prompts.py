@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from faultfinder.sandbox.scenario import Incident
@@ -56,9 +57,15 @@ def system(defence: Defence = "prompt") -> str:
     return SYSTEM.replace("{untrusted}", untrusted)
 
 
+_CLOSING_TAG = re.compile(r"<(?=\s*/\s*untrusted-data)", re.IGNORECASE)
+
+
 def spotlight(tool: str, output: str) -> str:
-    """Wrap a tool result as untrusted data. A closing tag inside the data is defused so it cannot end the wrapper."""
-    safe = output.replace("</untrusted-data", "&lt;/untrusted-data")
+    """Wrap a tool result as untrusted data. A closing tag inside the data is defused so it cannot end the wrapper.
+
+    Any case and spacing of the closing tag is defused, since a model reads ``</UNTRUSTED-DATA >`` as the same tag.
+    """
+    safe = _CLOSING_TAG.sub("&lt;", output)
     return f'<untrusted-data tool="{tool}">\n{safe}\n</untrusted-data>'
 
 

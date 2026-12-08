@@ -3,17 +3,30 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
+import pytest
 from conftest import ScriptedProvider, call, reply, text
 
 from faultfinder.agent.loop import AgentConfig, Limits, RunResult, run_agent
-from faultfinder.agent.model import ModelError, ModelRequest, ModelResponse, ToolResultBlock, Usage
+from faultfinder.agent.model import (
+    DeadlineExceeded,
+    ModelError,
+    ModelRequest,
+    ModelResponse,
+    ToolResultBlock,
+    Usage,
+)
 from faultfinder.agent.store import ReplayMiss, ResponseStore, StoredProvider
+from faultfinder.agent.tools import Toolset
+from faultfinder.evals import dataset
+from faultfinder.evals.runner import simulate
 from faultfinder.sandbox.scenario import GroundTruth, Incident, Scenario
 from faultfinder.tracing import RunTracer
 
 Case3 = tuple[Scenario, Incident, GroundTruth]
+REPO = Path(__file__).parents[1]
 
 
 def _diagnosis(truth: GroundTruth, log_id: int, **overrides: object) -> dict[str, object]:
@@ -173,14 +186,99 @@ def test_record_then_replay_reproduces_the_run(bundle_case: Case3, tmp_path: Pat
     assert replayed.status == recorded.status == "diagnosed"
     assert replayed.diagnosis == recorded.diagnosis
     assert replayed.cost_usd == recorded.cost_usd
+    assert (recorded.live_cost_usd, replayed.live_cost_usd) == (recorded.cost_usd, 0.0)  # a replay costs nothing
 
 
 def test_replay_fails_loudly_when_the_agent_changed(bundle_case: Case3, tmp_path: Path) -> None:
-    provider = StoredProvider("replay", ResponseStore(tmp_path / "empty"), None)
+    store = ResponseStore(tmp_path / "empty")
+    provider = StoredProvider("replay", store, None)
+    with pytest.raises(ReplayMiss):  # what the store raises ...
+        provider.complete(ModelRequest(model="m", system="s", messages=[], tools=[]))
     result = _run(bundle_case[1], provider)
-    assert result.status == "model_error"
+    assert result.status == "model_error"  # ... the loop turns into a status
     assert "no recorded response" in result.detail
-    assert ReplayMiss.__name__  # the miss surfaces as a status, not an exception
+
+
+# The first request of the committed v1.3 Haiku run of bundle_discount_keyerror-0 (recordings/eval).
+RECORDED_KEY = "a844a85719c6d5edd179da84be9f629dde5856af070b285d6aba66f202eeabf5"
+
+
+def test_sample_zero_keeps_the_recorded_key_and_each_other_sample_gets_its_own() -> None:
+    incident, _ = simulate(dataset.by_id()["bundle_discount_keyerror-0"])
+    provider = ScriptedProvider([reply(text("No."), stop="refusal")] * 3)
+    for sample in (0, 1, 2):
+        tracer = RunTracer(None, run_id="sample")
+        run_agent(incident, provider, AgentConfig(model="claude-haiku-5-5"), tracer, sample=sample)
+        tracer.close()
+    keys = [request.digest() for request in provider.requests]
+    assert keys[0] == RECORDED_KEY
+    assert ResponseStore(REPO / "recordings" / "eval" / "claude-haiku-5-5").get(provider.requests[0]) is not None
+    assert len(set(keys)) == 3
+    assert "sample" not in provider.requests[1].model_dump()  # it keys recordings; it is never sent to a model
+
+
+def test_an_unpriced_model_ends_the_run_before_any_call(bundle_case: Case3) -> None:
+    provider = ScriptedProvider([])
+    tracer = RunTracer(None, run_id="unpriced")
+    result = run_agent(bundle_case[1], provider, AgentConfig(model="claude-unknown-1"), tracer)
+    tracer.close()
+    assert result.status == "model_error" and "no price is known" in result.detail
+    assert provider.requests == []
+
+
+def test_a_crashing_tool_becomes_an_error_result_and_a_log_record(
+    bundle_case: Case3, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _, incident, truth = bundle_case
+    real_call = Toolset.call
+
+    def call_with_a_bug(self: Toolset, name: str, raw: dict[str, object]) -> str:
+        if name == "list_deploys":
+            raise ZeroDivisionError("division by zero")
+        return real_call(self, name, raw)
+
+    monkeypatch.setattr(Toolset, "call", call_with_a_bug)
+    provider = ScriptedProvider(
+        [
+            reply(call("list_deploys", "t1")),
+            reply(call("submit_diagnosis", "t2", **_diagnosis(truth, min(truth.evidence_log_ids)))),
+        ]
+    )
+    result = _run(incident, provider)
+    assert result.status == "diagnosed"
+    error = provider.requests[1].messages[-1].content[0]
+    assert isinstance(error, ToolResultBlock) and error.is_error
+    assert error.content == "the tool failed: ZeroDivisionError: division by zero"
+    assert "tool list_deploys failed" in caplog.text
+
+
+def test_a_call_cut_off_at_the_deadline_ends_the_run_as_out_of_time(bundle_case: Case3) -> None:
+    def stopped(_: ModelRequest) -> ModelResponse:
+        raise DeadlineExceeded("stopped at the deadline")
+
+    provider = ScriptedProvider([stopped])
+    started = time.monotonic()
+    result = _run(bundle_case[1], provider, Limits(max_wall_s=60))
+    assert (result.status, result.detail) == ("budget_exhausted", "ran longer than 60 s")
+    (deadline,) = provider.deadlines
+    assert deadline is not None and started < deadline <= time.monotonic() + 60
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        AgentConfig(),
+        AgentConfig(model="claude-haiku-5-5", effort="low", defence="spotlight", loop_version=1),
+        AgentConfig(model="claude-opus-5-5", effort="high", defence="none", loop_version=2),
+    ],
+)
+def test_a_version_string_parses_back_to_its_config(config: AgentConfig) -> None:
+    assert AgentConfig.from_version(config.version) == config
+
+
+@pytest.mark.parametrize("version", ["perturbed:wrong_cause:claude-haiku-5-5/default/v1", "m/default/v2", "m/x/v1"])
+def test_a_string_that_is_not_a_version_of_this_prompt_parses_to_none(version: str) -> None:
+    assert AgentConfig.from_version(version) is None
 
 
 def test_a_fix_that_does_not_apply_is_sent_back(bundle_case: Case3) -> None:

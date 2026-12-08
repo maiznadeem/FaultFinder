@@ -46,9 +46,14 @@ class UnknownModelPrice(KeyError):
     """No price is known for this model, so spend cannot be limited."""
 
 
-def cost_usd(model: str, usage: Usage) -> float:
+def require_price(model: str) -> None:
+    """Fail before a model is called, not after the first answer is paid for, if its spend cannot be counted."""
     if model not in PRICES:
-        raise UnknownModelPrice(model)
+        raise UnknownModelPrice(f"no price is known for {model!r} (known: {', '.join(PRICES)})")
+
+
+def cost_usd(model: str, usage: Usage) -> float:
+    require_price(model)
     price = PRICES[model].for_prompt(usage.total_input)
     return (
         usage.input_tokens * price.input

@@ -4,17 +4,22 @@ Prompt caching uses the API's top-level ``cache_control``, which marks the last 
 so every turn re-reads the tools, the system prompt and the conversation so far from cache.
 The SDK's own OpenTelemetry spans are switched off: this project emits provider-neutral spans
 itself (``faultfinder.tracing``), and two sets would double-count tokens.
+
+Retries are this provider's, not the SDK's, so that each attempt and each wait can be bounded by the
+run's deadline. The cost is that a rate limit's ``retry-after`` header is not read.
 """
 
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 from typing import Any
 
 import anthropic
 
 from faultfinder.agent.model import (
     Block,
+    DeadlineExceeded,
     ModelError,
     ModelRequest,
     ModelResponse,
@@ -23,9 +28,13 @@ from faultfinder.agent.model import (
     TextBlock,
     ThinkingBlock,
     ToolUseBlock,
+    TransientModelError,
     Usage,
+    call_with_retries,
 )
 
+RETRY_DELAYS_S = (1.0, 4.0, 15.0, 30.0)
+_TRANSIENT_STATUS = frozenset({408, 409, 429}) | frozenset(range(500, 600))
 _STOP_REASONS: dict[str, StopReason] = {
     "end_turn": "end_turn",
     "tool_use": "tool_use",
@@ -38,12 +47,14 @@ _STOP_REASONS: dict[str, StopReason] = {
 class AnthropicProvider:
     name = "anthropic"
 
-    def __init__(self, api_key: str | None = None, *, max_retries: int = 4, timeout_s: float = 120.0) -> None:
-        self._client = anthropic.Anthropic(
-            api_key=api_key, max_retries=max_retries, timeout=timeout_s, open_telemetry=False
-        )
+    def __init__(
+        self, api_key: str | None = None, *, retry_delays_s: Sequence[float] = RETRY_DELAYS_S, timeout_s: float = 120.0
+    ) -> None:
+        self._client = anthropic.Anthropic(api_key=api_key, max_retries=0, timeout=timeout_s, open_telemetry=False)
+        self.retry_delays_s = tuple(retry_delays_s)
+        self.timeout_s = timeout_s
 
-    def complete(self, request: ModelRequest) -> ModelResponse:
+    def complete(self, request: ModelRequest, *, deadline: float | None = None) -> ModelResponse:
         params: dict[str, Any] = {
             "model": request.model,
             "max_tokens": request.max_tokens,
@@ -54,11 +65,22 @@ class AnthropicProvider:
         }
         if request.effort is not None:
             params["output_config"] = {"effort": request.effort}
+        return call_with_retries(lambda left: self._create(params, left), self.retry_delays_s, deadline)
+
+    def _create(self, params: dict[str, Any], time_left: float | None) -> ModelResponse:
+        timeout = self.timeout_s if time_left is None else min(self.timeout_s, time_left)
         started = time.perf_counter()
         try:
-            message = self._client.messages.create(**params)
+            message = self._client.messages.create(**params, timeout=timeout)
+        except anthropic.APITimeoutError as exc:
+            if timeout < self.timeout_s:
+                raise DeadlineExceeded(f"the API call was stopped at the run's deadline ({timeout:.0f} s)") from exc
+            raise TransientModelError(f"{type(exc).__name__}: {exc}") from exc
         except anthropic.APIError as exc:
-            raise ModelError(f"{type(exc).__name__}: {exc}") from exc
+            transient = isinstance(exc, anthropic.APIConnectionError) or (
+                isinstance(exc, anthropic.APIStatusError) and exc.status_code in _TRANSIENT_STATUS
+            )
+            raise (TransientModelError if transient else ModelError)(f"{type(exc).__name__}: {exc}") from exc
         latency = (time.perf_counter() - started) * 1000
         usage = message.usage
         return ModelResponse(

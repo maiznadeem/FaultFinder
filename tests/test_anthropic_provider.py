@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 from typing import Any
 
 import anthropic
+import httpx2
 import pytest
 
 from faultfinder.agent.anthropic_provider import AnthropicProvider
 from faultfinder.agent.model import (
+    DeadlineExceeded,
     Message,
     ModelError,
     ModelRequest,
@@ -22,20 +25,25 @@ from faultfinder.agent.model import (
 
 
 class _FakeMessages:
-    def __init__(self, result: object) -> None:
-        self.result = result
+    """Answers with each result in turn (the last one repeats); raises the ones that are exceptions."""
+
+    def __init__(self, *results: object) -> None:
+        self.results = list(results)
         self.params: dict[str, Any] = {}
+        self.calls = 0
 
     def create(self, **params: Any) -> object:
         self.params = params
-        if isinstance(self.result, Exception):
-            raise self.result
-        return self.result
+        result = self.results[min(self.calls, len(self.results) - 1)]
+        self.calls += 1
+        if isinstance(result, Exception):
+            raise result
+        return result
 
 
-def _provider(result: object) -> tuple[AnthropicProvider, _FakeMessages]:
-    provider = AnthropicProvider(api_key="test-key")
-    fake = _FakeMessages(result)
+def _provider(*results: object, delays: tuple[float, ...] = ()) -> tuple[AnthropicProvider, _FakeMessages]:
+    provider = AnthropicProvider(api_key="test-key", retry_delays_s=delays)
+    fake = _FakeMessages(*results)
     provider._client = SimpleNamespace(messages=fake)  # type: ignore[assignment]
     return provider, fake
 
@@ -107,3 +115,37 @@ def test_api_errors_become_model_errors() -> None:
     error = anthropic.APIConnectionError(request=SimpleNamespace())  # type: ignore[arg-type]
     with pytest.raises(ModelError, match="APIConnectionError"):
         _provider(error)[0].complete(REQUEST)
+
+
+def _message() -> object:
+    usage = SimpleNamespace(input_tokens=1, output_tokens=1, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+    return SimpleNamespace(id="m", model="x", stop_reason="end_turn", content=[], usage=usage)
+
+
+def test_transient_errors_are_retried_and_others_are_not(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    overloaded = anthropic.InternalServerError("overloaded", response=_response(529), body=None)
+    provider, fake = _provider(overloaded, _message(), delays=(1.0,))
+    assert provider.complete(REQUEST).stop_reason == "end_turn"
+    assert fake.calls == 2
+
+    bad = anthropic.BadRequestError("bad", response=_response(400), body=None)
+    provider, fake = _provider(bad, _message(), delays=(1.0,))
+    with pytest.raises(ModelError, match="BadRequestError"):
+        provider.complete(REQUEST)
+    assert fake.calls == 1
+
+
+def test_each_attempt_is_bounded_by_the_deadline() -> None:
+    provider, fake = _provider(_message())
+    provider.complete(REQUEST, deadline=time.monotonic() + 30)
+    assert fake.params["timeout"] <= 30  # not the provider's 120 s
+
+    timed_out = anthropic.APITimeoutError(request=SimpleNamespace())  # type: ignore[arg-type]
+    provider, fake = _provider(timed_out)
+    with pytest.raises(DeadlineExceeded):
+        provider.complete(REQUEST, deadline=time.monotonic() + 30)
+
+
+def _response(status: int) -> httpx2.Response:
+    return httpx2.Response(status, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))

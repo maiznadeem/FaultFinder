@@ -23,11 +23,11 @@ import os
 import shutil
 import subprocess
 import tempfile
-import time
 from typing import Any
 
 from faultfinder.agent.model import (
     Block,
+    DeadlineExceeded,
     Message,
     ModelError,
     ModelRequest,
@@ -36,17 +36,15 @@ from faultfinder.agent.model import (
     ToolResultBlock,
     ToolSpec,
     ToolUseBlock,
+    TransientModelError,
     Usage,
+    call_with_retries,
 )
 
 TIMEOUT_S = 600
 MAX_CALLS_PER_TURN = 6
 RETRY_DELAYS_S = (5.0, 20.0)  # waits before the second and third attempt at a call that failed transiently
 _TRANSIENT_STATUS = frozenset({429, 500, 502, 503, 529})
-
-
-class TransientModelError(ModelError):
-    """The CLI failed in a way worth retrying: no output, unreadable output, or an overload or server error."""
 
 
 class ClaudeCodeUnavailable(RuntimeError):
@@ -138,18 +136,12 @@ class ClaudeCodeProvider:
             cmd += ["--effort", request.effort]
         return cmd
 
-    def complete(self, request: ModelRequest) -> ModelResponse:
-        """One call, retried on transient failures. A failure that persists becomes a ``ModelError``."""
-        for delay in (*RETRY_DELAYS_S, None):
-            try:
-                return self._call(request)
-            except TransientModelError:
-                if delay is None:
-                    raise
-                time.sleep(delay)
-        raise AssertionError("unreachable")
+    def complete(self, request: ModelRequest, *, deadline: float | None = None) -> ModelResponse:
+        """One call, retried on transient failures while the deadline allows. A failure that persists is raised."""
+        return call_with_retries(lambda left: self._call(request, left), RETRY_DELAYS_S, deadline)
 
-    def _call(self, request: ModelRequest) -> ModelResponse:
+    def _call(self, request: ModelRequest, time_left: float | None) -> ModelResponse:
+        timeout = TIMEOUT_S if time_left is None else min(TIMEOUT_S, time_left)
         with tempfile.TemporaryDirectory(prefix="faultfinder-cc-") as cwd:
             try:
                 done = subprocess.run(
@@ -158,11 +150,13 @@ class ClaudeCodeProvider:
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
-                    timeout=TIMEOUT_S,
+                    timeout=timeout,
                     cwd=cwd,
                     check=False,
                 )
             except subprocess.TimeoutExpired as exc:
+                if timeout < TIMEOUT_S:
+                    raise DeadlineExceeded(f"claude -p was stopped at the run's deadline ({timeout:.0f} s)") from exc
                 raise TransientModelError(f"claude -p did not answer within {TIMEOUT_S} s") from exc
         return parse_result(done.stdout, done.stderr, turn=len(request.messages) // 2 + 1, exit_code=done.returncode)
 

@@ -1,12 +1,13 @@
 """The agent loop: ask the model, run the tools it calls, repeat until it submits a diagnosis.
 
-The loop owns every limit (turns, tool calls, spend, wall time) and every failure path (bad tool
-input, unknown tools, invalid citations, truncated replies, refusals, provider errors), so the run
-always ends with a definite status rather than an exception.
+The loop owns every limit (turns, tool calls, spend, wall time) and every failure path (an unpriced
+model, bad tool input, unknown tools, a tool that crashes, invalid citations, truncated replies,
+refusals, provider errors), so the run always ends with a definite status rather than an exception.
 """
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -17,6 +18,7 @@ from pydantic import ValidationError
 from faultfinder.agent import prompts
 from faultfinder.agent.model import (
     Block,
+    DeadlineExceeded,
     Message,
     ModelError,
     ModelRequest,
@@ -27,7 +29,7 @@ from faultfinder.agent.model import (
     ToolUseBlock,
     Usage,
 )
-from faultfinder.agent.pricing import cost_usd
+from faultfinder.agent.pricing import UnknownModelPrice, cost_usd, require_price
 from faultfinder.agent.store import ReplayMiss
 from faultfinder.agent.tools import SUBMIT, Diagnosis, ToolInputError, Toolset
 from faultfinder.sandbox.changes import EditError, apply_edits
@@ -40,8 +42,10 @@ Status = Literal[
     "budget_exhausted",  # hit the turn, tool-call, spend or time limit
     "refused",  # the model declined
     "context_exceeded",  # the conversation outgrew the context window
-    "model_error",  # the provider failed after retries, or a replay had no recording
+    "model_error",  # the provider failed after retries, a replay had no recording, or the model has no price
 ]
+
+logger = logging.getLogger(__name__)
 
 
 LOOP_VERSION = 3
@@ -77,6 +81,33 @@ class AgentConfig:
         loop = "" if self.loop_version == 1 else f".{self.loop_version}"
         return f"{self.model}/{self.effort or 'default'}/{prompts.PROMPT_VERSION}{loop}{suffix}"
 
+    @classmethod
+    def from_version(cls, version: str) -> AgentConfig | None:
+        """The inverse of ``version``, for results stored before the config was stored itself.
+
+        Limits and ``max_tokens`` are not in the string, so they come back as the defaults those runs used.
+        None if the string is not a version of this prompt (a perturbed copy, an older prompt).
+        """
+        model, _, rest = version.partition("/")
+        effort, _, rest = rest.partition("/")
+        versions, _, defence = rest.partition("+")
+        prompt, _, loop = versions.partition(".")
+        if (
+            not model
+            or ":" in model  # a perturbed copy's prefix, "perturbed:<kind>:"
+            or prompt != prompts.PROMPT_VERSION
+            or effort not in ("default", "low", "medium", "high")
+            or defence not in ("", "none", "spotlight")
+            or not (loop == "" or loop.isdigit())
+        ):
+            return None
+        return cls(
+            model=model,
+            effort=None if effort == "default" else effort,  # type: ignore[arg-type]  # checked above
+            defence=defence or "prompt",  # type: ignore[arg-type]
+            loop_version=int(loop or 1),
+        )
+
 
 @dataclass
 class RunResult:
@@ -90,6 +121,7 @@ class RunResult:
     wall_s: float
     messages: list[Message]
     model_s: float = 0.0  # summed latency of the model calls, as recorded; the same live or replayed
+    live_cost_usd: float = 0.0  # the part of cost_usd from calls made now, not answered from a recording
 
 
 def validate_citations(diagnosis: Diagnosis, incident: Incident) -> list[str]:
@@ -126,27 +158,38 @@ class _Run:
     """The state of one run. ``step`` is one model turn plus the tools it called."""
 
     def __init__(
-        self, incident: Incident, provider: Provider, config: AgentConfig, tracer: RunTracer, observer: Observer
+        self,
+        incident: Incident,
+        provider: Provider,
+        config: AgentConfig,
+        tracer: RunTracer,
+        observer: Observer,
+        sample: int,
     ) -> None:
         self.incident, self.provider, self.config, self.tracer = incident, provider, config, tracer
         self.observer = observer
+        self.sample = sample
         self.limits = config.limits
         self.toolset = Toolset(incident, requests_by_status=config.loop_version >= 3)
         self.tools = self.toolset.specs()
         self.messages = [Message(role="user", content=[TextBlock(text=prompts.briefing(incident))])]
         self.usage = Usage()
-        self.spent = 0.0
+        self.spent = self.live_spent = 0.0
         self.model_ms = 0.0
         self.turns = self.tool_calls = self.invalid_submissions = self.nudges = 0
         self.started = time.monotonic()
+        self.deadline = self.started + self.limits.max_wall_s
+
+    def out_of_time(self) -> _Stop:
+        return _Stop("budget_exhausted", f"ran longer than {self.limits.max_wall_s:.0f} s")
 
     def check_limits(self) -> None:
         if self.turns >= self.limits.max_turns:
             raise _Stop("budget_exhausted", f"reached {self.limits.max_turns} turns")
         if self.spent >= self.limits.max_cost_usd:
             raise _Stop("budget_exhausted", f"spent ${self.spent:.2f} of ${self.limits.max_cost_usd:.2f}")
-        if time.monotonic() - self.started > self.limits.max_wall_s:
-            raise _Stop("budget_exhausted", f"ran longer than {self.limits.max_wall_s:.0f} s")
+        if time.monotonic() > self.deadline:
+            raise self.out_of_time()
 
     def ask_model(self) -> ModelResponse:
         request = ModelRequest(
@@ -156,11 +199,15 @@ class _Run:
             tools=self.tools,
             max_tokens=self.config.max_tokens,
             effort=self.config.effort,
+            sample=self.sample,
         )
         self.turns += 1
         with self.tracer.chat(request, self.provider.name) as span:
             try:
-                response = self.provider.complete(request)
+                response = self.provider.complete(request, deadline=self.deadline)
+            except DeadlineExceeded as exc:
+                span.set_attribute("error.type", type(exc).__name__)
+                raise self.out_of_time() from exc
             except (ModelError, ReplayMiss) as exc:
                 span.set_attribute("error.type", type(exc).__name__)
                 raise _Stop("model_error", str(exc)) from exc
@@ -169,6 +216,8 @@ class _Run:
         self.usage = self.usage + response.usage
         self.model_ms += response.latency_ms
         self.spent += call_cost
+        if not response.replayed:
+            self.live_spent += call_cost
         self.messages = [*self.messages, Message(role="assistant", content=response.content)]
         self.observer("model", {"turn": self.turns, "text": response.text, "cost_usd": round(self.spent, 4)})
         return response
@@ -220,6 +269,10 @@ class _Run:
                         output = prompts.spotlight(use.name, output)
                 except ToolInputError as exc:
                     output, error = str(exc), "invalid_input"
+                except Exception as exc:
+                    # A bug in a tool must not end the run without a status; the model sees a failed call.
+                    logger.exception("tool %s failed on input %r", use.name, use.input)
+                    output, error = f"the tool failed: {type(exc).__name__}: {exc}", "tool_error"
             self.tracer.record_tool_result(span, output, error)
         self.observer("tool", {"name": use.name, "input": use.input, "error": error, "chars": len(output)})
         return output, error, accepted
@@ -236,6 +289,7 @@ class _Run:
             wall_s=round(time.monotonic() - self.started, 3),
             messages=self.messages,
             model_s=round(self.model_ms / 1000, 3),
+            live_cost_usd=round(self.live_spent, 6),
         )
 
 
@@ -245,13 +299,21 @@ def run_agent(
     config: AgentConfig,
     tracer: RunTracer,
     observer: Observer = lambda _kind, _data: None,
+    *,
+    sample: int = 0,
 ) -> RunResult:
-    """Investigate ``incident`` until the model submits a diagnosis or a limit stops it."""
-    run = _Run(incident, provider, config, tracer, observer)
+    """Investigate ``incident`` until the model submits a diagnosis or a limit stops it.
+
+    ``sample`` numbers repeated runs of one case and config: each gets its own recorded answers.
+    """
+    run = _Run(incident, provider, config, tracer, observer, sample)
     with tracer.agent(config.model, incident.case_id) as span:
         try:
+            require_price(config.model)
             while True:
                 run.step()
+        except UnknownModelPrice as exc:
+            result = run.result(_Stop("model_error", f"{exc.args[0]}, so its spend cannot be limited"))
         except _Stop as stop:
             result = run.result(stop)
         span.set_attributes(

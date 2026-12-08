@@ -9,9 +9,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import time
+from collections.abc import Callable, Sequence
 from typing import Annotated, Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 
 class TextBlock(BaseModel):
@@ -71,10 +76,18 @@ class ModelRequest(BaseModel):
     tools: list[ToolSpec]
     max_tokens: int = 4096
     effort: Literal["low", "medium", "high"] | None = None
+    sample: int = Field(default=0, ge=0, exclude=True)
+    """Which repeat of a run this request belongs to. Never sent to the model; it only keeps repeats apart."""
 
     def digest(self) -> str:
-        """A stable hash of everything that determines the model's answer."""
-        return hashlib.sha256(json.dumps(self.model_dump(mode="json"), sort_keys=True).encode()).hexdigest()
+        """A stable hash of everything that determines the model's answer, and of the sample.
+
+        Sample 0 leaves the hash exactly as it was before samples existed, so every older recording still replays.
+        """
+        payload = self.model_dump(mode="json")
+        if self.sample:
+            payload["sample"] = self.sample
+        return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
 StopReason = Literal["end_turn", "tool_use", "max_tokens", "refusal", "context_exceeded", "other"]
@@ -108,6 +121,8 @@ class ModelResponse(BaseModel):
     stop_reason: StopReason
     usage: Usage
     latency_ms: float = 0.0
+    replayed: bool = Field(default=False, exclude=True)
+    """Answered from a recording rather than by a model; such a response cost nothing now."""
 
     @property
     def tool_uses(self) -> list[ToolUseBlock]:
@@ -122,9 +137,44 @@ class ModelError(RuntimeError):
     """The provider failed after its own retries (network, rate limit, server error)."""
 
 
+class TransientModelError(ModelError):
+    """A failure worth retrying: no answer in time, unreadable output, an overload or a server error."""
+
+
+class DeadlineExceeded(ModelError):
+    """The caller's deadline passed before the provider could answer."""
+
+
 class Provider(Protocol):
-    """Anything that can answer a ``ModelRequest``."""
+    """Anything that can answer a ``ModelRequest``.
+
+    ``deadline`` is a ``time.monotonic()`` value. A provider that calls a model bounds every attempt, and every
+    wait between attempts, by it, so a call ends at most a few seconds after the deadline (the time it takes to
+    stop a subprocess or drop a connection) with an answer, ``DeadlineExceeded`` or another ``ModelError``.
+    """
 
     name: str
 
-    def complete(self, request: ModelRequest) -> ModelResponse: ...
+    def complete(self, request: ModelRequest, *, deadline: float | None = None) -> ModelResponse: ...
+
+
+def call_with_retries[T](
+    attempt: Callable[[float | None], T], delays: Sequence[float], deadline: float | None = None
+) -> T:
+    """Run ``attempt(time_left)``; after a ``TransientModelError``, wait the next delay and try again.
+
+    ``time_left`` is the seconds until ``deadline`` (None without one). A retry whose wait would reach the
+    deadline is not made: the last error is raised instead.
+    """
+    for delay in (*delays, None):
+        left = None if deadline is None else deadline - time.monotonic()
+        if left is not None and left <= 0:
+            raise DeadlineExceeded("the run's deadline passed before the model call")
+        try:
+            return attempt(left)
+        except TransientModelError as exc:
+            if delay is None or (deadline is not None and time.monotonic() + delay >= deadline):
+                raise
+            logger.warning("%s; retrying in %.0f s", exc, delay)
+            time.sleep(delay)
+    raise AssertionError("unreachable")

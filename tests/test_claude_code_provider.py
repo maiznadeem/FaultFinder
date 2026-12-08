@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import time
 
 import pytest
 
@@ -13,6 +15,7 @@ from faultfinder.agent.claude_code_provider import (
     render_conversation,
 )
 from faultfinder.agent.model import (
+    DeadlineExceeded,
     Message,
     ModelError,
     ModelRequest,
@@ -134,14 +137,14 @@ def test_transient_failures_are_retried(provider: ClaudeCodeProvider, monkeypatc
     outputs = iter(
         ["", _result(None, is_error=True, subtype="error", api_error_status=529), _result({"plan": "p", "calls": []})]
     )
-    monkeypatch.setattr(provider, "_call", lambda request: parse_result(next(outputs), "", turn=1))
+    monkeypatch.setattr(provider, "_call", lambda request, left: parse_result(next(outputs), "", turn=1))
     monkeypatch.setattr("time.sleep", lambda seconds: None)
     request = ModelRequest(model="m", system="s", messages=[], tools=TOOLS)
     assert provider.complete(request).stop_reason == "end_turn"
 
 
 def test_persistent_failures_surface(provider: ClaudeCodeProvider, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(provider, "_call", lambda request: parse_result("", "", turn=1, exit_code=1))
+    monkeypatch.setattr(provider, "_call", lambda request, left: parse_result("", "", turn=1, exit_code=1))
     monkeypatch.setattr("time.sleep", lambda seconds: None)
     with pytest.raises(ModelError, match="exit 1"):
         provider.complete(ModelRequest(model="m", system="s", messages=[], tools=TOOLS))
@@ -150,7 +153,7 @@ def test_persistent_failures_surface(provider: ClaudeCodeProvider, monkeypatch: 
 def test_non_transient_errors_are_not_retried(provider: ClaudeCodeProvider, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
 
-    def once(request: ModelRequest) -> object:
+    def once(request: ModelRequest, left: float | None) -> object:
         calls.append(1)
         return parse_result(_result(None, is_error=True, subtype="error", api_error_status=400), "", turn=1)
 
@@ -158,3 +161,27 @@ def test_non_transient_errors_are_not_retried(provider: ClaudeCodeProvider, monk
     with pytest.raises(ModelError):
         provider.complete(ModelRequest(model="m", system="s", messages=[], tools=TOOLS))
     assert len(calls) == 1
+
+
+def test_a_call_is_stopped_at_the_deadline(provider: ClaudeCodeProvider, monkeypatch: pytest.MonkeyPatch) -> None:
+    timeouts: list[float] = []
+
+    def hangs(*args: object, timeout: float, **kwargs: object) -> object:
+        timeouts.append(timeout)
+        raise subprocess.TimeoutExpired("claude", timeout)
+
+    monkeypatch.setattr("subprocess.run", hangs)
+    request = ModelRequest(model="m", system="s", messages=[], tools=TOOLS)
+    with pytest.raises(DeadlineExceeded):
+        provider.complete(request, deadline=time.monotonic() + 30)
+    assert len(timeouts) == 1 and timeouts[0] <= 30  # not the 600 s a call may take without a deadline
+
+
+def test_no_retry_waits_past_the_deadline(provider: ClaudeCodeProvider, monkeypatch: pytest.MonkeyPatch) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr(provider, "_call", lambda request, left: parse_result("", "", turn=1, exit_code=1))
+    monkeypatch.setattr("time.sleep", slept.append)
+    request = ModelRequest(model="m", system="s", messages=[], tools=TOOLS)
+    with pytest.raises(ModelError, match="exit 1"):
+        provider.complete(request, deadline=time.monotonic() + 3)  # the first retry would wait 5 s
+    assert slept == []
