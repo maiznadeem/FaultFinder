@@ -131,3 +131,20 @@ def test_a_one_call_fix_is_verified_like_the_agents(bundle_case: Case3) -> None:
     result = run_one_call_case(scenario.case, ScriptedProvider([answer]), OneCallConfig(), "process")
     assert result.agent == "claude-sonnet-5-5/default/one-call-v1"
     assert result.solved and result.verify_isolation == "process" and result.turns == 1
+
+
+def test_a_brief_whose_platform_events_would_overflow_summarises_them_and_one_that_fits_is_unchanged(
+    bundle_case: Case3,
+) -> None:
+    """Some expert incidents log hundreds of thousands of characters of platform events; the brief used to fail on
+    them. A brief that fits must stay byte for byte what it was, or its recorded one-call answers stop replaying."""
+    _, small, _ = bundle_case
+    listed = "\n".join(f"[log {x.id}] {x.render()}" for x in small.logs if x.service == "platform")
+    assert listed and listed in baselines.one_call_brief(small)
+
+    busy, _ = build(dataset.by_id()["index_dropped_as_covered-0"]).run()
+    assert sum(len(x.render()) for x in busy.logs if x.service == "platform") > baselines.MAX_PROMPT_CHARS
+    brief = baselines.one_call_brief(busy)
+    assert len(brief) <= baselines.MAX_PROMPT_CHARS + 100
+    assert "## Platform events, summarised" in brief and "Too many platform events" in brief
+    assert "### shop/api.py" in brief  # the code still fits after the summary

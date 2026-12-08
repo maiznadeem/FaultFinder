@@ -25,8 +25,9 @@ line of the error run and the deploy it blames, so grounding is scored as for th
 deploy with its full diff, summaries of the problem log lines with their ids, every metric per minute, and
 the deployed code with line numbers) and asks for the same ``submit_diagnosis`` answer the agent gives. It
 goes through the ``Provider`` interface, so a ``StoredProvider`` records and replays it like the agent. The
-prompt is capped at ``MAX_PROMPT_CHARS`` (about 40K tokens); if a section would overflow it, the deployed
-code is cut first and the cut is stated in the prompt. Its fix, if any, is verified like the agent's.
+prompt is capped at ``MAX_PROMPT_CHARS`` (about 40K tokens). Where listing every platform event would overflow
+it, those events are summarised by kind; then, if too little room is left, the deployed code is cut, and each cut
+is stated in the prompt. Its fix, if any, is verified like the agent's.
 """
 
 from __future__ import annotations
@@ -324,6 +325,27 @@ def _problem_signatures(incident: Incident) -> list[str]:
     return out or ["No WARN or ERROR lines."]
 
 
+def _platform_summary(incident: Incident) -> list[str]:
+    """Each kind of platform event with its count, first and last line: what fits when the full list does not.
+
+    Used only when listing every platform line would overflow the prompt, so a brief that fits is unchanged.
+    """
+    groups: dict[str, list[LogLine]] = defaultdict(list)
+    for line in incident.logs:
+        if line.service == "platform":
+            groups[line.event].append(line)
+    out = ["(Too many platform events to list one by one; each kind below with its count, first and last line.)"]
+    for event, lines in sorted(groups.items(), key=lambda item: item[1][0].t_ms):
+        first, last = lines[0], lines[-1]
+        out += [
+            f"- {event}: {len(lines)} lines from {clock(first.t_ms)} to {clock(last.t_ms)}. First:",
+            f"  [log {first.id}] {_clip(first.render())}",
+        ]
+        if last is not first:
+            out.append(f"  Last: [log {last.id}] {_clip(last.render())}")
+    return out
+
+
 def _slowest_requests(incident: Incident) -> list[str]:
     slowest: dict[str, LogLine] = {}
     for line in incident.logs:
@@ -390,6 +412,9 @@ def one_call_brief(incident: Incident) -> str:
         ("Every metric, per minute", _metrics(incident)),
     ]
     body = "\n".join([*head, *(f"\n## {title}\n\n" + "\n".join(lines) for title, lines in sections)])
+    if len(body) > MAX_PROMPT_CHARS:  # a busy platform (a job runner, a deploy train) can log thousands of events
+        sections[4] = ("Platform events, summarised", _platform_summary(incident))
+        body = "\n".join([*head, *(f"\n## {title}\n\n" + "\n".join(lines) for title, lines in sections)])
     code = "\n## The deployed code, with line numbers\n\n" + "\n".join(_code(incident))
     room = MAX_PROMPT_CHARS - len(body)
     if room <= 0:
