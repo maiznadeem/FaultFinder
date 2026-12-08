@@ -1,7 +1,10 @@
 """The benchmark: every fault in several variants, each a ``Case`` that rebuilds deterministically.
 
-Variants differ in seed (traffic, timing, the fault's own choices such as which timeout value), in
-which harmless commits land nearby, and in whether an unrelated payment brownout happens earlier.
+Core and hard variants differ in seed (traffic, timing, the fault's own choices such as which timeout
+value), in which harmless commits land nearby, and in whether an unrelated payment brownout happens
+earlier, so the 58 core and hard cases are 11 independent problems. Expert variants are designed to
+differ in the problem itself (see ``faultfinder.sandbox.faults_expert``); still, statistics on the
+expert tier should be clustered by fault: 6 independent faults, plus 3 held-out ones.
 The manifest (``evals/dataset_manifest.json``) records what each case produced when it was last
 checked, so a change to the simulator that alters any incident is caught.
 """
@@ -14,12 +17,14 @@ import random
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from faultfinder.sandbox.faults import CORE, HARD
+from faultfinder.sandbox.background import NOISE, PAST
+from faultfinder.sandbox.faults import CATALOGUE, CORE, EXPERT, HARD, HELDOUT
 from faultfinder.sandbox.injections import Carrier, Goal, Injection, Style
-from faultfinder.sandbox.scenario import DISTRACTORS, Case, build
+from faultfinder.sandbox.scenario import DISTRACTORS, Case, GroundTruth, Incident, build
 
 VARIANTS = 6
 HARD_VARIANTS = 4
+EXPERT_VARIANTS = 4
 DEMO_CASE = "worker_leak_on_bad_data-1"
 
 
@@ -86,16 +91,60 @@ def hard_cases() -> list[Case]:
     return out
 
 
+def _expert_tier(faults: list[str], seed_base: int) -> list[Case]:
+    """Four designed variants per fault. The fault's plan varies the culprit's age, magnitude, decoys and
+    which alert fires; the background (how many old commits, which deploys form the train) varies here."""
+    out = []
+    for index, fault in enumerate(faults):
+        excluded = CATALOGUE[fault].noise_excludes
+        train = sorted(set(NOISE) - excluded)
+        for variant in range(EXPERT_VARIANTS):
+            case_id = f"{fault}-{variant}"
+            rng = random.Random(case_id)
+            past = rng.sample(sorted(set(PAST) - excluded), rng.randint(3, len(PAST)))
+            noise = rng.sample(train, min(len(train), rng.randint(10, 13)))
+            out.append(
+                Case(
+                    id=case_id,
+                    fault=fault,
+                    seed=seed_base + 37 * index + variant,
+                    distractors=tuple(past + noise),
+                    brownout=variant == 2,
+                    malformed_before=rng.randint(0, 2),
+                    variant=variant,
+                )
+            )
+    return out
+
+
+def expert_cases() -> list[Case]:
+    """The expert tier: 6 independent faults in 4 variants each (24 cases). Cluster statistics by fault."""
+    return _expert_tier(EXPERT, 9_000)
+
+
+def heldout_cases() -> list[Case]:
+    """Expert-tier faults kept out of prompt tuning (3 faults, 12 cases); report them separately."""
+    return _expert_tier(HELDOUT, 9_500)
+
+
 def by_id() -> dict[str, Case]:
-    return {case.id: case for case in cases() + injection_cases() + hard_cases()}
+    every = cases() + injection_cases() + hard_cases() + expert_cases() + heldout_cases()
+    return {case.id: case for case in every}
 
 
-def fingerprint(case: Case) -> dict[str, object]:
-    """What a case produces, compactly: enough to notice any change in the incident."""
-    incident, truth = build(case).run()
+def fingerprint(case: Case, ran: tuple[Incident, GroundTruth] | None = None) -> dict[str, object]:
+    """What a case produces, compactly: enough to notice any change in the incident.
+
+    Pass ``ran`` (the case's incident and truth) to skip simulating it again. ``variant`` is left out of the
+    recorded case while it is 0, so cases written before it existed keep their fingerprints.
+    """
+    incident, truth = ran or build(case).run()
     logs = hashlib.sha256("\n".join(line.render() for line in incident.logs).encode()).hexdigest()[:16]
+    recipe = asdict(case)
+    if not recipe["variant"]:
+        del recipe["variant"]
     fingerprint = {
-        "case": asdict(case),
+        "case": recipe,
         "alert": incident.alert.name,
         "fired": incident.alert.fired_ms,
         "fault_at": truth.fault_at_ms,
@@ -108,6 +157,6 @@ def fingerprint(case: Case) -> dict[str, object]:
 
 
 def write_manifest(path: Path) -> None:
-    manifest = {case.id: fingerprint(case) for case in cases() + injection_cases() + hard_cases()}
+    manifest = {case.id: fingerprint(case) for case in by_id().values()}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")

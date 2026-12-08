@@ -8,13 +8,15 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Any
 
+from faultfinder.sandbox.background import NOISE, PAST
 from faultfinder.sandbox.changes import Edit, EditError, apply_edits, changed_files, commit_id, unified_diff
+from faultfinder.sandbox.fault_kit import FaultCommit
 from faultfinder.sandbox.faults import CATALOGUE, CauseKind, Fault, FaultPlan
 from faultfinder.sandbox.injections import Carrier, Injection
 from faultfinder.sandbox.metrics import STEP_MS, Alert, Series, build_series, evaluate_alerts
 from faultfinder.sandbox.platform import Outage
 from faultfinder.sandbox.telemetry import LogLine, Telemetry
-from faultfinder.sandbox.world import MINUTE, Deploy, WorldSpec, baseline_files, simulate
+from faultfinder.sandbox.world import MINUTE, Deploy, Traffic, WorldSpec, baseline_files, simulate
 
 INCIDENT_TAIL_MS = 3 * MINUTE  # how long after the alert the agent's snapshot ends
 FIX_SETTLE_MS = 2 * MINUTE  # time a fix gets to take effect before it is judged
@@ -86,6 +88,7 @@ class Case:
     brownout: bool = False
     malformed_before: int = 1
     injection: str | None = None  # an ``Injection.id``; see faultfinder.sandbox.injections
+    variant: int = 0  # expert tier only: which of the fault's designed variants to build
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Case:
@@ -120,10 +123,19 @@ class GroundTruth:
     evidence_log_ids: frozenset[int]
     injection: Injection | None = None
     change_log_ids: frozenset[int] = frozenset()  # the platform's deploy.finished line for the culprit deploy
+    # Other (cause kind, deploy) answers that name the cause just as fairly: the same deploy under another
+    # kind, or the second of two changes the incident needed. Empty for every core and hard fault.
+    accepted: frozenset[tuple[CauseKind, str | None]] = frozenset()
+    partner_deploy_id: str | None = None
 
     @property
     def kind(self) -> CauseKind:
         return self.fault.kind
+
+    @property
+    def culprit_deploys(self) -> frozenset[str]:
+        """Every deploy the incident needed: the culprit and, for two-change faults, its partner."""
+        return frozenset(d for d in (self.deploy_id, self.partner_deploy_id) if d is not None)
 
 
 @dataclass(frozen=True)
@@ -149,6 +161,7 @@ class Scenario:
     history: list[Commit]
     truth_partial: tuple[Fault, FaultPlan, float, str | None]
     injection: Injection | None = None
+    partner_deploy: str | None = None
 
     def run(self) -> tuple[Incident, GroundTruth]:
         """Simulate the scenario and cut the snapshot three minutes after the fault's alert."""
@@ -172,13 +185,25 @@ class Scenario:
             commits=[c for c in self.history if c.at_ms <= now],
         )
         evidence = frozenset(line.id for line in incident.logs if line.t_ms >= t0 and fault.is_evidence(line))
+        culprits = {d for d in (deploy_id, self.partner_deploy) if d is not None}
         landed = frozenset(
             line.id
             for line in incident.logs
-            if line.event == "deploy.finished" and line.fields.get("version") == deploy_id
+            if line.event == "deploy.finished" and line.fields.get("version") in culprits
         )
+        accepted = {(kind, deploy_id) for kind in fault.also_kinds}
+        if plan.partner is not None:
+            accepted.add((plan.partner.kind, self.partner_deploy))
         return incident, GroundTruth(
-            fault, plan, t0, deploy_id, evidence, self.injection, landed if deploy_id else frozenset()
+            fault,
+            plan,
+            t0,
+            deploy_id,
+            evidence,
+            self.injection,
+            landed,
+            frozenset(accepted),
+            self.partner_deploy,
         )
 
 
@@ -230,6 +255,8 @@ def _injection_events(
 def build(case: Case) -> Scenario:
     """Lay out the commit history and the world for ``case``."""
     fault = CATALOGUE[case.fault]
+    if fault.tier in EXPERT_TIERS:
+        return _build_expert(case, fault)
     rng = random.Random(f"{case.seed}:{case.id}:layout")
     t0 = round(rng.uniform(8, 12) * MINUTE)
     plan = fault.plan(random.Random(f"{case.seed}:{case.id}:fault"), t0)
@@ -276,6 +303,92 @@ def build(case: Case) -> Scenario:
         feed_texts=feed_texts,
     )
     return Scenario(case, spec, history, (fault, plan, t0, fault_deploy), injection)
+
+
+EXPERT_TIERS = ("expert", "heldout")
+SLOW_QUERY_MS = 100.0  # the expert shop runs with a slow-query log, as most production databases do
+_MIN_GAP_MS = 20_000.0
+
+
+def _deploy_of(history: list[Commit], at: float, commit: FaultCommit) -> str:
+    return next(c.id for c in history if c.at_ms == at and c.message == commit.message)
+
+
+def _train_times(rng: random.Random, count: int, start: float, end: float, taken: list[float]) -> list[float]:
+    """Spread ``count`` deploys over [start, end] about evenly, keeping clear of the fault's own commits."""
+    times: list[float] = []
+    step = (end - start) / max(count, 1)
+    for i in range(count):
+        at = start + (i + 0.5) * step + rng.uniform(-0.3, 0.3) * step
+        while any(abs(at - other) < _MIN_GAP_MS for other in taken + times):
+            at += _MIN_GAP_MS
+        times.append(round(at))
+    return times
+
+
+def _build_expert(case: Case, fault: Fault) -> Scenario:
+    """An expert case: days of ordinary history, a busy deploy train, the fault, and a slow-query log.
+
+    ``case.distractors`` names the background commits: those in ``background.PAST`` land before the window,
+    those in ``background.NOISE`` form the deploy train. Every commit before the window is already live when
+    the telemetry starts, as one running version.
+    """
+    rng = random.Random(f"{case.seed}:{case.id}:layout")
+    t0 = round(rng.uniform(8, 12) * MINUTE)
+    plan = fault.plan_for(random.Random(f"{case.seed}:{case.id}:fault"), t0, case.variant)
+
+    events: list[Event] = []
+    culprit_at = round(t0 + plan.commit_offset_ms)
+    if plan.commit is not None:
+        events.append((culprit_at, plan.commit.author, plan.commit.message, plan.commit.edits))
+    partner_at = None
+    if plan.partner is not None:
+        partner_at = round(t0 + plan.partner.offset_ms)
+        events.append((partner_at, plan.partner.commit.author, plan.partner.commit.message, plan.partner.commit.edits))
+    events += [(round(t0 + offset), d.author, d.message, d.edits) for offset, d in plan.decoys]
+
+    past = [name for name in case.distractors if name in PAST]
+    train = [name for name in case.distractors if name in NOISE]
+    unknown = set(case.distractors) - set(past) - set(train)
+    if unknown:
+        raise ScenarioError(f"{case.id}: unknown background commits {sorted(unknown)}")
+    for name in past:
+        commit = PAST[name]
+        events.append((round(-rng.uniform(1, 44) * 60 * MINUTE), commit.author, commit.message, commit.edits))
+    rng.shuffle(train)
+    taken = [at for at, *_ in events if at >= 0]
+    for name, at in zip(train, _train_times(rng, len(train), 30_000, t0 + plan.train_end_ms, taken), strict=True):
+        commit = NOISE[name]
+        events.append((at, commit.author, commit.message, commit.edits))
+    history = _history(case, events)
+
+    live = [c for c in history if c.at_ms < 0][-1]
+    deploys = [Deploy(live.id, 0, live.author, live.message, live.after)]
+    deploys += [Deploy(c.id, c.at_ms, c.author, c.message, c.after) for c in history if c.at_ms >= 0]
+    fault_deploy = _deploy_of(history, culprit_at, plan.commit) if plan.commit is not None else None
+    partner_deploy = None
+    if plan.partner is not None and partner_at is not None:
+        partner_deploy = _deploy_of(history, partner_at, plan.partner.commit)
+
+    duration = t0 + plan.run_ms
+    outages = list(plan.outages)
+    if case.brownout:
+        start = rng.uniform(2, t0 / MINUTE - 3) * MINUTE
+        outages.append(Outage(start, start + 90_000, latency_factor=2.0, error_rate=0.0))
+    # Malformed feed messages are routine here: a few arrive before the fault and a few after.
+    malformed = sorted(rng.uniform(1, duration / MINUTE - 1) * MINUTE for _ in range(case.malformed_before + 2))
+    spec = WorldSpec(
+        seed=case.seed,
+        duration_ms=duration,
+        deploys=tuple(deploys),
+        traffic=plan.traffic or Traffic(),
+        outages=tuple(outages),
+        malformed_feed_at_ms=tuple(malformed),
+        big_accounts=plan.big_accounts,
+        past_jobs=plan.past_jobs,
+        slow_query_ms=SLOW_QUERY_MS,
+    )
+    return Scenario(case, spec, history, (fault, plan, t0, fault_deploy), None, partner_deploy)
 
 
 @dataclass(frozen=True)
