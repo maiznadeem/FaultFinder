@@ -1996,12 +1996,12 @@
    "malformed_before": 1,
    "seed": 12084
   },
-  "deploy": "2d41b01",
+  "deploy": "67de3e4",
   "evidence_lines": 196,
   "fault_at": 692892,
   "fired": 960000.0,
   "log_lines": 37348,
-  "logs_sha256": "576ff68f4c996fcc"
+  "logs_sha256": "f8f2aa7d8285840f"
  },
  "new_partner_saturates_exports-L1-1": {
   "alert": "OutboxBacklog",
@@ -2021,12 +2021,12 @@
    "seed": 12085,
    "variant": 1
   },
-  "deploy": "911b1e6",
+  "deploy": "4be5f22",
   "evidence_lines": 239,
   "fault_at": 556242,
   "fired": 900000.0,
   "log_lines": 34266,
-  "logs_sha256": "c023470cb0449de8"
+  "logs_sha256": "75d78d36b8062564"
  },
  "new_partner_saturates_exports-L2-0": {
   "alert": "OutboxBacklog",
@@ -2054,12 +2054,12 @@
    "malformed_before": 1,
    "seed": 12094
   },
-  "deploy": "7789647",
+  "deploy": "a53dd15",
   "evidence_lines": 155,
   "fault_at": 505280,
   "fired": 720000.0,
   "log_lines": 24193,
-  "logs_sha256": "a6ad212f76f903d1"
+  "logs_sha256": "6076b039ec7158fb"
  },
  "new_partner_saturates_exports-L2-1": {
   "alert": "OutboxBacklog",
@@ -2088,12 +2088,12 @@
    "seed": 12095,
    "variant": 1
   },
-  "deploy": "bf002de",
+  "deploy": "f7a8a6f",
   "evidence_lines": 159,
   "fault_at": 555467,
   "fired": 780000.0,
   "log_lines": 24994,
-  "logs_sha256": "47b54357b8f9443a"
+  "logs_sha256": "f577e9d804f1fa6a"
  },
  "new_partner_saturates_exports-L3-0": {
   "alert": "OutboxBacklog",
@@ -2130,12 +2130,12 @@
    "malformed_before": 0,
    "seed": 12104
   },
-  "deploy": "50037f1",
+  "deploy": "05fc67a",
   "evidence_lines": 183,
   "fault_at": 615635,
   "fired": 900000.0,
   "log_lines": 29256,
-  "logs_sha256": "b8763d82f0a0ccd4"
+  "logs_sha256": "948c639a29e6b6ed"
  },
  "new_partner_saturates_exports-L3-1": {
   "alert": "OutboxBacklog",
@@ -2173,12 +2173,12 @@
    "seed": 12105,
    "variant": 1
   },
-  "deploy": "51624b6",
+  "deploy": "05448d5",
   "evidence_lines": 175,
   "fault_at": 686099,
   "fired": 960000.0,
   "log_lines": 30083,
-  "logs_sha256": "deeddd24bffdb663"
+  "logs_sha256": "e1a93a30fbae92d6"
  },
  "one_timeout_starves_international-L1-0": {
   "alert": "HighErrorRate POST /cart/quote",

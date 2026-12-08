@@ -381,7 +381,7 @@ _PARTNER = FaultCommit(
         Edit(
             path="shop/migrations/0013_partner_adnetwork.sql",
             old="",
-            new="-- The ad network builds audiences from orders, saves and reviews (contract signed in March).\n"
+            new="-- The ad network builds audiences from orders, saves and reviews.\n"
             "INSERT INTO partners (name, topics) VALUES ('adnetwork', 'order.paid,wishlist.added,review.created');\n",
         ),
     ),
