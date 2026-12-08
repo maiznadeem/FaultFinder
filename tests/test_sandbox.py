@@ -16,6 +16,7 @@ from faultfinder.sandbox.metrics import build_series, evaluate_alerts
 from faultfinder.sandbox.platform import Outage
 from faultfinder.sandbox.scenario import (
     EXPERT_TIERS,
+    MINEFIELD_TIER,
     Case,
     GroundTruth,
     Incident,
@@ -26,6 +27,8 @@ from faultfinder.sandbox.scenario import (
 from faultfinder.sandbox.world import MINUTE, Deploy, WorldSpec, baseline_files, simulate
 
 ALL_DISTRACTORS = ("document_cache_ttl", "log_charge_amount", "orders_docstring")
+# The minefield tier runs a larger service at three levels; tests/test_minefield.py covers its faults.
+SMALL_SHOP_FAULTS = sorted(f for f, spec in CATALOGUE.items() if spec.tier != MINEFIELD_TIER)
 
 
 @cache
@@ -76,7 +79,7 @@ def test_provider_slowdown_alone_does_not_page() -> None:
     assert evaluate_alerts(build_series(simulate(spec), spec.duration_ms)) == []
 
 
-@pytest.mark.parametrize("fault", sorted(CATALOGUE))
+@pytest.mark.parametrize("fault", SMALL_SHOP_FAULTS)
 def test_fault_trips_its_alert_after_the_fault(fault: str) -> None:
     _, incident, truth = run_case(fault)
     assert incident.alert.name.startswith(CATALOGUE[fault].alert_prefix)
@@ -91,7 +94,7 @@ def test_fault_trips_its_alert_after_the_fault(fault: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "fault", sorted(f for f, spec in CATALOGUE.items() if spec.kind is not CauseKind.EXTERNAL_DEPENDENCY)
+    "fault", [f for f in SMALL_SHOP_FAULTS if CATALOGUE[f].kind is not CauseKind.EXTERNAL_DEPENDENCY]
 )
 def test_reference_fix_resolves_the_incident(fault: str) -> None:
     scenario, incident, truth = run_case(fault)
@@ -99,7 +102,7 @@ def test_reference_fix_resolves_the_incident(fault: str) -> None:
     assert verdict.applied and verdict.healthy, verdict.detail
 
 
-@pytest.mark.parametrize("fault", sorted(CATALOGUE))
+@pytest.mark.parametrize("fault", SMALL_SHOP_FAULTS)
 def test_doing_nothing_does_not_resolve_the_incident(fault: str) -> None:
     scenario, incident, _ = run_case(fault)
     verdict = verify_fix(scenario, incident, [])

@@ -207,14 +207,15 @@ def test_the_incident_is_the_same_without_its_dormant_defects(fault: str) -> Non
 @pytest.mark.parametrize("fault", MINEFIELD)
 def test_before_the_symptom_the_largest_and_latest_deploys_are_innocent(fault: str) -> None:
     """At level 1, where the culprit is in the window: of the deploys before the alert's first bad minute, the
-    largest and the latest are innocent, and so is the latest one touching a culprit file."""
+    largest and the latest are innocent, and so is the latest one touching a culprit file that existed before."""
     _, incident, truth = run_benchmark_case(f"{fault}-L1-0")
     onset = incident.alert.fired_ms - 2 * MINUTE
     before = [c for c in incident.commits if c.before and 0 <= c.at_ms <= onset]
     assert before
     assert max(reversed(before), key=baselines._lines_changed).id not in truth.culprit_deploys
     assert before[-1].id not in truth.culprit_deploys
-    touching = [c for c in before if set(c.files_changed) & set(truth.fault.culprit_files)]
+    existing = set(truth.fault.culprit_files) & set(incident.commits[0].after)  # not a file the culprit creates
+    touching = [c for c in before if set(c.files_changed) & existing]
     assert not touching or touching[-1].id not in truth.culprit_deploys
 
 
