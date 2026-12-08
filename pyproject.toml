@@ -83,8 +83,9 @@ concurrency = ["greenlet", "thread"]
 omit = ["*/faultfinder/sandbox/shop/*", "*/faultfinder/sandbox/bigshop/*"]
 
 [tool.coverage.report]
-# The floor sits a little under the measured full-suite figure (see the CI workflow); raise it as tests grow.
-fail_under = 92
+# The floor sits a little under the measured full-suite figure (94.0% with branches on 2026-12-08, after wave 2;
+# see the CI workflow); raise it as tests grow.
+fail_under = 93
 show_missing = true
 skip_covered = true
 precision = 1
