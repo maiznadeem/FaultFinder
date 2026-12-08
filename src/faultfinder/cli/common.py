@@ -1,11 +1,11 @@
-"""What several subcommands share: the ``Command`` record, model providers and their options."""
+"""What several subcommands share: the ``Command`` record, choosing cases, model providers and their options."""
 
 from __future__ import annotations
 
 import argparse
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,6 +16,8 @@ from faultfinder.agent.model import Provider
 from faultfinder.agent.pricing import PRICES
 from faultfinder.agent.prompts import Defence
 from faultfinder.agent.store import Mode, ResponseStore, StoredProvider
+from faultfinder.evals import dataset
+from faultfinder.sandbox.scenario import Case
 
 MODES = ["live", "record", "replay", "cache"]
 PROVIDERS = ["claude-code", "anthropic"]
@@ -27,6 +29,53 @@ class Command:
     help: str
     add_arguments: Callable[[argparse.ArgumentParser], None]
     run: Callable[[argparse.Namespace], int]
+
+
+EVERY = "every"
+OLD_NAMES = {"all": "core"}  # what ``eval all`` has always meant
+
+
+def choose_cases(names: Sequence[str]) -> list[Case]:
+    """Each name is a tier (``dataset.TIERS``), ``every`` for every case, or a case id or fault name.
+
+    The cases come in the order named, each once.
+    """
+    every = dataset.by_id()
+    chosen: dict[str, Case] = {}
+    for name in names:
+        tier = OLD_NAMES.get(name, name)
+        if tier == EVERY:
+            found = list(every.values())
+        elif tier in dataset.TIERS:
+            found = dataset.TIERS[tier]()
+        else:
+            found = [c for c in every.values() if name in (c.id, c.fault)]
+        chosen.update((c.id, c) for c in found)
+    return list(chosen.values())
+
+
+def add_cases_argument(p: argparse.ArgumentParser) -> None:
+    tiers = ", ".join(f"'{name}' ({len(make())} cases)" for name, make in dataset.TIERS.items())
+    p.add_argument(
+        "cases",
+        nargs="+",
+        help=f"tiers: {tiers}; '{EVERY}' for all {len(dataset.by_id())}; or fault names or case ids. "
+        "'all' is an older name for 'core'.",
+    )
+
+
+def add_run_options(p: argparse.ArgumentParser, recordings: str) -> None:
+    """Options shared by commands that call a model over many cases and append to a results file."""
+    p.add_argument("--results", required=True, help="JSON Lines file to append to")
+    p.add_argument("--mode", choices=MODES, default="cache")
+    p.add_argument("--recordings", default=recordings)
+    p.add_argument(
+        "--budget",
+        type=float,
+        default=5.0,
+        help="stop starting new runs once live model calls have cost this many USD at API list price "
+        "(answers replayed from recordings cost nothing)",
+    )
 
 
 def provider(mode: Mode, recordings: Path | None, kind: str = "claude-code") -> StoredProvider:
@@ -51,6 +100,13 @@ def agent_config(args: argparse.Namespace) -> AgentConfig:
 
 
 def add_agent_options(p: argparse.ArgumentParser) -> None:
+    add_model_options(p)
+    p.add_argument("--max-cost", type=float, default=1.0, help="stop a run after this many USD")
+    p.add_argument("--runs", default="runs", help="where run directories go")
+
+
+def add_model_options(p: argparse.ArgumentParser) -> None:
+    """Which model answers, through which provider, and where a proposed fix is verified."""
     p.add_argument(
         "--provider",
         choices=PROVIDERS,
@@ -60,8 +116,6 @@ def add_agent_options(p: argparse.ArgumentParser) -> None:
     # Only priced models: the agent's spend limit needs a price before the first call is made.
     p.add_argument("--model", choices=sorted(PRICES), default="claude-sonnet-5-5")
     p.add_argument("--effort", choices=["low", "medium", "high"], default=None)
-    p.add_argument("--max-cost", type=float, default=1.0, help="stop a run after this many USD")
-    p.add_argument("--runs", default="runs", help="where run directories go")
     p.add_argument("--isolation", choices=["docker", "process"], default="docker")
 
 

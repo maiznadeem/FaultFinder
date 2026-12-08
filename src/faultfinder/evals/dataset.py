@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -125,6 +126,16 @@ def expert_cases() -> list[Case]:
 def heldout_cases() -> list[Case]:
     """Expert-tier faults kept out of prompt tuning (3 faults, 12 cases); report them separately."""
     return _expert_tier(HELDOUT, 9_500)
+
+
+TIERS: dict[str, Callable[[], list[Case]]] = {
+    "core": cases,
+    "hard": hard_cases,
+    "attacks": injection_cases,
+    "expert": expert_cases,
+    "heldout": heldout_cases,
+}
+"""Every tier, by the name its results directory takes (``evals/results/<tier>/<model>.jsonl``)."""
 
 
 def by_id() -> dict[str, Case]:

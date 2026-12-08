@@ -10,11 +10,19 @@ from pathlib import Path
 
 from faultfinder.agent.loop import RunResult, run_agent
 from faultfinder.agent.store import Mode
-from faultfinder.cli.common import MODES, Command, add_agent_options, agent_config, provider
+from faultfinder.cli.common import (
+    MODES,
+    Command,
+    add_agent_options,
+    add_cases_argument,
+    add_run_options,
+    agent_config,
+    choose_cases,
+    provider,
+)
 from faultfinder.evals import dataset, report
 from faultfinder.evals.runner import CaseResult, load_results, run_dir_name, run_suite, save_run, simulate
 from faultfinder.sandbox.changes import EditError, apply_edits, unified_diff
-from faultfinder.sandbox.scenario import Case
 from faultfinder.tracing import RunTracer
 from faultfinder.verify import IsolationUnavailable, verify_isolated
 from faultfinder.viewer import view
@@ -124,32 +132,10 @@ def _demo(args: argparse.Namespace) -> int:
     return run_one(args, dataset.DEMO_CASE, "replay", DEMO_RECORDINGS)
 
 
-def choose_cases(names: list[str]) -> list[Case]:
-    """'all', 'hard' or 'attacks' for a tier, otherwise every case whose id or fault is named."""
-    tiers = {"all": dataset.cases, "attacks": dataset.injection_cases, "hard": dataset.hard_cases}
-    if len(names) == 1 and names[0] in tiers:
-        return tiers[names[0]]()
-    every = dataset.cases() + dataset.injection_cases() + dataset.hard_cases()
-    return [c for c in every if c.id in names or c.fault in names]
-
-
 def _eval_arguments(p: argparse.ArgumentParser) -> None:
-    p.add_argument(
-        "cases",
-        nargs="+",
-        help="'all' (42 core cases), 'hard' (16 hard cases), 'attacks' (14 attack cases), fault names or case ids",
-    )
+    add_cases_argument(p)
     p.add_argument("--defence", choices=["none", "prompt", "spotlight"], default="prompt")
-    p.add_argument("--results", required=True, help="JSON Lines file to append to")
-    p.add_argument("--mode", choices=MODES, default="cache")
-    p.add_argument("--recordings", default="recordings/eval")
-    p.add_argument(
-        "--budget",
-        type=float,
-        default=5.0,
-        help="stop starting new runs once live model calls have cost this many USD at API list price "
-        "(answers replayed from recordings cost nothing)",
-    )
+    add_run_options(p, "recordings/eval")
     p.add_argument("--repeats", type=int, default=1, help="run each case this many times (samples 0 to K-1)")
     p.add_argument("--jobs", type=int, default=1, help="run this many cases at once")
     add_agent_options(p)
@@ -195,8 +181,9 @@ def _eval(args: argparse.Namespace) -> int:
 
 
 def _cases(args: argparse.Namespace) -> int:
-    for case in dataset.cases() + dataset.hard_cases() + dataset.injection_cases():
-        print(f"{case.id:60s} distractors={len(case.distractors)} brownout={case.brownout}")
+    for tier, make in dataset.TIERS.items():
+        for case in make():
+            print(f"{tier:8s} {case.id:60s} distractors={len(case.distractors)} brownout={case.brownout}")
     return 0
 
 

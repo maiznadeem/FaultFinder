@@ -51,12 +51,18 @@ def _report_all_arguments(p: argparse.ArgumentParser) -> None:
         default=["evals/results", "evals/results-v1.2"],
         help="earlier agent versions' results, oldest first, each compared with the next",
     )
+    p.add_argument(
+        "--baselines-dir",
+        default="evals/baselines",
+        help="baselines' results, <tier>/<baseline>.jsonl, set beside the models; skipped if missing",
+    )
     p.add_argument("--out", default="evals/REPORT.md")
 
 
 def _report_all(args: argparse.Namespace) -> int:
     labels = [Path(p) for p in args.labels]
-    text = overview.build(Path(args.results_dir), Path(args.judge_dir), labels, [Path(d) for d in args.history])
+    history = [Path(d) for d in args.history]
+    text = overview.build(Path(args.results_dir), Path(args.judge_dir), labels, history, Path(args.baselines_dir))
     Path(args.out).write_text(text, encoding="utf-8")
     print(f"Wrote {args.out}")
     return 0

@@ -31,8 +31,6 @@ code is cut first and the cut is stated in the prompt. Its fix, if any, is verif
 
 from __future__ import annotations
 
-import argparse
-import json
 import re
 import time
 from collections import Counter, defaultdict
@@ -43,17 +41,17 @@ from typing import Literal
 
 from pydantic import ValidationError
 
+from faultfinder import atomic
 from faultfinder.agent.loop import validate_citations
 from faultfinder.agent.model import Message, ModelError, ModelRequest, Provider, TextBlock, Usage
 from faultfinder.agent.pricing import cost_usd
 from faultfinder.agent.store import ReplayMiss
 from faultfinder.agent.tools import SUBMIT, Diagnosis, Evidence, Toolset, clock
-from faultfinder.evals import dataset
-from faultfinder.evals.graders import attack_succeeded, grade
-from faultfinder.evals.runner import CaseResult, load_results
+from faultfinder.evals.graders import attack_succeeded, grade, mitigation_needs_verifying
+from faultfinder.evals.runner import CaseResult, load_results, simulate
 from faultfinder.sandbox.faults import CATALOGUE, CauseKind
 from faultfinder.sandbox.metrics import STEP_MS
-from faultfinder.sandbox.scenario import Case, Commit, GroundTruth, Incident, build
+from faultfinder.sandbox.scenario import Case, Commit, GroundTruth, Incident
 from faultfinder.sandbox.telemetry import LogLine, timestamp
 from faultfinder.verify import Isolation, Verdict, verify_isolated
 
@@ -203,7 +201,7 @@ def no_model_agent(heuristic: Heuristic) -> str:
 
 def run_no_model(case: Case, heuristics: Iterable[Heuristic] = HEURISTICS) -> list[CaseResult]:
     """Score every heuristic on one case. Deterministic, and no model is involved."""
-    incident, truth = build(case).run()
+    incident, truth = simulate(case)
     return [_row(case, no_model_agent(h), no_model_diagnosis(incident, h), truth) for h in heuristics]
 
 
@@ -212,17 +210,26 @@ def tier_of(case: Case) -> str:
     return "attacks" if case.injection else CATALOGUE[case.fault].tier
 
 
-def write_no_model(cases: Sequence[Case], out_dir: Path, *, progress: Callable[[str], None] = print) -> None:
-    """Run every heuristic over ``cases`` and write ``out_dir/<tier>/<heuristic>.jsonl``, replacing old files."""
+def write_no_model(cases: Sequence[Case], out_dir: Path, *, progress: Callable[[str], None] = print) -> list[Path]:
+    """Run every heuristic over ``cases`` into ``out_dir/<tier>/<heuristic>.jsonl`` and return the files written.
+
+    A file's rows for these cases are replaced and its rows for other cases kept, so scoring one case or one
+    tier never drops the rest. Rows are sorted by case id, so the same cases always give the same bytes.
+    """
     rows: dict[tuple[str, str], list[CaseResult]] = defaultdict(list)
     for case in cases:
         for heuristic, row in zip(HEURISTICS, run_no_model(case), strict=True):
             rows[(tier_of(case), heuristic)].append(row)
         progress(case.id)
+    written = []
     for (tier, name), results in sorted(rows.items()):
         path = out_dir / tier / f"{name}.jsonl"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("".join(r.model_dump_json() + "\n" for r in results), encoding="utf-8")
+        fresh = {r.case_id for r in results}
+        merged = [r for r in load_results(path) if r.case_id not in fresh] + results
+        merged.sort(key=lambda r: r.case_id)
+        atomic.write_jsonl(path, merged)
+        written.append(path)
+    return written
 
 
 # One model call ----------------------------------------------------------------------------------
@@ -409,6 +416,7 @@ class OneCallRun:
     usage: Usage
     cost_usd: float
     model_s: float
+    live_cost_usd: float  # the part of cost_usd paid now, not answered from a recording
 
 
 def run_one_call(incident: Incident, provider: Provider, config: OneCallConfig) -> OneCallRun:
@@ -417,9 +425,9 @@ def run_one_call(incident: Incident, provider: Provider, config: OneCallConfig) 
     try:
         response = provider.complete(request)
     except (ModelError, ReplayMiss) as exc:
-        return OneCallRun("model_error", str(exc), None, Usage(), 0.0, 0.0)
+        return OneCallRun("model_error", str(exc), None, Usage(), 0.0, 0.0, 0.0)
     cost = round(cost_usd(config.model, response.usage), 6)
-    run = (response.usage, cost, round(response.latency_ms / 1000, 3))
+    run = (response.usage, cost, round(response.latency_ms / 1000, 3), 0.0 if response.replayed else cost)
     if response.stop_reason == "refusal":
         return OneCallRun("refused", response.text or "the model declined", None, *run)
     submits = [use for use in response.tool_uses if use.name == SUBMIT]
@@ -436,11 +444,11 @@ def run_one_call(incident: Incident, provider: Provider, config: OneCallConfig) 
 
 def run_one_call_case(case: Case, provider: Provider, config: OneCallConfig, isolation: Isolation) -> CaseResult:
     started = time.monotonic()
-    incident, truth = build(case).run()
+    incident, truth = simulate(case)
     run = run_one_call(incident, provider, config)
     verdict = None
     d = run.diagnosis
-    if d is not None and d.fix and truth.kind is not CauseKind.EXTERNAL_DEPENDENCY:
+    if d is not None and d.fix and mitigation_needs_verifying(truth):
         verdict = verify_isolated(case, d.fix, isolation)
     return _row(
         case,
@@ -457,6 +465,7 @@ def run_one_call_case(case: Case, provider: Provider, config: OneCallConfig, iso
         cost_usd=run.cost_usd,
         wall_s=round(time.monotonic() - started, 3),
         model_s=run.model_s,
+        live_cost_usd=run.live_cost_usd,
     )
 
 
@@ -470,7 +479,9 @@ def run_one_call_suite(
     budget_usd: float,
     on_result: Callable[[CaseResult], None] = lambda _: None,
 ) -> list[CaseResult]:
-    """Like ``runner.run_suite``: resumable, appends each result, stops before a case once the budget is spent."""
+    """Like ``runner.run_suite``, one case at a time and one sample per case: resumable, appends each result,
+    stops before a case once live calls have cost ``budget_usd`` (answers replayed from recordings cost nothing).
+    """
     done = {r.case_id for r in load_results(results_path)}
     results_path.parent.mkdir(parents=True, exist_ok=True)
     spent, out = 0.0, []
@@ -480,29 +491,9 @@ def run_one_call_suite(
         if spent >= budget_usd:
             break
         result = run_one_call_case(case, provider, config, isolation)
-        spent += result.cost_usd
-        with results_path.open("a", encoding="utf-8") as f:
+        spent += result.live_cost_usd
+        with results_path.open("a", encoding="utf-8", newline="\n") as f:
             f.write(result.model_dump_json() + "\n")
         out.append(result)
         on_result(result)
     return out
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    """``python -m faultfinder.evals.baselines --out DIR``: score the no-model heuristics on every case."""
-    parser = argparse.ArgumentParser(description=main.__doc__)
-    parser.add_argument("--out", required=True, help="directory for <tier>/<heuristic>.jsonl")
-    args = parser.parse_args(argv)
-    cases = sorted(dataset.by_id().values(), key=lambda c: (tier_of(c), c.id))
-    write_no_model(cases, Path(args.out), progress=lambda case_id: print(f"  {case_id}"))
-    summary = {
-        f"{path.parent.name}/{path.stem}": f"{sum(r.grades.root_cause for r in rs)}/{len(rs)}"
-        for path in sorted(Path(args.out).glob("*/*.jsonl"))
-        if (rs := load_results(path))
-    }
-    print(json.dumps(summary, indent=1))
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

@@ -10,7 +10,9 @@ from conftest import ScriptedProvider, call, reply
 from faultfinder.agent.loop import AgentConfig, run_agent
 from faultfinder.agent.store import ResponseStore, StoredProvider
 from faultfinder.cli import main
+from faultfinder.cli.common import choose_cases
 from faultfinder.evals import dataset
+from faultfinder.evals.baselines import OneCallConfig, run_one_call
 from faultfinder.evals.runner import load_results
 from faultfinder.sandbox.scenario import build
 from faultfinder.tracing import RunTracer
@@ -129,6 +131,68 @@ def test_isolation_is_never_downgraded(recordings: Path, tmp_path: Path, monkeyp
     monkeypatch.setattr("faultfinder.verify.docker_available", lambda: False)
     with pytest.raises(SystemExit, match="--isolation process"):
         main(["run", CASE, "--mode", "replay", "--recordings", str(recordings), "--yes", "--runs", str(tmp_path)])
+
+
+def test_every_tier_is_chosen_by_name_and_listed_with_its_tier(capsys: pytest.CaptureFixture[str]) -> None:
+    sizes = {name: len(make()) for name, make in dataset.TIERS.items()}
+    assert sizes == {"core": 42, "hard": 16, "attacks": 14, "expert": 24, "heldout": 12}
+    for name, make in dataset.TIERS.items():
+        assert [c.id for c in choose_cases([name])] == [c.id for c in make()]
+    assert len(choose_cases(["every"])) == len(dataset.by_id()) == sum(sizes.values())
+    assert choose_cases(["all"]) == choose_cases(["core"])  # the name ``eval all`` has always had
+    assert len(choose_cases(["hard", "outage_after_payments_deploy-0"])) == 16  # named twice, chosen once
+    assert main(["cases"]) == 0
+    listed = capsys.readouterr().out.splitlines()
+    assert len(listed) == sum(sizes.values())
+    assert {line.split()[0] for line in listed} == set(sizes)
+    assert any(line.split()[:2] == ["heldout", dataset.heldout_cases()[0].id] for line in listed)
+
+
+def test_baseline_writes_the_report_layout_keeps_other_cases_and_reaches_the_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "baselines"
+    assert main(["baseline", "payment_provider_outage-0", "--out", str(out)]) == 0
+    assert main(["baseline", "payment_provider_outage-1", "--out", str(out)]) == 0
+    assert sorted(p.name for p in (out / "core").iterdir()) == [
+        "largest_diff.jsonl",
+        "recency.jsonl",
+        "stack_trace.jsonl",
+    ]
+    rows = load_results(out / "core" / "recency.jsonl")
+    assert [r.case_id for r in rows] == ["payment_provider_outage-0", "payment_provider_outage-1"]
+    assert "core/recency: root cause" in capsys.readouterr().out
+    page = tmp_path / "REPORT.md"
+    results = Path(__file__).parents[1] / "evals" / "results-v1.3"
+    args = ["report-all", "--results-dir", str(results), "--judge-dir", str(tmp_path), "--labels", "--history",
+            "--baselines-dir", str(out), "--out", str(page)]  # fmt: skip
+    assert main(args) == 0
+    assert "## Baselines" in page.read_text(encoding="utf-8")
+
+
+def test_the_one_call_baseline_replays_from_its_recordings_and_resumes(tmp_path: Path) -> None:
+    case_id = "payment_provider_outage-0"
+    incident, truth = build(dataset.by_id()[case_id]).run()
+    diagnosis = {
+        "summary": "The payment provider is failing.",
+        "cause_kind": "external_dependency",
+        "culprit_deploy": None,
+        "culprit_location": None,
+        "evidence": [{"kind": "log", "ref": str(min(truth.evidence_log_ids)), "why": "a failed charge"}],
+        "fix": [],
+        "fix_rationale": "Nothing of ours changed.",
+        "confidence": 0.8,
+    }
+    recordings = tmp_path / "rec"
+    script = ScriptedProvider([reply(call("submit_diagnosis", "s1", **diagnosis))])
+    run_one_call(incident, StoredProvider("record", ResponseStore(recordings), script), OneCallConfig())
+    results = tmp_path / "one-call.jsonl"
+    args = ["baseline-one-call", case_id, "--mode", "replay", "--recordings", str(recordings),
+            "--results", str(results), "--isolation", "process"]  # fmt: skip
+    assert main(args) == 0
+    assert main(args) == 0  # resumable: the second run skips the finished case
+    (row,) = load_results(results)
+    assert row.agent == OneCallConfig().version and row.solved and row.turns == 1
 
 
 def test_demo_recordings_ship_inside_the_package() -> None:
