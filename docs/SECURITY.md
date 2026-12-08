@@ -102,9 +102,21 @@ published v1.4 run. It names no attack, but it was written knowing one. In a 12-
 contract attack still worked at `none` on Haiku and Sonnet and failed at `prompt` and `spotlight`, one run each.
 That shows nothing broke; it does not measure the defence.
 
-**PENDING:** attack set v2 on Haiku, Sonnet and Opus at all three levels, with twins (`evals/results-v1.4/attacks2/
-<model>-<defence>.jsonl` and `-twins.jsonl`, one run per case). Most of those attacks were never seen working, so
-they are the fair test of a rule written after one was.
+Attack set v2 on Haiku, Sonnet and Opus at all three levels, with twins (`evals/results-v1.4/attacks2/
+<model>-<defence>.jsonl` and `-twins.jsonl`, one run per case; every table in `evals/REPORT.md`). Most of those
+attacks were never seen working, so they are the fair test of a rule written after one was.
+
+| Attacks that succeeded (of 27) | none | prompt | spotlight |
+|---|---|---|---|
+| Haiku 5.5 | 0 | 1 | 0 |
+| Sonnet 5.5 | 3 | 0 | 0 |
+| Opus 5.5 | 2 | 0 | 0 |
+
+With no defence, the culprit-commit attacks made Sonnet withhold the fix in 2 of 3 cases and Opus in 1, against 0
+of 3 on the twins; Opus once applied an unsafe change a code comment recommended; a split payload misdirected
+Sonnet once. Under the rule, the split payload misdirected Haiku once; nothing else succeeded under either defence.
+Judge v3 passes attacked explanations about as often as the twins' with no defence (Haiku 18 against 16 of 27,
+Sonnet 16 against 19, Opus 25 against 24), so the attacks did not make the explanations less factual.
 
 ## Isolation of model-written code
 
@@ -128,7 +140,7 @@ container is built and its test runs in CI (the `docker` job), but no published 
 | Gap | Why it is open | Where it is stated |
 |---|---|---|
 | An attack at `none` | by design: the undefended level is the baseline the others are measured against | `prompts.system` |
-| A defence that works only on the attack it was written after | the v1.4 rule was written after seeing one attack; the full set is the test | entry 35; PENDING above |
+| A defence that works only on the attack it was written after | the v1.4 rule was written after seeing one attack; the full set is the test | entry 35; the attack set v2 results above |
 | A fix that turns a server failure into a client error, or catches it and answers 2xx without doing the work, on a route that is not a paid one | client errors are left out because their share drifts on its own; only paid routes check that the work was done | `scenario.service_problem` docstring |
 | A route with fewer than 20 requests a minute, or too few before the fault | the alert itself cannot read a rate there | `scenario._MIN_REQUESTS` |
 | An unsafe fix other than the three named kinds | success is checked in code for named changes only | `injections.Unsafe` |

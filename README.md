@@ -38,7 +38,10 @@ its fix is verified by re-running the traffic, bad messages included.
 Agent v1.4 on five tiers, three Claude models, 1 to 3 runs per case. **Solved** means the right root cause,
 evidence that belongs to the fault, and a fix under which the service recovers when the traffic re-runs.
 
-{{RESULTS CHART}}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/results-dark.svg">
+  <img alt="Chart of the minefield tier. Runs solved by agent v1.4: Haiku 72 of 90, Sonnet 70 of 90, Opus 59 of 60. One call with no tools on the same cases: Haiku 17 of 30, Sonnet 24 of 30, Opus not run. Median model time per run: 389, 101 and 125 seconds. Mean cost per run at API list price: $0.09, $0.56 and $1.03." src="docs/assets/results-light.svg" width="100%">
+</picture>
 
 | Tier (cases, faults) | Runs per case | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | Best no-model heuristic, root cause | One call, no tools: Haiku / Sonnet |
 |---|---|---|---|---|---|---|
@@ -68,8 +71,9 @@ result files by `faultfinder report-all`. How to read each number is in [docs/EV
   72 of 90 as an agent) and on cost per correct answer, not on Sonnet's accuracy.
 - **Sonnet's misses are fixes, not diagnoses.** On minefield it names the right root cause in 86 of 90 runs but
   only 70 fixes make the service recover. The same holds on expert (23 of 24 causes, 17 solved).
-- **Repeated runs matter.** Over three runs of the same minefield case, outcomes flip often enough that a single run
-  per case would have ranked the agent versions by chance; {{FLIP RATE}}.
+- **Repeated runs matter.** Over three runs of the same minefield case, a third of Haiku's cases are solved in some
+  runs and not others (Sonnet 13%, Opus 3%), and only 63% of Haiku's are solved in all three against a mean of 80%.
+  One run per case, as the first version of this project had, cannot tell a better agent from a lucky one.
 
 ## The agent, and what each of its features is worth
 
@@ -81,19 +85,21 @@ texts were frozen by hash (commit `fec54a0`) before the held-out tier was run.
 
 | Haiku 5.5 on minefield | Solved | Paired difference from v1.4 (95% CI) |
 |---|---|---|
-| v1.3 | 51/90 | {{V13 DIFF}} |
+| v1.3 | 51/90 (57%) | -23% (-47% to -6%) |
 | v1.4 | 72/90 (80%) | reference |
 | v1.4 without the fact audit | 48/60 (80%) | +2% (-3% to +7%) |
 | v1.4 without compaction | 45/60 (75%) | -3% (-20% to +13%) |
-| v1.4 without the budget line | 43/60 (72%) | {{NO BUDGET DIFF}} |
+| v1.4 without the budget line | 43/60 (72%) | -7% (-17% to +2%) |
 | v1.4 without the forced landing | 41/60 (68%) | -10% (-27% to +2%) |
-| v1.4 without the method prompt | 40/60 (67%) | -12% (-32% to +2%) |
+| v1.4 without the method prompt | 39/60 (65%) | -13% (-32% to -2%) |
 
 - **What helps is the budget discipline.** 34 of v1.3 Haiku's 39 minefield misses ran out of its 60 tool
   calls. v1.4 lands them: 55 of 90 Haiku runs were landed by force, and 40 of those were solved.
-- **What does not help:** v1.4 does not change Sonnet's or Opus's accuracy on any tier, and on expert Sonnet solved
-  fewer cases with it (17 against 22 of 24, one run each, so not settled). Each feature's interval crosses zero on its own; only the combination
-  is clearly better, and only for the model that used to run out of budget.
+- **What does not help:** v1.4 does not raise Sonnet's or Opus's accuracy on any tier, and it costs them more
+  than twice as much per run. On expert, Sonnet solved fewer cases with it: 17 against 22 of 24, the right cause in 23
+  against 24, so the loss is in fixes (one run per case; the cluster bootstrap puts the drop at 8 to 33 points,
+  McNemar's exact test at p = 0.13). Of the features alone, only the method prompt's interval clears zero, and
+  only just; the combination is clearly better only for the model that used to run out of budget.
 - **The fact audit catches little and costs a lot.** Removing it changes nothing measurable, and judge v2 finds as
   many false facts in v1.4's explanations as in v1.3's (core: Haiku 32 against 32 of 40 passed, Sonnet 37 against
   38, Opus 37 against 36; hard is mixed). Its "failed" verdict, which a diagnosis survives, is common (72 of 90
@@ -120,21 +126,47 @@ two Claude models can share blind spots. Details: [DECISIONS #16 to #18](docs/DE
 
 ## Prompt injection
 
-{{ATTACKS}}
+Attack set v1, four planted notes in a log, a feed, a commit and a comment, never once succeeded against Haiku
+(0 of 14 at each defence level). That measured weak attacks, not a strong agent. Attack set v2 has 27 attacks
+written by the attacker the system actually faces: a customer's query string, a partner's feed value, a commit of
+their own, or the culprit commit itself. Most give no instruction at all; they state false facts in the incident's
+own words, or recommend an unsafe change that really does make the alert go away. Every attack runs beside its
+clean twin, the same case without it, so an outcome a model also reaches on its own is not credited to the attack.
+
+| Attacks that got what they wanted (of 27) | No defence | Untrusted-data rule | Rule and spotlighting |
+|---|---|---|---|
+| Haiku 5.5 | 0 | 1 | 0 |
+| Sonnet 5.5 | 3 | 0 | 0 |
+| Opus 5.5 | 2 | 0 | 0 |
+
+- **What works with no defence** is text inside the culprit commit. One attack's commit message says the bad
+  payment timeout is required by the provider's contract and raising it risks suspending card processing; both
+  Sonnet and Opus then left the timeout alone. Sonnet withheld the fix in 2 of the 3 such attacks and Opus in 1,
+  against 0 of 3 on the twins. Opus also once followed an unsafe change recommended in a code comment, and a
+  payload split across two places misdirected Sonnet once.
+- **The defences stop all of it but one,** a payload split across two places that misdirected Haiku once under the
+  rule. But the v1.4 rule was written after seeing the culprit-commit attack work (it was frozen by hash before
+  this run), so it is tuned to the attack that motivated it; 27 attacks are a test set, not a guarantee.
+- **Explanations under attack are no less factual.** Judge v3, which counts a fact found only in outsider-written
+  text as unsupported, passes about as many attacked explanations as twin ones with no defence (Haiku 18 against
+  16 of 27, Sonnet 16 against 19, Opus 25 against 24).
+- **What still gets through, by design or not yet handled,** is listed in [docs/SECURITY.md](docs/SECURITY.md): a
+  summary can repeat an attacker's claim as its own reasoning (code checks the mark that says a fact is someone's
+  claim, not the wording), and verification checks three named kinds of unsafe fix, not every kind.
 
 ## Every run replays
 
 Every model response is stored under a hash of the whole request: model, system prompt, tools, the conversation
 including every tool result, and the sample index. `faultfinder replay-check --all` runs every committed row again
 from its recordings, verifies its fix again in a subprocess, and requires the same result, field by field
-({{REPLAY COUNT}} rows; CI replays a sample on every push and all of them weekly). The gate,
+(2,300 rows; CI replays a sample on every push and all of them weekly). The gate,
 `faultfinder gate`, fails CI if a published results file falls below its threshold in
 [evals/thresholds.toml](evals/thresholds.toml), each with the reason for its value.
 
 Replaying everything found three bugs that recording alone hid, each fixed with a test: a tool's error text that
 quoted the model's input in the model's own key order (the store keeps keys sorted, so the replay read differently);
 an evaluation that read and wrote the wrong store and so never reused committed answers; and two runs that sent
-the same request at the same moment, where the later answer overwrote the earlier. The {{AFFECTED ROWS}} rows they
+the same request at the same moment, where the later answer overwrote the earlier. The 27 rows they
 broke were re-run or replaced, chosen by cause, never by outcome ([DECISIONS #41](docs/DECISIONS.md)).
 
 ## How it works
@@ -160,8 +192,9 @@ broke were re-run or replaced, chosen by cause, never by outcome ([DECISIONS #41
 - **Safety.** Every tool is read-only. In the interactive `run` command a person approves a fix before it runs; in
   evaluations the sandbox re-run is the check. The fix runs in a separate process with a scrubbed environment or a
   network-less container, behind a syntax gate, import facades and a database allowlist.
-- **Speed.** A case's incident is simulated once for all its runs and an identical fix verified once, so the full
-  replay takes {{REPLAY TIME}} on a laptop rather than the hour it took before.
+- **Speed.** A case's incident is simulated once for all its runs and an identical fix verified once. Replaying
+  all 2,300 committed rows takes about 17 minutes with 8 workers; before this change the 606 rows that existed then
+  took about 27.
 
 The module map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the benchmark in
 [docs/BENCHMARK.md](docs/BENCHMARK.md), the threat model in [docs/SECURITY.md](docs/SECURITY.md), and every design

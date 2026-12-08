@@ -81,6 +81,9 @@ grounded evidence and a working fix.
 planned only for the quality of the written explanation, checked against my own hand labels before any
 of its numbers are reported. (#16 records what was done instead, for now.)
 
+**Note (2026-12-08):** the hand labels were never made, and the judge's numbers are reported without them. The
+judge is checked against planted errors and a blind second model reader instead (#16, #18), and #40 says so.
+
 ## 7. Prove a fix by re-running the traffic
 
 **Decided:** an approved fix is deployed into the incident at the snapshot time, and the traffic re-runs for
@@ -293,8 +296,8 @@ case just replayed the first. A nonce would make runs unreplayable. A directory 
 moving every committed recording. Keeping sample 0 on the old hash means every committed run still replays
 byte for byte; a test pins one committed recording's key.
 
-**Cost:** repeats cost real calls. The evaluation in progress is about 1,790 runs where the first evaluation was
-606.
+**Cost:** repeats cost real calls. The v1.4 evaluation was 1,958 runs (1,710 by the agent and 248 by the one-call
+baseline) where the first evaluation was 606.
 
 ## 21. Statistics cluster by fault
 
@@ -331,8 +334,8 @@ commit is larger than the one-line decoys around it. The core and hard results s
 beside them. The minefield tier (#24) was built so this stops working.
 
 **Cost:** a no-model heuristic proposes no fix, so it is scored on root cause only. The one-call model baseline
-(the whole incident in one prompt, capped at about 40K tokens) is built and tested. **PENDING:** its results on
-five tiers for Haiku and Sonnet (`evals/baselines/<tier>/one-call-<model>.jsonl`).
+(the whole incident in one prompt, capped at about 40K tokens) is built and tested, and its results are in #42: for Sonnet
+it nearly matches the agent; for Haiku it does not.
 
 ## 23. The expert tier did not give headroom
 
@@ -342,8 +345,9 @@ as a finding, not as the hard benchmark it was meant to be.
 **What happened:** its faults take a shortcut away each: a culprit that shipped before the window, damage that
 grows with data, two changes that break the service only together, 10 to 14 innocent deploys around each case
 with neutral commit messages. In a 16-run pilot with Sonnet 5.5 and agent v1.3, every run solved its case. (The
-pilot's files are not in the repository.) **PENDING:** the tier's results, v1.4 on three models and v1.3 on
-Haiku and Sonnet (`evals/results-v1.4/expert/`, `evals/results-v1.3/expert/`).
+pilot's files are not in the repository.) The full run agrees: v1.4 solved 21, 17 and 21 of 24 (Haiku, Sonnet,
+Opus) and named the right cause in 22, 23 and 24; v1.3 solved 20 and 22 (Haiku, Sonnet). One call with no tools
+solved 12 and 18 (`evals/results-v1.4/expert/`, `evals/results-v1.3/expert/`, `evals/baselines/expert/`).
 
 **Why it failed:** the shop is 255 lines of Python. A model reads all of it in a turn or two, and a leak, a held
 connection or a missing index is a textbook pattern it spots in the current code wherever the history hides the
@@ -392,8 +396,9 @@ byte for byte what they were, and tests replay committed runs of each version to
 **Why:** the reviewers' point was that nothing showed any part of the loop changed an outcome. A version that
 changes six things at once can only show that the bundle helped. Switches make an ablation a flag, not a branch.
 
-**Cost:** more code paths. The ablations queued are `landing`, `audit` and `method_prompt` on Haiku and the
-minefield tier. `compaction` and `budget` have no ablation run, so their effect is not measured on its own.
+**Cost:** more code paths. All five switchable features that change a run were ablated on Haiku and the
+minefield tier, two runs per case: `landing`, `audit` and `method_prompt` as planned, and `compaction` and `budget`
+added when it was noticed they had none (`multi_cause` only widens the schema). Results in `docs/EVALUATION.md`.
 
 ## 26. The budget line counts tool calls and turns, not money or time
 
@@ -423,8 +428,8 @@ wrong answer is worse than none in production.
 **What happened:** Haiku v1.4 on the minefield tier landed by force in 55 of 90 runs. 42 of those named the right
 cause, 40 were solved, and 2 declined. Haiku v1.3 solved 51 of the same 90 runs (case and sample); v1.4 solved 72.
 The paired difference is +23.3 points (cluster bootstrap 95% CI +5.6 to +46.7), and the forced landing is the likeliest reason:
-no v1.4 run ran out of budget. **PENDING:** the `no_landing` ablation (`evals/results-v1.4-no_landing/minefield/`),
-which decides whether that attribution holds.
+no v1.4 run ran out of budget. The `no_landing` ablation (`evals/results-v1.4-no_landing/minefield/`, 60 runs)
+supports it only weakly: without the landing Haiku solved 68%, 10 points under v1.4 (95% CI -27 to +2).
 
 **Cost:** some landed answers are wrong. A spend reserve from recorded usage means a replay lands at the same turn,
 but a cheap model can land far earlier than its call budget suggests.
@@ -448,9 +453,14 @@ The audit puts pressure on facts and measures them. It does not decide.
 
 **What happened:** on the minefield tier the audit left problems after its correction in most Haiku runs
 (72 of 85 audited) and in fewer for Sonnet (22 of 89) and Opus (21 of 59). It cost a mean of 2.0 to 2.6 turns and
-51,286 to 78,424 input tokens per audited run, by model. Whether it reduces false facts in the explanation is a question for
-the judge (v2 on v1.4 against v1.3 explanations) and the `no_audit` ablation. **PENDING:** both
-(`evals/judge/v2-v1.4-<tier>-<model>.jsonl`, `evals/results-v1.4-no_audit/minefield/`).
+51,286 to 78,424 input tokens per audited run, by model. Whether it reduces false facts in the explanation was measured two ways, and
+neither shows that it does. Judge v2 passes as many v1.4 explanations as v1.3 ones on the same cases (core: Haiku
+32 against 32 of 40, Sonnet 37 against 38 of 42, Opus 37 against 36 of 42; hard, first sample, mixed), and without
+the audit Haiku solves as many minefield runs (+2 points, 95% CI -3 to +7) at 30% less cost
+(`evals/judge/v2-v1.4-<tier>-<model>.jsonl`, `evals/results-v1.4-no_audit/minefield/`). A study of the 875
+problems left in the failed minefield audits found 8 real wrong facts; the rest are the model's own bookkeeping
+(facts listed but never stated, values never traced) and false alarms of the checker. The narrow checker fixes it
+proposed are for the next agent version; v1.4's runs are recorded and stay as they are.
 
 **Cost:** turns and tokens on every run, for a benefit not yet shown.
 
@@ -468,8 +478,9 @@ them (the model could not ask again).
 replay. The fact audit checks quotes against the full results, which the loop keeps.
 
 **Cost:** it did not make v1.4 cheaper overall. On the minefield tier Haiku v1.4 cost a mean $0.0857 a run
-against v1.3's $0.0648, because v1.4 runs go longer and the audit adds turns. There is no `no_compaction`
-ablation, so its own effect is not measured.
+against v1.3's $0.0648, because v1.4 runs go longer and the audit adds turns. Without compaction (the
+`no_compaction` ablation) Haiku's runs cost more, $0.103 against $0.086, and solved 3 points fewer (95% CI -20 to
++13): it saves money, and its effect on accuracy is not distinguishable from zero.
 
 ## 30. A diagnosis schema that can name more than one change
 
@@ -566,8 +577,10 @@ and leaned on outsider-only facts is returned once to ask for the fix (`audit.Au
 working, and frozen by hash before any held-out or published v1.4 run. It names no attack, but it was written
 knowing one. In a 12-run smoke test the contract attack still worked at `none` on Haiku and Sonnet and failed at
 `prompt` and `spotlight`, one run each. That is a check that nothing broke, not a measurement. The measurement is
-the full attack set at all three levels, where most attacks were never seen working. **PENDING:** attack set v2,
-three models, three levels, with twins (`evals/results-v1.4/attacks2/`).
+the full attack set at all three levels, where most attacks were never seen working
+(`evals/results-v1.4/attacks2/`, with twins): with no defence 0, 3 and 2 of 27 attacks succeeded (Haiku, Sonnet,
+Opus); with the rule 1, 0 and 0; with the rule and spotlighting none. The one that got through the rule is a
+split payload, not the attack the rule was written after.
 
 ## 36. Recordings are packed as sorted text
 
@@ -619,8 +632,10 @@ generalises. The held-out tier can, once.
 **Limits:** the rule is a protocol, not a lock: nothing technical stops a reader opening the module. The held-out
 faults were designed by the same process as the expert faults, so they are held out from prompt tuning, not from
 the designer's habits. Three faults is very few clusters. The v1.3 prompt predates the held-out faults, so v1.3
-is untuned on them by construction. **PENDING:** the held-out results (`evals/results-v1.4/heldout/`,
-`evals/results-v1.3/heldout/`).
+is untuned on them by construction. **Result:** the held-out tier is easy for both versions: v1.4 solved 23, 23 and
+24 of 24 runs (Haiku, Sonnet, Opus; two runs per case), v1.3 10 and 12 of 12 (Haiku, Sonnet), so it cannot say
+whether the method prompt generalises; it says only that nothing written while looking at the other tiers broke
+on new faults (`evals/results-v1.4/heldout/`, `evals/results-v1.3/heldout/`).
 
 ## 39. Property tests, and the four bugs they found
 
@@ -648,8 +663,8 @@ them.
 
 ## 41. Rows that did not replay, and what was done with them
 
-**Found:** replaying every new row of the v1.4 evaluation, before any of it was committed, {{MISSES}} rows did not
-reproduce. Each was traced to one of three causes, each proved by finding the original request's key in the store:
+**Found:** replaying every new row of the v1.4 evaluation, before any of it was committed, 27 of the 1,710 agent runs did
+not reproduce. Each was traced to one of three causes, each proved by finding the original request's key in the store:
 
 1. **A tool's error text quoted the model's input in the model's own key order.** `query_metric` answers labels
    that match no series with `no ... series has labels {'service': ..., 'outcome': ...}`. The store writes a
@@ -669,9 +684,12 @@ Each fix has a test that fails without it, and every row that replayed before st
 
 **Decided:** a row that cannot replay is not published as it is. Rows are chosen by their cause, never by their
 outcome: the 16 sample-0 rows of the v1.3 hard repeats were dropped, because the committed v1.3 hard file already
-holds sample 0 and the repeats directory adds samples 1 and 2 to it (`results-v1.3-repeats`); {{RERUN}} rows were
-removed and run again on the fixed code, the turns before each miss coming from the cache. The rows that changed are
-listed in `{{RERUN LIST}}`.
+holds sample 0 and the repeats directory adds samples 1 and 2 to it (`results-v1.3-repeats`); the other 11 rows were
+removed and run again on the fixed code, the turns before each miss coming from the cache: 4 v1.3 expert rows, 3 v1.3
+held-out rows, 2 v1.4 minefield Haiku rows and 2 rows of the Haiku `no_method_prompt` ablation. Two outcomes
+changed, both from solved to unsolved: one v1.3 expert Haiku case (20 of 24 instead of 21) and one `no_method_prompt`
+case (39 of 60 instead of 40); the other nine kept theirs. Then every row of every results file replayed
+(`faultfinder replay-check --all`).
 
 ## 42. A one-call baseline, and what it showed
 

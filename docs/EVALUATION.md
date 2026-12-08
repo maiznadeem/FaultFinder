@@ -4,8 +4,8 @@ Every number on the results page (`evals/REPORT.md`, written by `faultfinder rep
 file, and most can be replayed from committed recordings with no key (`faultfinder replay-check`). This page says
 what those numbers rest on, what each statistic assumes, and where I think they are weakest.
 
-Numbers on this page come from the results files named beside them. A line marked **PENDING** waits on the
-evaluation that is running as I write this.
+Numbers on this page come from the results files named beside them; `evals/REPORT.md` has every table they are
+taken from.
 
 ## The unit of analysis: fault, case, sample
 
@@ -113,7 +113,10 @@ and the scores are 0, 0 and 1.
 
 The one-call baseline sends the whole incident in one prompt (alert, every diff, log and metric summaries, the code,
 capped at about 40K tokens) and asks for the same diagnosis. It answers "is the loop worth more than one careful
-read?". **PENDING:** one-call baseline, five tiers, Sonnet and Haiku (`evals/baselines/<tier>/one-call-<model>.jsonl`).
+read?" (`evals/baselines/<tier>/one-call-<model>.jsonl`). Solved, Haiku and Sonnet: core 25 and 42 of 42, hard 9 and
+15 of 16, expert 12 and 18 of 24, held-out 7 and 8 of 12, minefield 17 and 24 of 30. For Sonnet the loop adds little
+accuracy (the agent with Sonnet: core 42 of 42, hard 48 of 48 runs, expert 17 of 24, held-out 23 of 24 runs,
+minefield 70 of 90 runs); for Haiku it adds a lot (core 41 of 42, minefield 72 of 90 runs).
 
 ## Repeated runs
 
@@ -148,12 +151,24 @@ On the minefield tier, same cases, same samples, same $3 cap:
 - Haiku, v1.4 minus v1.3: +23.3 points (95% CI +5.6 to +46.7), 90 runs each.
 - Sonnet, v1.4 minus v1.3: -3.3 points (95% CI -6.7 to +0.0), 60 runs each.
 
-v1.4 helps the model that ran out of budget and does not help the one that did not. **PENDING:** which feature
-does it, from the ablations on Haiku (`evals/results-v1.4-no_landing/`, `-no_audit/`, `-no_method_prompt/`,
-minefield, k=2). There is no ablation of `compaction` or `budget`.
+v1.4 helps the model that ran out of budget and does not help the one that did not. Which feature does it, from
+the ablations on Haiku (minefield, two runs per case, each paired with v1.4 on the same case and sample):
 
-**PENDING:** v1.3 against v1.4 on the hard tier (`evals/results-v1.4/hard/`, k=3, against v1.3's single run) and
-the expert tier (`evals/results-v1.4/expert/` and `evals/results-v1.3/expert/`, one run each).
+| Without | Solved | Minus v1.4 (95% CI) |
+|---|---|---|
+| landing | 68% | -10 (-27 to +2) |
+| audit | 80% | +2 (-3 to +7) |
+| method_prompt | 65% | -13 (-32 to -2) |
+| compaction | 75% | -3 (-20 to +13) |
+| budget | 72% | -7 (-17 to +2) |
+
+Only the method prompt's interval clears zero, and only just. Five faults are few clusters, so read these as
+directions; the landing, the method prompt and the budget line point the same way, and the audit buys nothing here.
+
+On the hard tier (`evals/results-v1.4/hard/`, three runs; v1.3's Haiku runs have three samples too, with
+`results-v1.3-repeats`): Haiku +2.1 points (95% CI +0.0 to +6.2), Sonnet +0.0, Opus -6.2 (-18.8 to +0.0). On the
+expert tier (one run each): Haiku +4 (-8 to +17), Sonnet -21 (-33 to -8; McNemar exact p = 0.125), and Sonnet
+named the right cause in 23 of 24 under v1.4, so what it lost is fixes.
 
 ## Cost
 
@@ -195,16 +210,19 @@ How it is validated, and its limits:
 - The judge and the reader are the same model family as the agents. Shared blind spots would not show up as
   disagreement.
 
-**PENDING:** judge v2 on v1.4's core and hard explanations, paired with the 171 v1.3 ones. This is the measure of
-whether the fact audit (entry 28) reduces false facts.
+Judge v2 on v1.4's core and hard explanations, paired with the v1.3 ones on the same cases, is the measure of
+whether the fact audit (entry 28) reduces false facts. It does not: core, Haiku 32 against 32 of 40 passed, Sonnet
+37 against 38 of 42, Opus 37 against 36 of 42; hard (first sample), Haiku 9 against 10 of 14, and Sonnet and Opus
+in opposite directions on 16 each.
 
 ## The held-out tier
 
 Three faults, 12 cases, defined in their own module and never described elsewhere. The v1.4 prompt and defence
 texts were written without opening it and frozen by hash in commit `fec54a0` before any v1.4 held-out run
 (entry 38). The held-out result is the only one that says whether the method prompt generalises; the hard and
-expert tiers were seen while it was written. **PENDING:** held-out, v1.4 on three models (k=2) and v1.3 on Haiku
-and Sonnet (`evals/results-v1.4/heldout/`, `evals/results-v1.3/heldout/`).
+expert tiers were seen while it was written. The answer is that it is too easy to tell: v1.4
+solved 23, 23 and 24 of 24 runs (Haiku, Sonnet, Opus), v1.3 10 and 12 of 12 (Haiku, Sonnet)
+(`evals/results-v1.4/heldout/`, `evals/results-v1.3/heldout/`).
 
 ## Threats to validity
 
