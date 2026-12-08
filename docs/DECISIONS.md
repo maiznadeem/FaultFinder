@@ -643,5 +643,46 @@ them.
   against a fake client and has never made a live call for this project (#4).
 - **Container isolation for evaluations.** Every committed fix verification ran at the `process` level, a
   scrubbed subprocess, not the container (#8). The container is built and tested in CI.
-- **Ablations of `compaction` and `budget`** (#25), and a licence, which is not my call to make in this pass.
+- **A licence,** which is not my call to make in this pass. (This entry first listed the ablations of
+  `compaction` and `budget` too; they were run later, on Haiku and minefield like the others; see #25.)
 
+## 41. Rows that did not replay, and what was done with them
+
+**Found:** replaying every new row of the v1.4 evaluation, before any of it was committed, {{MISSES}} rows did not
+reproduce. Each was traced to one of three causes, each proved by finding the original request's key in the store:
+
+1. **A tool's error text quoted the model's input in the model's own key order.** `query_metric` answers labels
+   that match no series with `no ... series has labels {'service': ..., 'outcome': ...}`. The store writes a
+   response with its keys sorted, so a replay gave the loop the labels in the other order and the next request
+   differed. Fix: a recording run acts on the response as the store gives it back, so the live run and its replay
+   read the same text (`StoredProvider.complete`).
+2. **The evaluation read and wrote the wrong store.** `eval` defaulted to the shared root `recordings/eval`, while
+   the committed responses are kept per model. So a repeated question the committed store could answer went to the
+   model again, got a different answer, and the two answers then shared one key. Fix: `eval` defaults to
+   `recordings/eval/<model>`; the evaluation's responses were moved there, keeping the committed answer wherever
+   two collided.
+3. **Two runs asked the same thing at the same moment.** Two expert variants send a byte-identical first request;
+   both missed the cache, both called the model, and the later write replaced the earlier answer. Fix: in cache
+   mode a response is linked into place only if its key is still free, and every run acts on the answer kept.
+
+Each fix has a test that fails without it, and every row that replayed before still replays.
+
+**Decided:** a row that cannot replay is not published as it is. Rows are chosen by their cause, never by their
+outcome: the 16 sample-0 rows of the v1.3 hard repeats were dropped, because the committed v1.3 hard file already
+holds sample 0 and the repeats directory adds samples 1 and 2 to it (`results-v1.3-repeats`); {{RERUN}} rows were
+removed and run again on the fixed code, the turns before each miss coming from the cache. The rows that changed are
+listed in `{{RERUN LIST}}`.
+
+## 42. A one-call baseline, and what it showed
+
+**Decided:** beside the no-model heuristics, a baseline that gives one model call everything a reader could take
+in at a glance (the alert, every deploy with its diff, log summaries with their ids, every metric per minute, the
+code) and asks for the same diagnosis the agent submits, verified the same way. If the agent is worth its loop, it
+should beat this.
+
+**Found:** for Sonnet 5.5 it mostly does not. One call solves 24 of 30 minefield cases and 18 of 24 expert ones,
+against the agent's 70 of 90 and 17 of 24. For Haiku the loop matters: 17 of 30 against 72 of 90 on minefield,
+and 25 of 42 against 41 of 42 on core. The agent's case rests on the weaker model and on reading only what it
+needs, not on Sonnet's accuracy. The brief first crashed on eight expert incidents whose platform events alone ran
+to about 460,000 characters; those events are now summarised by kind when, and only when, listing them would
+overflow, so every brief that fitted is unchanged.

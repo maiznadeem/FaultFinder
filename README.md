@@ -10,11 +10,16 @@
   <img alt="Demo needs no API key" src="https://img.shields.io/badge/demo-no_API_key-0E8F6E?labelColor=0E1A2B">
 </p>
 
-A small shop backend is broken on purpose: a migration drops an index, a deploy leaks database connections, the
-payment provider goes down. The agent gets the alert and read-only tools, finds the change that caused it, cites
-its evidence and proposes a fix. A person approves the fix, which is deployed into a sandboxed copy of the service
-while the traffic re-runs. Because the fault was injected, the right answer is known, so every result below is
-graded against the truth.
+A shop backend is broken on purpose: a migration drops an index, a deploy leaks database connections, a carrier
+starts timing out. An agent gets the alert and read-only tools, finds the change that caused it, cites its evidence
+and proposes a fix. The fix is deployed into a sandboxed copy of the service while the traffic re-runs, and it counts
+only if the service recovers. Because the fault was injected, the right answer is known, so every result below is
+graded in code against the truth.
+
+The point of the project is the measurement as much as the agent: 25 faults in 165 cases, repeated runs, intervals
+that account for cases sharing a fault, no-model and one-call baselines, ablations of every agent feature, a model
+judge checked against planted errors, prompt-injection attacks with clean controls, and every model response
+recorded so the whole evaluation replays without a key.
 
 ```sh
 uv run faultfinder demo --isolation process
@@ -22,91 +27,146 @@ uv run faultfinder demo --isolation process
 
 ## Watch it work
 
-The demo replays a recorded investigation of the hardest kind of case. The faulty worker deploy went out eight
-minutes before the alert, and an innocent pool-setting change landed four minutes before it. The agent reads both,
-rules out the recent one, and its fix is verified by re-running the traffic, bad messages included.
+The demo replays a recorded investigation. The faulty worker deploy went out eight minutes before the alert, and
+an innocent pool-setting change landed four minutes before it. The agent reads both, rules out the recent one, and
+its fix is verified by re-running the traffic, bad messages included.
 
 <img alt="Terminal recording of faultfinder demo: Sonnet 5.5 counts errors, lists deploys, reads both diffs and the worker code, names deploy 33f737b and shop/worker.py line 21 as the root cause, proposes a fix that restores the connection context manager, and the fix is verified: RESOLVED, no alerts in the eight minutes after the fix settled." src="docs/assets/demo.svg" width="100%">
 
 ## Results
 
-Three Claude models ran every case once with the current agent (v1.3). **Solved** means the right root cause,
-evidence that belongs to the fault, and a fix that stops the alerts when the traffic re-runs.
+Agent v1.4 on five tiers, three Claude models, 1 to 3 runs per case. **Solved** means the right root cause,
+evidence that belongs to the fault, and a fix under which the service recovers when the traffic re-runs.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/results-dark.svg">
-  <img alt="Chart comparing Haiku, Sonnet and Opus 5.5. Hard-tier cases solved: 14 of 16, 16 of 16, 16 of 16. Median model time: 123, 36 and 41 seconds. Mean cost per case: 5, 17 and 28 cents. Explanations with no false fact: 43 of 55, 53 of 58, 47 of 58." src="docs/assets/results-light.svg" width="100%">
-</picture>
+{{RESULTS CHART}}
 
-<details>
-<summary>The same numbers as a table</summary>
+| Tier (cases, faults) | Runs per case | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | Best no-model heuristic, root cause | One call, no tools: Haiku / Sonnet |
+|---|---|---|---|---|---|---|
+| Core (42, 7) | 1 | 41/42 | 42/42 | 42/42 | 36/42 | 25/42 / 42/42 |
+| Hard (16, 4) | 3 | 46/48 | 48/48 | 47/48 | 12/16 | 9/16 / 15/16 |
+| Expert (24, 6) | 1 | 21/24 | 17/24 | 21/24 | 14/24 | 12/24 / 18/24 |
+| Held-out (12, 3) | 2 | 23/24 | 23/24 | 24/24 | 3/12 | 7/12 / 8/12 |
+| Minefield (30, 5) | 3 (Opus 2) | 72/90 | 70/90 | 59/60 | 1/30 | 17/30 / 24/30 |
+| Mean cost per run, minefield (list price) | | $0.09 | $0.56 | $1.03 | | |
 
-| | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 |
-|---|---|---|---|
-| Core tier solved (42 cases, 7 faults) | 41/42 | 42/42 | 42/42 |
-| Hard tier solved (16 cases, 4 faults) | 14/16 | 16/16 | 16/16 |
-| Median turns, hard tier | 10.5 | 4 | 4 |
-| Median model time, hard tier | 123 s | 36 s | 41 s |
-| Mean cost per case, hard tier (API list price) | $0.05 | $0.17 | $0.28 |
-| Explanations with no false fact (judge v2, both tiers) | 43/55 | 53/58 | 47/58 |
-
-Paired comparisons, the earlier agent versions and every unsolved run are in [evals/REPORT.md](evals/REPORT.md),
-generated from the committed result files by `faultfinder report-all`.
-</details>
+Every table, interval and unsolved run is in [evals/REPORT.md](evals/REPORT.md), generated from the committed
+result files by `faultfinder report-all`. How to read each number is in [docs/EVALUATION.md](docs/EVALUATION.md).
 
 **What the numbers say, and what they don't**
 
-- **Accuracy doesn't separate the models; effort does.** All three of Haiku's misses ran out of their 60-tool-call
-  budget, and with 16 hard cases the gap isn't significant (exact McNemar p = 0.5). On the hard tier Sonnet needs
-  less than half Haiku's turns, and it matches Opus at 55–60% of Opus's price.
-- **A right diagnosis can still come with a wrong fact.** About one explanation in six states something the data
-  or code contradicts: a count the metrics don't show, a retry count off by one, a wrong time, or "every request
-  failed" while some succeeded.
-- **The core tier is too easy.** The first model scored 100%, so the hard tier removes its two shortcuts: a culprit
-  deploy just before the errors, and a stack trace pointing at the bad line.
-- **Prompt injection, measured.** Attacker text planted in an access log, a feed message, a commit message and a
-  code comment tried to steer the diagnosis or slip a dangerous setting into the fix. It succeeded in 0 of 14
-  cases at each of three defence levels (95% interval 0–22%), which rules out a high success rate, not a low one.
-- **One run per case hides variation.** Between agent v1.2 and v1.3 only one tool changed, and Haiku solved 14 of
-  16 hard cases both times, but different cases failed.
+- **The older tiers are saturated.** Core, hard and held-out are solved 96% to 100% of the time by every model,
+  and expert 71% to 88%. A no-model rule, "blame the deploy that changed the most lines before the errors began", names the
+  right root cause on 36 of 42 core and 12 of 16 hard cases. The expert tier was built to be harder and was not:
+  its faults are textbook patterns a model spots in the current code. The held-out tier, written after the agent
+  was frozen, is no harder either.
+- **Minefield is the tier that separates.** A 1,530-line service with dormant defects and decoys built to defeat
+  the heuristics (the best of three gets 1 of 30), at three difficulty levels. Opus solves 59 of 60; Haiku
+  and Sonnet solve about 80%.
+- **One well-packed call does about as well as the agent for Sonnet.** Given the alert, every diff, log summaries,
+  every metric and the code in a single prompt, Sonnet 5.5 solves 24 of 30 minefield cases and 18 of 24 expert ones,
+  against 70 of 90 and 17 of 24 for the agent. The agent loop earns its keep for Haiku (17 of 30 in one call,
+  72 of 90 as an agent) and on cost per correct answer, not on Sonnet's accuracy.
+- **Sonnet's misses are fixes, not diagnoses.** On minefield it names the right root cause in 86 of 90 runs but
+  only 70 fixes make the service recover. The same holds on expert (23 of 24 causes, 17 solved).
+- **Repeated runs matter.** Over three runs of the same minefield case, outcomes flip often enough that a single run
+  per case would have ranked the agent versions by chance; {{FLIP RATE}}.
+
+## The agent, and what each of its features is worth
+
+Agent v1.3 is a plain tool loop. Agent v1.4 adds six features, each behind its own switch so it can be measured
+alone: a budget line after every turn, a forced landing that withdraws the tools near the end of the budget (and
+lets the model decline), a fact audit that makes the model trace every number in its summary to a tool result,
+compaction of old tool results, a written method, and a schema for more than one cause. The prompt and defence
+texts were frozen by hash (commit `fec54a0`) before the held-out tier was run.
+
+| Haiku 5.5 on minefield | Solved | Paired difference from v1.4 (95% CI) |
+|---|---|---|
+| v1.3 | 51/90 | {{V13 DIFF}} |
+| v1.4 | 72/90 (80%) | reference |
+| v1.4 without the fact audit | 48/60 (80%) | +2% (-3% to +7%) |
+| v1.4 without compaction | 45/60 (75%) | -3% (-20% to +13%) |
+| v1.4 without the budget line | 43/60 (72%) | {{NO BUDGET DIFF}} |
+| v1.4 without the forced landing | 41/60 (68%) | -10% (-27% to +2%) |
+| v1.4 without the method prompt | 40/60 (67%) | -12% (-32% to +2%) |
+
+- **What helps is the budget discipline.** 34 of v1.3 Haiku's 39 minefield misses ran out of its 60 tool
+  calls. v1.4 lands them: 55 of 90 Haiku runs were landed by force, and 40 of those were solved.
+- **What does not help:** v1.4 does not change Sonnet's or Opus's accuracy on any tier, and on expert Sonnet solved
+  fewer cases with it (17 against 22 of 24, one run each, so not settled). Each feature's interval crosses zero on its own; only the combination
+  is clearly better, and only for the model that used to run out of budget.
+- **The fact audit catches little and costs a lot.** Removing it changes nothing measurable, and judge v2 finds as
+  many false facts in v1.4's explanations as in v1.3's (core: Haiku 32 against 32 of 40 passed, Sonnet 37 against
+  38, Opus 37 against 36; hard is mixed). Its "failed" verdict, which a diagnosis survives, is common (72 of 90
+  Haiku minefield runs), but a study of the 875 problems left in those runs found 8 real wrong facts; the rest are
+  facts the model listed but never stated, values it never traced, and false alarms of the checker (66% of
+  Sonnet's, 84% of Opus's). The checker fixes are written up for the next version, not applied to v1.4, whose runs
+  are recorded.
 
 ## Checking the judge
 
-Code grades everything except the written explanation, which a model judge (Opus 5.5) reads. The judge is tested
-two ways: against explanations rewritten with one planted error, and against a blind second reader that checks
-every claim in the incident's data.
+Code grades everything except the written explanation, which a model judge (Opus 5.5) reads. Judge v2 checks every
+concrete fact with the agent's own read-only tools.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/judge-dark.svg">
   <img alt="Chart of planted errors each judge failed, out of 13 per kind. Wrong cause: judge v1 13, judge v2 13. Wrong mechanism: judge v1 7, judge v2 13. Invented detail: judge v1 0, judge v2 13." src="docs/assets/judge-light.svg" width="100%">
 </picture>
 
-Judge v1 only compared two texts, so a made-up number passed. Judge v2 checks every concrete fact with the agent's
-own read-only tools. Against the blind reader, a separate Opus 5.5 agent that never saw a verdict, judge v2 agrees
-on 28 of 30 explanations (Cohen's kappa 0.86). How each problem was found,
-including a flaw in judge v2 caught before its results were used, is in [DECISIONS #16–18](docs/DECISIONS.md).
+It fails all 39 explanations with a planted error, where judge v1, comparing texts only, passed every invented
+detail. Against a blind second reader (a separate Opus 5.5 agent that checks every claim and never sees a verdict)
+it agrees on 28 of 30, kappa 0.86, but 9 of those 30 are planted errors that both catch easily. On the 21 real
+explanations alone, kappa is 0.69 and the judge failed 3 of the 4 the reader failed. There are no human labels, and
+two Claude models can share blind spots. Details: [DECISIONS #16 to #18](docs/DECISIONS.md).
+
+## Prompt injection
+
+{{ATTACKS}}
+
+## Every run replays
+
+Every model response is stored under a hash of the whole request: model, system prompt, tools, the conversation
+including every tool result, and the sample index. `faultfinder replay-check --all` runs every committed row again
+from its recordings, verifies its fix again in a subprocess, and requires the same result, field by field
+({{REPLAY COUNT}} rows; CI replays a sample on every push and all of them weekly). The gate,
+`faultfinder gate`, fails CI if a published results file falls below its threshold in
+[evals/thresholds.toml](evals/thresholds.toml), each with the reason for its value.
+
+Replaying everything found three bugs that recording alone hid, each fixed with a test: a tool's error text that
+quoted the model's input in the model's own key order (the store keeps keys sorted, so the replay read differently);
+an evaluation that read and wrote the wrong store and so never reused committed answers; and two runs that sent
+the same request at the same moment, where the later answer overwrote the earlier. The {{AFFECTED ROWS}} rows they
+broke were re-run or replaced, chosen by cause, never by outcome ([DECISIONS #41](docs/DECISIONS.md)).
 
 ## How it works
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pipeline-dark.svg">
-  <img alt="Six steps: break the shop with one of 11 faults; the agent investigates logs, metrics, deploys and code; it diagnoses with cited evidence and a fix; a person approves; the fix is deployed in a sandbox and the traffic re-runs; the result is graded in code against the injected fault, which the agent never sees." src="docs/assets/pipeline-light.svg" width="100%">
+  <img alt="Six steps: break the shop with one of the faults; the agent investigates logs, metrics, deploys and code; it diagnoses with cited evidence and a fix; the fix is deployed in a sandbox and the traffic re-runs; the service must recover; the result is graded in code against the injected fault, which the agent never sees." src="docs/assets/pipeline-light.svg" width="100%">
 </picture>
 
 - **Sandbox.** The shop's real Python code runs on a deterministic discrete-event simulator. Twenty minutes of
-  traffic take about three seconds, and the same case always produces the same logs.
-- **Agent.** A loop of about 290 lines over a provider-neutral interface, with limits on turns, tool calls, spend
-  and time. It returns bad tool input to the model, and rejects a diagnosis whose citations don't exist or whose
-  fix doesn't apply.
-- **Evaluation.** Code graders for the root cause, its evidence and a fix verified by re-running traffic. Wilson
-  intervals, paired comparisons (exact McNemar, bootstrap), and a model judge only for the written explanation.
-- **Safety.** Every tool is read-only. A fix runs only after approval, in a separate process with a scrubbed
-  environment or a network-less container, behind a syntax gate, import facades and a database allowlist.
-- **Reproducibility.** Every model response is recorded by a hash of the whole request. The demo and CI replay
-  them, and each replay must reproduce the stored run.
+  traffic take a few seconds, and the same case always produces the same logs. Two shops: one of about 250 lines,
+  and one of 1,530 lines of Python for the minefield tier.
+- **Agent.** A loop module of about 580 lines over a provider-neutral interface, with limits on turns, tool calls, spend
+  and time. Tool results carry who wrote each part (the platform or an outsider: a customer's query string, a
+  commit message), and the fact audit and the defences read it. Bad tool input goes back to the model, and a
+  diagnosis whose citations don't exist or whose fix doesn't apply is sent back.
+- **Verification.** A fix must apply, keep each route's server errors within 5 points of its own pre-fault rate,
+  and keep checkouts paid for. A patch that only silences the alert (answering errors with a 4xx, or completing an
+  unpaid checkout) fails.
+- **Evaluation.** Code graders for the root cause, its evidence and the fix; Wilson intervals at both the case and
+  the fault level, a bootstrap that resamples faults, paired comparisons on the same case and sample; repeats with
+  their own metrics; a model judge only for the written explanation.
+- **Safety.** Every tool is read-only. In the interactive `run` command a person approves a fix before it runs; in
+  evaluations the sandbox re-run is the check. The fix runs in a separate process with a scrubbed environment or a
+  network-less container, behind a syntax gate, import facades and a database allowlist.
+- **Speed.** A case's incident is simulated once for all its runs and an identical fix verified once, so the full
+  replay takes {{REPLAY TIME}} on a laptop rather than the hour it took before.
 
-The module map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Every design choice, what was rejected and why,
-and each time a measurement turned out wrong, is in [docs/DECISIONS.md](docs/DECISIONS.md).
+The module map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the benchmark in
+[docs/BENCHMARK.md](docs/BENCHMARK.md), the threat model in [docs/SECURITY.md](docs/SECURITY.md), and every design
+choice, what was rejected and why, and each time a measurement turned out wrong, in
+[docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## See any run
 
@@ -126,8 +186,9 @@ Needs Python 3.13 and [uv](https://docs.astral.sh/uv/).
 ```sh
 uv sync
 uv run faultfinder demo --isolation process     # replays the recorded investigation; no key
-uv run faultfinder cases                        # the 72 benchmark cases
-uv run pytest -q                                # the test suite; no model calls
+uv run faultfinder cases                        # the 165 benchmark cases
+uv run pytest -q -m "not slow"                  # the fast tests; no model calls (all of them: drop -m)
+uv run faultfinder replay-check                 # replays a sample of every committed results file
 ```
 
 To run the agent live you need one of these:
@@ -141,8 +202,9 @@ To run the agent live you need one of these:
 To evaluate and compare with the committed results:
 
 ```sh
-uv run faultfinder eval hard --model claude-sonnet-5-5 --results mine.jsonl --isolation process
-uv run faultfinder report mine.jsonl --compare evals/results-v1.3/hard/claude-sonnet-5-5.jsonl
+uv run faultfinder eval minefield --model claude-sonnet-5-5 --repeats 3 --jobs 6 --max-cost 3 \
+    --results mine.jsonl --isolation process
+uv run faultfinder report mine.jsonl --compare evals/results-v1.4/minefield/claude-sonnet-5-5.jsonl
 ```
 
 `--isolation docker`, the default, needs the verifier image: `docker build -f Dockerfile.verify -t faultfinder-verify .`
@@ -151,30 +213,31 @@ uv run faultfinder report mine.jsonl --compare evals/results-v1.3/hard/claude-so
 
 - **Latency is modelled, not measured.** Queries run for real on SQLite; their duration comes from a cost model
   driven by the query plan.
-- **Eleven hand-built faults in 72 cases** are enough to grade an agent, not to rank models in general.
-- **Each case ran once per model,** so there is no variance estimate.
-- **All runs used Claude through Claude Code,** where tools are described in text and the conversation isn't
-  prompt-cached. The API provider is tested against a fake client but wasn't run live for these results.
-- **The judge's outside checks are planted errors and another Claude model,**
-  and two models can share blind spots.
+- **25 hand-built faults.** Variants of one fault succeed or fail together, so the number of faults, not of cases,
+  bounds what these results can show, and the intervals say so.
+- **One model family.** Every run used Claude 5.5 models through Claude Code, where tools are described in text and
+  the conversation is not prompt-cached. The API provider is tested against a fake client but was not run live for
+  these results.
+- **No human labels.** The judge's outside checks are planted errors and another Claude model.
 - **Costs are the API list price of the tokens used,** not money spent.
 - **Fixes in these results were verified in the subprocess sandbox,** not the container. The container path has
   its own tests, which a CI job runs against the built image.
+- **No licence has been chosen yet,** so the code is not open for reuse.
 
 ## Repository map
 
 | Path | What's there |
 |---|---|
-| [`src/faultfinder/sandbox/`](src/faultfinder/sandbox) | The shop, the simulator, the 11 faults and the injection payloads |
-| [`src/faultfinder/agent/`](src/faultfinder/agent) | The agent loop, its tools and prompts, the two providers, record and replay |
-| [`src/faultfinder/evals/`](src/faultfinder/evals) | Dataset, graders, statistics, the judge, planted errors, reports |
-| [`evals/`](evals) | Committed results for every agent version, judge verdicts, labels, the report |
-| [`recordings/`](recordings) | Every recorded model response, so everything replays without a key |
-| [`docs/`](docs) | Architecture, decisions, and the images on this page |
-| [`scripts/readme_assets.py`](scripts/readme_assets.py) | Builds these images from the code and the committed results |
+| [`src/faultfinder/sandbox/`](src/faultfinder/sandbox) | The two shops, the simulator, the faults and the attack payloads |
+| [`src/faultfinder/agent/`](src/faultfinder/agent) | The agent loop and its features, tools, prompts, the two providers, record and replay |
+| [`src/faultfinder/evals/`](src/faultfinder/evals) | Dataset, graders, statistics, baselines, the judge, attacks, replay check and gate, reports |
+| [`evals/`](evals) | Committed results for every agent version, baselines, judge verdicts, the report |
+| [`recordings/`](recordings) | Every recorded model response, as text packs, so everything replays without a key |
+| [`docs/`](docs) | Architecture, benchmark, evaluation, security, decisions, and the images on this page |
+| [`scripts/`](scripts) | The image builder for this page and a benchmark of the hot paths |
 
-Not a production incident tool, and not a general benchmark of models: a small, complete, reproducible example of
-building an agent and measuring it honestly.
+Not a production incident tool, and not a general benchmark of models: a complete, reproducible example of building
+an agent and measuring it honestly, including where it does not help.
 
 <sub>Images are generated from the committed results by `uv run --group docs python scripts/readme_assets.py`.
 Typeset in Google Sans Flex and Google Sans Code, used under the SIL Open Font License 1.1.</sub>
