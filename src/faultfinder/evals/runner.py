@@ -23,6 +23,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field, SerializeAsAny, field_validator, model_validator
 
 from faultfinder import atomic
+from faultfinder.agent.audit import AuditStats
 from faultfinder.agent.loop import AgentConfig, RunResult, run_agent
 from faultfinder.agent.model import Provider
 from faultfinder.agent.store import ResponseStore, StoredProvider
@@ -65,6 +66,9 @@ class CaseResult(BaseModel):
     sample: int = 0  # which repeat of this case and agent; files written before repeats hold sample 0 only
     config: AgentConfig | None = None  # the agent that ran; None only for an older row whose ``agent`` does not parse
     fix_applied: bool | None = None  # did the proposed fix apply to the deployed code; None if it was not verified
+    forced_landing: bool = False  # agent v1.4: the tools were withdrawn at the budget reserve before the end
+    audit: AuditStats | None = None  # agent v1.4: what the fact audit found and cost; None without a submission
+    compacted_results: int = 0  # agent v1.4: tool results shortened to a stub to save context
     live_cost_usd: float = Field(default=0.0, exclude=True)  # what this invocation paid; not stored
 
     @field_validator("diagnosis", mode="before")
@@ -106,6 +110,9 @@ def save_run(run_dir: Path, case: Case, config: AgentConfig, result: RunResult, 
         "cost_usd": result.cost_usd,
         "wall_s": result.wall_s,
         "diagnosis": result.diagnosis.model_dump(mode="json") if result.diagnosis else None,
+        "forced_landing": result.forced_landing,
+        "audit": result.audit.model_dump() if result.audit else None,
+        "compacted_results": result.compacted_results,
         "verdict": verdict.model_dump() if verdict else None,
         "messages": [m.model_dump(mode="json") for m in result.messages],
     }
@@ -153,6 +160,9 @@ def run_case(
         sample=sample,
         config=config,
         fix_applied=verdict.applied if verdict else None,
+        forced_landing=result.forced_landing,
+        audit=result.audit,
+        compacted_results=result.compacted_results,
         live_cost_usd=result.live_cost_usd,
     )
 

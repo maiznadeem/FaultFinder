@@ -16,6 +16,7 @@ from faultfinder.cli.common import (
     add_agent_options,
     add_cases_argument,
     add_run_options,
+    add_version_options,
     agent_config,
     choose_cases,
     provider,
@@ -50,6 +51,13 @@ def _show_diagnosis(result: RunResult) -> None:
         f"\nStatus: {result.status} ({result.detail}). {result.turns} turns, {result.tool_calls} tool calls, "
         f"{result.model_s:.0f} s of model time, ${result.cost_usd:.4f} at API list price."
     )
+    if result.forced_landing:
+        print("The budget ran low, so the tools were withdrawn and an answer was asked for.")
+    if (audit := result.audit) is not None:
+        print(
+            f"Fact audit {audit.outcome}: {audit.facts_claimed} facts traced, {audit.facts_failed} problems found, "
+            f"{audit.facts_failed_final} left; {audit.turns} extra turns."
+        )
     d = result.diagnosis
     if d is None:
         return
@@ -116,6 +124,7 @@ def _run_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--recordings", default=None)
     p.add_argument("--yes", action="store_true", help="approve the proposed fix without asking")
     add_agent_options(p)
+    add_version_options(p)
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -139,6 +148,7 @@ def _eval_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--repeats", type=int, default=1, help="run each case this many times (samples 0 to K-1)")
     p.add_argument("--jobs", type=int, default=1, help="run this many cases at once")
     add_agent_options(p)
+    add_version_options(p)
 
 
 def _eval(args: argparse.Namespace) -> int:
@@ -157,8 +167,10 @@ def _eval(args: argparse.Namespace) -> int:
 
     def progress(r: CaseResult) -> None:
         mark = "SOLVED" if r.solved else "failed"
+        extra = " landed" * r.forced_landing + (f" audit {r.audit.outcome}" if r.audit else "")
         print(
-            f"  {run_dir_name(r.case_id, r.sample):32s} {mark:7s} {r.status:16s} turns {r.turns:2d}  ${r.cost_usd:.4f}"
+            f"  {run_dir_name(r.case_id, r.sample):32s} {mark:7s} {r.status:16s} turns {r.turns:2d}  "
+            f"${r.cost_usd:.4f}{extra}"
         )
 
     try:

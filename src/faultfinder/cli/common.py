@@ -11,7 +11,7 @@ from pathlib import Path
 
 from faultfinder.agent.anthropic_provider import AnthropicProvider
 from faultfinder.agent.claude_code_provider import ClaudeCodeProvider, ClaudeCodeUnavailable
-from faultfinder.agent.loop import AgentConfig, Limits
+from faultfinder.agent.loop import FEATURES, LOOP_VERSION, AgentConfig, Limits
 from faultfinder.agent.model import Provider
 from faultfinder.agent.pricing import PRICES
 from faultfinder.agent.prompts import Defence
@@ -95,8 +95,41 @@ def provider(mode: Mode, recordings: Path | None, kind: str = "claude-code") -> 
 
 
 def agent_config(args: argparse.Namespace) -> AgentConfig:
+    """The agent the options describe. Without ``--loop-version`` (the demo), the recorded v1.3."""
     defence: Defence = getattr(args, "defence", "prompt")
-    return AgentConfig(model=args.model, effort=args.effort, limits=Limits(max_cost_usd=args.max_cost), defence=defence)
+    config = AgentConfig(
+        model=args.model,
+        effort=args.effort,
+        limits=Limits(max_cost_usd=args.max_cost),
+        defence=defence,
+        loop_version=getattr(args, "loop_version", 3),
+    )
+    without = [name.strip() for name in getattr(args, "without", "").split(",") if name.strip()]
+    if not without:
+        return config
+    if config.loop_version < 4:
+        sys.exit("--without needs --loop-version 4: older agents have no features to switch off.")
+    try:
+        return config.without(without)
+    except ValueError as exc:
+        sys.exit(str(exc))
+
+
+def add_version_options(p: argparse.ArgumentParser) -> None:
+    """Which agent version runs, and which of v1.4's features it runs without (for ablations)."""
+    p.add_argument(
+        "--loop-version",
+        type=int,
+        choices=range(1, LOOP_VERSION + 1),
+        default=3,
+        help=f"agent v1.N; 3 is what the committed results used, {LOOP_VERSION} is the newest",
+    )
+    p.add_argument(
+        "--without",
+        default="",
+        metavar="FEATURE,...",
+        help="switch off v1.4 features: " + "; ".join(f"{name} ({text})" for name, text in FEATURES.items()),
+    )
 
 
 def add_agent_options(p: argparse.ArgumentParser) -> None:
