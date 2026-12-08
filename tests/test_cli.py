@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -261,3 +262,24 @@ def test_the_demo_replays_from_the_packaged_recordings(tmp_path: Path, capsys: p
     out = capsys.readouterr().out
     assert "Status: diagnosed" in out
     assert "not approved" in out  # no terminal to ask in, so the fix is shown but not deployed
+
+
+def test_eval_reads_the_committed_per_model_store_and_keeps_each_results_files_traces_apart(
+    recordings: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without --recordings an evaluation uses recordings/eval/<model>, where the committed packs and replay-check
+    are, so it replays what is committed instead of calling the model again; and two results files of one model
+    (two agent versions, say) no longer write their traces into one directory."""
+    shutil.copytree(recordings, tmp_path / "recordings" / "eval" / AgentConfig().model)
+    monkeypatch.chdir(tmp_path)
+    for version_dir in ("results-v1.3", "results-v1.3-again"):
+        results = Path("evals") / version_dir / "core" / f"{AgentConfig().model}.jsonl"
+        args = ["eval", CASE, "--mode", "replay", "--loop-version", "3", "--results", str(results),
+                "--isolation", "process"]  # fmt: skip
+        assert main(args) == 0
+        assert [r.status for r in load_results(results)] == ["diagnosed"]
+    traces = sorted(p.relative_to("runs").as_posix() for p in Path("runs").rglob("trace.jsonl"))
+    assert traces == [
+        f"results-v1.3-again/core/{AgentConfig().model}/{CASE}/trace.jsonl",
+        f"results-v1.3/core/{AgentConfig().model}/{CASE}/trace.jsonl",
+    ]

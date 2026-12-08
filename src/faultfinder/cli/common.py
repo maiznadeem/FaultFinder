@@ -64,7 +64,7 @@ def add_cases_argument(p: argparse.ArgumentParser) -> None:
     )
 
 
-def add_run_options(p: argparse.ArgumentParser, recordings: str) -> None:
+def add_run_options(p: argparse.ArgumentParser, recordings: str | None) -> None:
     """Options shared by commands that call a model over many cases and append to a results file."""
     p.add_argument("--results", required=True, help="JSON Lines file to append to")
     p.add_argument(
@@ -74,7 +74,11 @@ def add_run_options(p: argparse.ArgumentParser, recordings: str) -> None:
         "a decline, a refusal or a spent budget is a result and is kept",
     )
     p.add_argument("--mode", choices=MODES, default="cache")
-    p.add_argument("--recordings", default=recordings)
+    p.add_argument(
+        "--recordings",
+        default=recordings,
+        help="response store" + (f" (default {recordings})" if recordings else " (default recordings/eval/<model>)"),
+    )
     p.add_argument(
         "--budget",
         type=float,

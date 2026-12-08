@@ -42,6 +42,7 @@ from faultfinder.viewer import view
 # Shipped inside the package, so the demo never reads recordings from whatever directory it runs in.
 DEMO_MODEL = "claude-sonnet-5-5"
 DEMO_RECORDINGS = Path(__file__).parents[1] / "demo_recordings"
+EVAL_RECORDINGS = Path("recordings/eval")  # one directory per model, as committed
 
 
 def _print_event(kind: str, data: dict[str, object]) -> None:
@@ -155,7 +156,7 @@ def _demo(args: argparse.Namespace) -> int:
 def _eval_arguments(p: argparse.ArgumentParser) -> None:
     add_cases_argument(p)
     p.add_argument("--defence", choices=["none", "prompt", "spotlight"], default="prompt")
-    add_run_options(p, "recordings/eval")
+    add_run_options(p, None)
     p.add_argument("--repeats", type=int, default=1, help="run each case this many times (samples 0 to K-1)")
     p.add_argument("--jobs", type=int, default=1, help="run this many cases at once")
     add_agent_options(p)
@@ -188,11 +189,11 @@ def _eval(args: argparse.Namespace) -> int:
     try:
         run_suite(
             chosen,
-            provider(args.mode, Path(args.recordings), args.provider),
+            provider(args.mode, eval_recordings(args.recordings, config), args.provider),
             config,
             isolation=args.isolation,
             results_path=results_path,
-            runs_dir=Path(args.runs) / results_path.stem,
+            runs_dir=runs_dir_for(Path(args.runs), results_path),
             budget_usd=args.budget,
             repeats=args.repeats,
             jobs=args.jobs,
@@ -204,6 +205,23 @@ def _eval(args: argparse.Namespace) -> int:
     print("\n".join(report.summary(load_results(results_path))))
     print(tally.summary(results_path), flush=True)
     return 0
+
+
+def eval_recordings(given: str | None, config: AgentConfig) -> Path:
+    """Where an evaluation reads and writes responses: ``--recordings`` if given, else ``recordings/eval/<model>``.
+
+    The committed responses are kept per model, and replay-check and backfill read them there. An evaluation that
+    wrote to the shared root instead would neither reuse them nor leave its own where replay-check looks.
+    """
+    return Path(given) if given else EVAL_RECORDINGS / config.model
+
+
+def runs_dir_for(runs: Path, results_path: Path) -> Path:
+    """One trace directory per results file: ``runs/<version dir>/<tier>/<model>``.
+
+    Named by the results file's stem alone, the traces of two versions or tiers of one model overwrote each other.
+    """
+    return runs.joinpath(*results_path.with_suffix("").parts[-3:])
 
 
 def limits_text(config: AgentConfig) -> str:
