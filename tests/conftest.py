@@ -27,6 +27,16 @@ def bundle_case() -> tuple[Scenario, Incident, GroundTruth]:
     return _bundle_case()
 
 
+@cache
+def run_benchmark_case(case_id: str) -> tuple[Scenario, Incident, GroundTruth]:
+    """A benchmark case, simulated once per test session however many tests use it."""
+    from faultfinder.evals import dataset  # noqa: PLC0415  (keeps conftest import-light for every test module)
+
+    scenario = build(dataset.by_id()[case_id])
+    incident, truth = scenario.run()
+    return scenario, incident, truth
+
+
 def reply(*blocks: Block, stop: StopReason = "tool_use", usage: Usage | None = None) -> ModelResponse:
     return ModelResponse(
         id="msg_test",
