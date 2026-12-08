@@ -1,51 +1,118 @@
+# What gates a merge (every pull request and every push to main):
+#   lint     uv.lock is current; ruff format and lint; mypy --strict
+#   fast     the tests not marked slow, on Linux and on Windows
+#   replay   committed results replayed from their recordings must come out the same, and the published results
+#            must meet evals/thresholds.toml
+#   docker   the fix verifier's Docker sandbox works
+# On main only:
+#   full     every test, in parallel, with branch coverage and its floor (fail_under in pyproject.toml)
+# Weekly and by hand: replay every committed row, not a sample.
+# No job calls a model: agent runs replay recorded answers, so CI needs no key and costs nothing.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
+env:
+  UV_VERSION: "0.12.5"
+
 jobs:
   lint:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: "0.12.5"
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv lock --check
       - run: uv sync --all-extras --locked
       - run: uv run ruff format --check src tests scripts
       - run: uv run ruff check src tests scripts
       - run: uv run mypy
 
-  test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+  fast:
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: "0.12.5"
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          cache-python: true
       - run: uv sync --all-extras --locked
-      # No model is called: agent runs replay recorded answers, so CI needs no key and costs nothing.
-      - run: uv run pytest -q
+      - run: uv run pytest -q -m "not slow" -n auto
 
-  docker-verifier:
+  full:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --all-extras --locked
+      # The floor is fail_under in pyproject.toml; the report lists every file below 100% with its missed lines.
+      - run: uv run pytest -q -n auto --cov
+
+  replay:
+    runs-on: ubuntu-24.04
+    # The sample takes about 5 minutes; replaying every row (weekly) about an hour.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --all-extras --locked
+      - name: Gate the published results
+        if: github.event_name != 'schedule'
+        run: uv run python -m faultfinder.evals.replay_check gate
+      - name: Replay a stratified sample of every committed results file
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        run: uv run python -m faultfinder.evals.replay_check --jobs 4
+      - name: Replay every committed row
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: uv run python -m faultfinder.evals.replay_check --all --jobs 4
+
+  docker:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: "0.12.5"
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
       - run: uv sync --all-extras --locked
       - run: docker build -f Dockerfile.verify -t faultfinder-verify:latest .
       - run: uv run pytest -q tests/test_verify.py
