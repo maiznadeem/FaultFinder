@@ -209,7 +209,7 @@ One run per attack, so each count of 0 of 27 still allows up to 13% (exact 95% i
 Every model response is stored under a hash of the whole request: model, system prompt, tools, the conversation
 including every tool result, and the sample index. `faultfinder replay-check --all` runs every committed row again
 from its recordings, verifies its fix again in a subprocess, and requires the same result, field by field
-(2,450 rows; CI replays a sample on every push and all of them weekly). The gate,
+(2,630 rows; CI replays a sample on every push and all of them weekly). The gate,
 `faultfinder gate`, fails CI if the published results directory falls below a threshold in
 [evals/thresholds.toml](evals/thresholds.toml), each with the reason for its value.
 
@@ -244,8 +244,8 @@ broke, 16 were dropped (duplicates of committed rows) and 11 run again, chosen b
   evaluations the sandbox re-run is the check. The fix runs in a separate process with a scrubbed environment or a
   network-less container, behind a syntax gate, import facades and a database allowlist.
 - **Speed.** A case's incident is simulated once for all its runs and an identical fix verified once. Replaying
-  all 2,450 committed rows takes about 23 minutes with 8 workers on a 24-core desktop; before this change the 606
-  rows that existed then took about 27.
+  the 2,450 rows committed before agent v1.5 took about 23 minutes with 8 workers on a 24-core desktop; before this
+  change the 606 rows that existed then took about 27.
 
 The module map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the benchmark in
 [docs/BENCHMARK.md](docs/BENCHMARK.md), the threat model in [docs/SECURITY.md](docs/SECURITY.md), and every design
