@@ -9,7 +9,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from faultfinder.agent.loop import FEATURES, LOOP_VERSION, AgentConfig, Limits
+from faultfinder.agent.loop import FEATURES, LOOP_VERSION, NEWEST_LOOP_VERSION, AgentConfig, Limits
 from faultfinder.agent.model import Provider
 from faultfinder.agent.pricing import PRICES
 from faultfinder.agent.prompts import Defence
@@ -128,7 +128,7 @@ def agent_config(args: argparse.Namespace) -> AgentConfig:
     if not without:
         return config
     if config.loop_version < 4:
-        sys.exit("--without needs --loop-version 4: older agents have no features to switch off.")
+        sys.exit("--without needs --loop-version 4 or later: older agents have no features to switch off.")
     try:
         return config.without(without)
     except ValueError as exc:
@@ -136,19 +136,21 @@ def agent_config(args: argparse.Namespace) -> AgentConfig:
 
 
 def add_version_options(p: argparse.ArgumentParser) -> None:
-    """Which agent version runs, and which of v1.4's features it runs without (for ablations)."""
+    """Which agent version runs, and which of its features (from v1.4) it runs without (for ablations)."""
     p.add_argument(
         "--loop-version",
         type=int,
-        choices=range(1, LOOP_VERSION + 1),
+        choices=range(1, NEWEST_LOOP_VERSION + 1),
         default=LOOP_VERSION,
-        help=f"agent v1.N (default {LOOP_VERSION}, the final agent); 3 is what the v1.3 results used",
+        help=f"agent v1.N (default {LOOP_VERSION}, the published agent); 3 is what the v1.3 results used; 5 adds what "
+        "shop code can run to the prompt and verifies fixes where shop code may use a thread pool",
     )
     p.add_argument(
         "--without",
         default="",
         metavar="FEATURE,...",
-        help="switch off v1.4 features: " + "; ".join(f"{name} ({text})" for name, text in FEATURES.items()),
+        help="switch off features of v1.4 and later: "
+        + "; ".join(f"{name} ({text})" for name, text in FEATURES.items()),
     )
 
 

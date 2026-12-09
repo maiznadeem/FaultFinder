@@ -63,9 +63,15 @@ logger = logging.getLogger(__name__)
 
 
 LOOP_VERSION = 4
-"""1: citations checked before a diagnosis is accepted. 2: the proposed fix must also apply to the deployed code.
+"""The published agent, which the command line runs without ``--loop-version``.
+
+1: citations checked before a diagnosis is accepted. 2: the proposed fix must also apply to the deployed code.
 3: count_logs grouped by status counts requests, not lines (a failed request writes two lines).
-4: the features below, each switchable."""
+4: the features below, each switchable.
+5: version 4's features, plus a paragraph in the system prompt on what the shop's code can run
+(``prompts.SHOP_CODE``), and a proposed fix verified where that is true: shop code may use a thread pool
+(``WorldSpec.thread_pools``)."""
+NEWEST_LOOP_VERSION = 5
 
 Feature = Literal["audit", "budget", "compaction", "landing", "method_prompt", "multi_cause"]
 FEATURES: dict[Feature, str] = {
@@ -167,6 +173,12 @@ class AgentConfig:
 
     def has(self, feature: Feature) -> bool:
         return feature in (self.features or ())
+
+    @property
+    def thread_pools(self) -> bool:
+        """Whether this agent's fixes are verified in a world where shop code may use a thread pool: from version 5,
+        whose prompt says it may (``WorldSpec.thread_pools``)."""
+        return self.loop_version >= 5
 
     @property
     def switched_off(self) -> tuple[Feature, ...]:
@@ -299,7 +311,7 @@ class _Run:
         )
         self.tools = self.toolset.specs()
         method = config.has("method_prompt")
-        self.system = prompts.system(config.defence, method=method, revised=method)
+        self.system = prompts.system(config.defence, method=method, revised=method, shop_code=config.loop_version >= 5)
         briefing = prompts.briefing(incident)
         if config.has("budget"):
             briefing += budget.opening(self.limits.max_tool_calls, self.limits.max_turns)
