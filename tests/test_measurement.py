@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import random
 
 import pytest
@@ -11,7 +12,15 @@ from hypothesis import strategies as st
 
 from faultfinder.evals import dataset, repeats, report, taxonomy
 from faultfinder.evals.runner import CaseResult
-from faultfinder.evals.stats import cluster_bootstrap, paired_bootstrap, wilson, wilson_rate
+from faultfinder.evals.stats import (
+    EXACT_UP_TO,
+    clopper_pearson,
+    cluster_bootstrap,
+    paired_bootstrap,
+    sign_flip_p,
+    wilson,
+    wilson_rate,
+)
 from faultfinder.evals.taxonomy import FailureClass, classify
 from faultfinder.sandbox.scenario import build
 
@@ -106,6 +115,53 @@ def test_wilson_rate_agrees_with_wilson_on_whole_counts() -> None:
 def test_an_empty_cluster_is_rejected() -> None:
     with pytest.raises(ValueError, match="at least one"):
         cluster_bootstrap([[1.0], []])
+    with pytest.raises(ValueError, match="at least one"):
+        sign_flip_p([[1.0], []])
+
+
+def test_the_sign_flip_test_cannot_go_below_two_patterns_in_two_to_the_k() -> None:
+    assert sign_flip_p([[1.0]] * 5) == 2 / 2**5 == 0.0625
+    assert sign_flip_p([[0.2], [0.9], [0.5], [0.1]]) == 2 / 2**4  # however the sizes differ, all one way is the floor
+    assert sign_flip_p([[1.0]]) == 1.0  # one fault can show nothing
+    assert sign_flip_p([]) == sign_flip_p([[0.0], [0.0]]) == 1.0
+
+
+def test_the_sign_flip_test_counts_every_pattern_at_least_as_extreme() -> None:
+    # Sums of +-1 over 5 faults; |sum| >= 3 needs 0, 1, 4 or 5 minus signs: 1 + 5 + 5 + 1 of 32 patterns.
+    assert sign_flip_p([[1.0], [1.0], [1.0], [1.0], [-1.0]]) == 12 / 32
+    # 3, 1, -1 total 3; of the eight totals +-5, +-3, +-3, +-1, six are at least 3 from zero.
+    assert sign_flip_p([[3.0], [1.0], [-1.0]]) == 6 / 8
+
+
+def test_the_sign_flip_test_weighs_each_fault_once_by_its_mean() -> None:
+    # Five cases up and one down: by cases a clear lean, by faults one up and one down, which is no evidence.
+    assert sign_flip_p([[1.0] * 5, [-1.0]]) == 1.0
+    assert sign_flip_p([[1.0, 0.0], [0.5]]) == 0.5  # means 0.5 and 0.5: all one way, the floor for 2 faults
+
+
+def test_above_the_exact_limit_the_sign_flip_test_samples_patterns_close_to_the_exact_answer() -> None:
+    means = [1.0] * 12 + [-1.0] * (EXACT_UP_TO + 1 - 12)
+    exact = sum(math.comb(len(means), j) for j in range(len(means) + 1) if abs(len(means) - 2 * j) >= 7) / 2 ** len(
+        means
+    )
+    sampled = sign_flip_p([[m] for m in means], rounds=20_000)
+    assert sampled == sign_flip_p([[m] for m in means], rounds=20_000)  # seeded
+    assert sampled == pytest.approx(exact, abs=0.01)
+    assert sign_flip_p([[1.0]] * 40) == 1 / 10_001  # never zero: the observed pattern counts
+
+
+def test_clopper_pearson_is_exact_at_its_limits() -> None:
+    assert clopper_pearson(0, 27) == pytest.approx((0.0, 1 - 0.025 ** (1 / 27)))  # about 13%, never 0%-0%
+    assert clopper_pearson(27, 27) == pytest.approx((0.025 ** (1 / 27), 1.0))
+    low, high = clopper_pearson(5, 10)
+    assert (low, high) == pytest.approx((0.1871, 0.8129), abs=1e-4)
+
+    def tail_at_least(k: int, n: int, p: float) -> float:
+        return sum(math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(k, n + 1))
+
+    low, high = clopper_pearson(3, 20)
+    assert tail_at_least(3, 20, low) == pytest.approx(0.025) and 1 - tail_at_least(4, 20, high) == pytest.approx(0.025)
+    assert clopper_pearson(3, 20)[0] < wilson(3, 20)[0]  # exact is conservative
 
 
 # Repeat runs -------------------------------------------------------------------------------------
