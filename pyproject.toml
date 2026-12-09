@@ -3,6 +3,8 @@ name = "faultfinder"
 version = "0.1.0"
 description = "An incident-diagnosis agent with a fault-injection benchmark, evaluation suite and tracing"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [
     "anthropic>=2.17.0",

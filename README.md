@@ -304,7 +304,6 @@ uv run faultfinder report mine.jsonl --compare evals/results-v1.4/minefield/clau
   loop's handling of one is tested only against a fake provider.
 - **Fixes in these results were verified in the subprocess sandbox,** not the container. The container path has
   its own tests, which a CI job runs against the built image.
-- **No licence has been chosen yet,** so the code is not open for reuse.
 
 ## Repository map
 
@@ -324,6 +323,8 @@ verified), and `evals/runner.py` (running, storing and replaying an evaluation).
 
 Not a production incident tool, and not a general benchmark of models: a complete, reproducible example of building
 an agent and measuring it honestly, including where it does not help.
+
+Released under the MIT licence: see [LICENSE](LICENSE).
 
 <sub>Images are generated from the committed results by `uv run --group docs python scripts/readme_assets.py`.
 Typeset in Google Sans Flex and Google Sans Code, used under the SIL Open Font License 1.1.</sub>
