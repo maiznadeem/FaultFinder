@@ -462,7 +462,8 @@ neither shows that it does. Judge v2 passes as many v1.4 explanations as v1.3 on
 32 against 32 of 40, Sonnet 37 against 38 of 42, Opus 37 against 36 of 42; hard, first sample, mixed), and without
 the audit Haiku solves as many minefield runs (+2 points, 95% CI -3 to +7) at 30% less cost
 (`evals/judge/v2-v1.4-<tier>-<model>.jsonl`, `evals/results-v1.4-no_audit/minefield/`). A study of the 875
-problems left in the failed minefield audits found 8 real wrong facts; the rest are the model's own bookkeeping
+problems left in 113 of the 115 failed minefield audits, across all three models (Haiku 738), found 8 real wrong
+facts (Haiku 5); the rest are the model's own bookkeeping
 (facts listed but never stated, values never traced) and false alarms of the checker. The narrow checker fixes it
 proposed are for the next agent version; v1.4's runs are recorded and stay as they are.
 

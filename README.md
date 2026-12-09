@@ -65,24 +65,28 @@ result files by `faultfinder report-all`. How to read each number is in [docs/EV
   a direction, with the fault that carries it named in [evals/REPORT.md](evals/REPORT.md).
 - **The older tiers are saturated.** Core, hard and held-out are solved 96% to 100% of the time by every model,
   and expert 71% to 88%. A no-model rule, "blame the deploy that changed the most lines before the errors began",
-  names the right root cause on 36 of 42 core and 12 of 16 hard cases. The expert tier was built to be harder and
-  was not: its faults are textbook patterns a model spots in the current code. The held-out tier is held out by protocol, not
+  names the right root cause on 36 of 42 core and 12 of 16 hard cases. The expert tier was built to be harder, and
+  it is the hardest after minefield, but it does not separate the models and the heuristic still names 14 of its 24
+  root causes: its faults are textbook patterns a model spots in the current code. The held-out tier is held out by protocol, not
   by date: its three faults were committed before agent v1.4 existed, and no v1.4 prompt was written with them open.
   It is no harder either.
-- **Minefield is the only tier the heuristics fail** (the best of three gets 1 of 30), and one of its five faults
-  decides the model comparison. Opus solves 59 of 60 runs. On `new_partner_saturates_exports` Sonnet names the right
+- **Minefield is where the heuristics fail outright** (the best of three gets 1 of 30, against 3 of 12 on
+  held-out and 14 of 24 on expert), and one of its five faults decides the model comparison. Opus solves 59 of 60 runs. On `new_partner_saturates_exports` Sonnet names the right
   cause in 16 of 18 runs but solves 1; without that fault Sonnet solves 69 of 72 and Haiku 62 of 72, so "about 80%
   each" hides opposite pictures. Of Sonnet's 17 misses there, 7 propose running the exports in parallel, and up to
   v1.4 the simulated shop could not run threads at all, so those fixes failed verification even where a reviewer
   would accept them (counted as working, Sonnet's minefield score would be 77 of 90 rather than 70); 7 more name the
   cause and propose no fix, and the rest are one other failed fix and two wrong causes. A thread pool on simulator tasks now exists behind a switch that
   is off for every recorded run, so the next tier or agent version can use it ([DECISIONS #43](docs/DECISIONS.md)).
-- **One well-packed call is far cheaper, and nearly as good for Sonnet.** Given the alert, every diff, log
-  summaries, every metric and the code in a single prompt, Sonnet solves 24 of 30 minefield cases and 18 of 24
-  expert ones, against the agent's 70 of 90 runs and 17 of 24. Per solved run, the single call is 3 to 8 times cheaper than
+- **One well-packed call is far cheaper, and nearly as good for Sonnet on four tiers.** Given the alert, every
+  diff, log summaries, every metric and the code in a single prompt, Sonnet solves 24 of 30 minefield cases and 18
+  of 24 expert ones, against the agent's 70 of 90 runs and 17 of 24. The exception is held-out: one call solves 8 of
+  12 there, the agent 23 of 24 runs. Per solved run, the single call is 3 to 8 times cheaper than
   the agent on every tier, for both models (Sonnet on minefield: $0.23 against $0.72), though the harness favours it:
-  without prompt caching (see the limits) every extra turn of the agent pays for the whole conversation again. The
-  loop earns its place on accuracy for Haiku: 17 of 30 in one call, 72 of 90 as an agent. No one-call run was made
+  without prompt caching (see the limits) every extra turn of the agent pays for the whole conversation again. For
+  Haiku the loop points to better accuracy (minefield: 17 of 30 in one call, 72 of 90 runs as an agent), but by the
+  fault-level test that settles only on core, where it names the right root cause 38 points more often (p = 0.016,
+  the least possible with 7 faults); on minefield the root-cause difference has p = 0.44. No one-call run was made
   for Opus.
 - **Grading differs between tiers in one way.** A metric reading counts as evidence only for faults that name one,
   and only minefield faults do. On expert that rule alone fails 4 of Sonnet's runs and 3 of Opus's that had the right
@@ -120,22 +124,24 @@ run; without the forced landing, 30 of 60; the other four arms change the first 
 control is v1.3's own 90 runs, of which the 34 that ran out of tool calls were continued (14 then solved, none
 lost); turns rose from 30 to 45 with the calls.
 
-- **Most of v1.4's gain is budget.** 34 of v1.3 Haiku's 39 minefield misses ran out of its 60 tool calls. Given
+- **Most of v1.4's gain is budget.** The gain itself is a direction (p = 0.125). 34 of v1.3 Haiku's 39 minefield
+  misses ran out of its 60 tool calls. Given
   90 (and 45 turns), v1.3 solves 65 of 90, within 8 points of v1.4 and not distinguishable from it. The forced landing turns
   budget exhaustion into answers (55 of 90 Haiku runs were landed, 40 of them solved), but a larger budget does most
   of the same.
 - **No single feature is shown to matter.** None has a fault-level p under 0.125, and the larger drops (landing,
   method prompt, multi-cause, budget line) come mostly from one fault, `saved_badge_counts_grow`. The method-prompt ablation also changes the
   defence text (the revised untrusted-data rule ships with the method prompt), so it removes two things at once.
-- **What v1.4 does not do:** it does not raise Sonnet's or Opus's accuracy on any tier, and it costs them 1.8 to
-  2.5 times as much per run. On expert, Sonnet solved fewer cases with it, 17 against 22 of 24 (p = 0.125); counted as
+- **What v1.4 does not do:** it does not raise Sonnet's or Opus's accuracy on any tier where both versions ran
+  (for Opus, core and hard), and it costs them 1.8 to 2.5 times as much per run. On expert, Sonnet solved fewer cases with it, 17 against 22 of 24 (p = 0.125); counted as
   right cause and a working fix, the drop is smaller, 24 to 21, because of the grounding rule above.
 - **The fact audit catches little and costs a lot.** Removing it changes nothing measurable, and judge v2 finds as
   many false facts in v1.4's explanations as in v1.3's (core: Haiku 32 against 32 of 40 passed, Sonnet 37 against
-  38, Opus 37 against 36; hard is mixed). Its "failed" verdict, which a diagnosis survives, is common (72 of 90
-  Haiku minefield runs), but of the 875 problems left in those runs, 8 are real wrong facts; the rest are facts the
-  model listed but never stated, values it never traced, and false alarms of the checker (66% of Sonnet's, 84% of
-  Opus's). The data and how it was classified are in [evals/analysis/](evals/analysis/AUDIT-STUDY.md). The checker
+  38 of 42, Opus 37 against 36 of 42; hard is mixed). Its "failed" verdict, which a diagnosis survives, is common on
+  minefield (Haiku 72 of 90 runs, Sonnet 22 of 90, Opus 21 of 60). A study of 113 of those 115 failed runs (the other
+  two could not be replayed then) found 875 problems still flagged at the end, 738 of them Haiku's; 8 are real wrong
+  facts (5 of Haiku's). The rest are facts the model listed but never stated, values it never traced, and false alarms
+  of the checker (66% of Sonnet's problems, 84% of Opus's). The data and how it was classified are in [evals/analysis/](evals/analysis/AUDIT-STUDY.md). The checker
   fixes are left for the next version; v1.4's runs are recorded.
 
 ## Checking the judge
@@ -201,8 +207,8 @@ from its recordings, verifies its fix again in a subprocess, and requires the sa
 Replaying everything found three bugs that recording alone hid, each fixed with a test: a tool's error text that
 quoted the model's input in the model's own key order (the store keeps keys sorted, so the replay read differently);
 an evaluation that read and wrote the wrong store and so never reused committed answers; and two runs that sent
-the same request at the same moment, where the later answer overwrote the earlier. The 27 rows they
-broke were re-run or replaced, chosen by cause, never by outcome ([DECISIONS #41](docs/DECISIONS.md)).
+the same request at the same moment, where the later answer overwrote the earlier. Of the 27 rows they
+broke, 16 were dropped (duplicates of committed rows) and 11 run again, chosen by cause, never by outcome ([DECISIONS #41](docs/DECISIONS.md)).
 
 ## How it works
 

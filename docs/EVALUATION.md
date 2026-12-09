@@ -115,8 +115,10 @@ The one-call baseline sends the whole incident in one prompt (alert, every diff,
 capped at about 40K tokens) and asks for the same diagnosis. It answers "is the loop worth more than one careful
 read?" (`evals/baselines/<tier>/one-call-<model>.jsonl`). Solved, Haiku and Sonnet: core 25 and 42 of 42, hard 9 and
 15 of 16, expert 12 and 18 of 24, held-out 7 and 8 of 12, minefield 17 and 24 of 30. For Sonnet the loop adds little
-accuracy (the agent with Sonnet: core 42 of 42, hard 48 of 48 runs, expert 17 of 24, held-out 23 of 24 runs,
-minefield 70 of 90 runs); for Haiku it adds a lot (core 41 of 42, minefield 72 of 90 runs).
+accuracy except on held-out (the agent with Sonnet: core 42 of 42, hard 48 of 48 runs, expert 17 of 24, held-out 23
+of 24 runs, minefield 70 of 90 runs). For Haiku it points to more (core 41 of 42, minefield 72 of 90 runs), but at the
+fault level that settles only on core (root cause, p = 0.016, the least possible with 7 faults); on minefield the
+root-cause difference has p = 0.44.
 
 ## Repeated runs
 

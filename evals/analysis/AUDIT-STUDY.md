@@ -25,8 +25,9 @@ that was adequately sourced.
 
 ## Result
 
-`uv run python scripts/audit_study.py` prints the tables from `audit-problems.jsonl`. In short: 8 of the 875
-problems are real wrong facts (Haiku 5, Sonnet 1, Opus 2). Most of Haiku's problems are its own bookkeeping (EXTRA
+`uv run python scripts/audit_study.py` prints the tables from `audit-problems.jsonl`. In short: the 875 problems
+come from all three models (Haiku 738, Sonnet 70, Opus 67), and 8 of them are real wrong facts (Haiku 5, Sonnet 1,
+Opus 2). Most of Haiku's problems are its own bookkeeping (EXTRA
 38%, UNTRACED 21%); most of Sonnet's and Opus's are false alarms of the checker (66% and 84%). The largest false
 alarm: after one correction, the model re-lists only the corrected fact and the checker forgets the facts that had
 already passed.
