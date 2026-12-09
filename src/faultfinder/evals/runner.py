@@ -54,8 +54,9 @@ class Shared:
 
     Both are deterministic. A case simulates to the same incident every time, and a fix to the same verdict, under
     the code this process runs. The key is the whole case recipe (``Case`` is frozen and compares every field), plus
-    the edits and the isolation for a verdict: everything they are computed from besides the code. Nothing here is
-    written to disk or outlives the process, so the code cannot change under an entry, and none can go stale.
+    the edits, the isolation and the world (``thread_pools``) for a verdict: everything they are computed from besides
+    the code. Nothing here is written to disk or outlives the process, so the code cannot change under an entry, and
+    none can go stale.
     A verdict the worker did not give (a timeout, a failed worker; ``judged_the_fix``) is not kept.
 
     The runs must not change what they are handed; none does (``tests/test_perf.py`` holds them to it).
@@ -68,7 +69,7 @@ class Shared:
         self._uses = dict(uses or {})
         self._building: dict[Case, threading.Lock] = {}
         self._incidents: dict[Case, tuple[Incident, GroundTruth]] = {}
-        self._verdicts: dict[tuple[Case, str, Isolation], Verdict] = {}
+        self._verdicts: dict[tuple[Case, str, Isolation, bool], Verdict] = {}
 
     def incident(self, case: Case) -> tuple[Incident, GroundTruth]:
         with self._lock:
@@ -86,13 +87,16 @@ class Shared:
                     self._incidents[case] = ran
         return ran
 
-    def verdict(self, case: Case, fix: Sequence[Edit], isolation: Isolation, now_ms: float) -> Verdict:
-        key = (case, json.dumps([edit.model_dump() for edit in fix]), isolation)
+    def verdict(
+        self, case: Case, fix: Sequence[Edit], isolation: Isolation, now_ms: float, *, thread_pools: bool = False
+    ) -> Verdict:
+        """``thread_pools`` is part of the key: a replay can hold a v1.4 and a v1.5 run of one case with one fix."""
+        key = (case, json.dumps([edit.model_dump() for edit in fix]), isolation, thread_pools)
         with self._lock:
             known = self._verdicts.get(key)
         if known is not None:
             return known.model_copy(deep=True)
-        verdict = verify_isolated(case, fix, isolation, now_ms=now_ms)
+        verdict = verify_isolated(case, fix, isolation, now_ms=now_ms, thread_pools=thread_pools)
         if judged_the_fix(verdict):
             with self._lock:
                 self._verdicts[key] = verdict.model_copy(deep=True)
@@ -199,8 +203,9 @@ def run_case(
     verdict = None
     diagnosis = result.diagnosis
     if diagnosis is not None and diagnosis.fix and mitigation_needs_verifying(truth):
-        # In an evaluation the approval gate is this sandboxed re-run; nothing outside it changes.
-        verdict = shared.verdict(case, diagnosis.fix, isolation, incident.now_ms)
+        # In an evaluation the approval gate is this sandboxed re-run; nothing outside it changes. It runs the world
+        # the agent was told about: from v1.5, one where shop code may use a thread pool.
+        verdict = shared.verdict(case, diagnosis.fix, isolation, incident.now_ms, thread_pools=config.thread_pools)
     save_run(run_dir, case, config, result, verdict)
     grades = grade(diagnosis, truth, verdict)
     # A verifier that timed out or crashed said nothing about the fix, only about this machine: such a run is not

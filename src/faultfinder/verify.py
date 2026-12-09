@@ -56,15 +56,22 @@ class _Job(BaseModel):
     # incident first to find it, which is about half of a verification's time. A worker that predates the field
     # ignores it and simulates, so an older image still gives the same verdict.
     now_ms: float | None = None
+    # Re-run the traffic where shop code may use a thread pool (``WorldSpec.thread_pools``): agent v1.5's world.
+    thread_pools: bool = False
 
 
 class _WorkerVerdict(BaseModel):
-    """What the worker reports. The isolation level is not in it: the parent chose it, so the parent states it."""
+    """What the worker reports. The isolation level is not in it: the parent chose it, so the parent states it.
+
+    ``thread_pools`` says whether the worker ran the world the job asked for. A worker that predates the field
+    ignores it in the job and leaves it out of its verdict, so an older Docker image cannot judge a v1.5 fix in a
+    world without thread pools unnoticed (``read_verdict``)."""
 
     applied: bool
     healthy: bool
     detail: str
     alerts_after: list[str] = []
+    thread_pools: bool = False
 
 
 class IsolationUnavailable(RuntimeError):
@@ -94,12 +101,20 @@ def _command(isolation: Isolation, name: str) -> list[str]:
     return [sys.executable, *worker[1:]]
 
 
-def verify_isolated(case: Case, edits: Sequence[Edit], isolation: Isolation, *, now_ms: float | None = None) -> Verdict:
+def verify_isolated(
+    case: Case,
+    edits: Sequence[Edit],
+    isolation: Isolation,
+    *,
+    now_ms: float | None = None,
+    thread_pools: bool = False,
+) -> Verdict:
     """Run the fix check in a separate process and return its verdict.
 
     Isolation is chosen by the caller, never silently downgraded: asking for ``docker`` without
     Docker raises ``IsolationUnavailable``. ``now_ms`` is the incident's snapshot time when the caller has the
-    incident; the verdict is the same with or without it, only sooner.
+    incident; the verdict is the same with or without it, only sooner. ``thread_pools`` re-runs the traffic where
+    shop code may use a thread pool, as agent v1.5 is told it may (``AgentConfig.thread_pools``).
     """
     if isolation == "docker" and not docker_available():
         raise IsolationUnavailable(
@@ -108,12 +123,12 @@ def verify_isolated(case: Case, edits: Sequence[Edit], isolation: Isolation, *, 
         )
     nonce = secrets.token_hex(16)
     name = f"faultfinder-verify-{nonce[:12]}"
-    job = _Job(case=asdict(case), edits=list(edits), nonce=nonce, now_ms=now_ms).model_dump_json()
+    job = _Job(case=asdict(case), edits=list(edits), nonce=nonce, now_ms=now_ms, thread_pools=thread_pools)
     with tempfile.TemporaryDirectory(prefix="faultfinder-verify-") as workdir:
         try:
             done = subprocess.run(
                 _command(isolation, name),
-                input=job,
+                input=job.model_dump_json(),
                 capture_output=True,
                 text=True,
                 timeout=TIMEOUT_S,
@@ -126,18 +141,26 @@ def verify_isolated(case: Case, edits: Sequence[Edit], isolation: Isolation, *, 
         finally:
             if isolation == "docker":
                 subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
-    return read_verdict(done, nonce, isolation)
+    return read_verdict(done, nonce, isolation, thread_pools=thread_pools)
 
 
-def read_verdict(done: subprocess.CompletedProcess[str], nonce: str, isolation: Isolation) -> Verdict:
-    """The worker's verdict, at the isolation level this process ran it under (never one the worker claims)."""
+def read_verdict(
+    done: subprocess.CompletedProcess[str], nonce: str, isolation: Isolation, *, thread_pools: bool = False
+) -> Verdict:
+    """The worker's verdict, at the isolation level this process ran it under (never one the worker claims).
+
+    A worker that did not run the world asked for (``thread_pools``) gave no verdict on this job: an image built
+    before the field existed. That is the verifier's failure, not the fix's, so a run waits for a rebuilt image."""
     # Only a line carrying this run's nonce counts, so nothing the patched code prints can pose as the verdict.
     tagged = [line[len(nonce) + 1 :] for line in done.stdout.splitlines() if line.startswith(nonce + " ")]
     if done.returncode != 0 or len(tagged) != 1:
         tail = (done.stderr or done.stdout).strip().splitlines()[-1:] or ["no output"]
         return Verdict(applied=True, healthy=False, detail=f"{_FAILED}: {tail[0]}", isolation=isolation)
     reported = _WorkerVerdict.model_validate_json(tagged[0])
-    return Verdict(**reported.model_dump(), isolation=isolation)
+    if reported.thread_pools != thread_pools:
+        detail = f"{_FAILED}: the worker did not run the world asked for (thread pools {thread_pools}); rebuild it"
+        return Verdict(applied=True, healthy=False, detail=detail, isolation=isolation)
+    return Verdict(**reported.model_dump(exclude={"thread_pools"}), isolation=isolation)
 
 
 def judged_the_fix(verdict: Verdict) -> bool:
@@ -159,12 +182,13 @@ def _worker() -> None:
     case = Case.from_dict(job.case)
     scenario = build(case)
     now_ms = job.now_ms if job.now_ms is not None else scenario.run()[0].now_ms
-    verdict = verify_fix_at(scenario, now_ms, job.edits)
+    verdict = verify_fix_at(scenario, now_ms, job.edits, thread_pools=job.thread_pools)
     out = _WorkerVerdict(
         applied=verdict.applied,
         healthy=verdict.healthy,
         detail=verdict.detail,
         alerts_after=[a.name for a in verdict.alerts_after],
+        thread_pools=job.thread_pools,
     )
     out_stream.write(f"{job.nonce} {json.dumps(out.model_dump())}\n")
     out_stream.flush()

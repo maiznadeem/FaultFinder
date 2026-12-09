@@ -225,7 +225,9 @@ def test_a_mitigation_for_an_outside_cause_is_verified_only_where_one_is_allowed
     then; for every older outside cause a code change is wrong whether or not it would hold."""
     checked: list[str] = []
 
-    def healthy(case: Case, edits: object, isolation: str, now_ms: float | None = None) -> Verdict:
+    def healthy(
+        case: Case, edits: object, isolation: str, now_ms: float | None = None, thread_pools: bool = False
+    ) -> Verdict:
         checked.append(case.id)
         return Verdict(applied=True, healthy=True, detail="no alerts", isolation="process")
 
@@ -269,7 +271,9 @@ def test_a_verifier_that_times_out_leaves_a_transient_row_that_retry_errors_runs
 ) -> None:
     """A timed-out verifier says nothing about the fix, so the run is not the agent's failure and is not final."""
 
-    def timed_out(case: Case, edits: object, isolation: str, now_ms: float | None = None) -> Verdict:
+    def timed_out(
+        case: Case, edits: object, isolation: str, now_ms: float | None = None, thread_pools: bool = False
+    ) -> Verdict:
         return Verdict(applied=True, healthy=False, detail="verification timed out after 180 s", isolation="process")
 
     monkeypatch.setattr(runner, "verify_isolated", timed_out)

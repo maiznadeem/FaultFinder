@@ -74,14 +74,16 @@ def test_an_incident_is_let_go_after_its_counted_uses(simulations: list[Case]) -
     assert len(simulations) == 2
 
 
-def test_a_fix_is_verified_once_per_case_edits_and_isolation_and_a_verifier_failure_is_tried_again(
+def test_a_fix_is_verified_once_per_case_edits_isolation_and_world_and_a_verifier_failure_is_tried_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    verified: list[tuple[str, str, str]] = []
+    verified: list[tuple[str, str, str, bool]] = []
     details = {"a": "no alerts", "slow": "verification timed out after 180 s", "dead": "verifier failed: boom"}
 
-    def fake(case: Case, edits: list[Edit], isolation: str, now_ms: float | None = None) -> Verdict:
-        verified.append((case.id, edits[0].new, isolation))
+    def fake(
+        case: Case, edits: list[Edit], isolation: str, now_ms: float | None = None, thread_pools: bool = False
+    ) -> Verdict:
+        verified.append((case.id, edits[0].new, isolation, thread_pools))
         return Verdict(applied=True, healthy=True, detail=details.get(edits[0].new, "x"), isolation="process")
 
     monkeypatch.setattr(runner, "verify_isolated", fake)
@@ -97,11 +99,14 @@ def test_a_fix_is_verified_once_per_case_edits_and_isolation_and_a_verifier_fail
     shared.verdict(CASE, [*FIX, *FIX], "process", 0.0)
     shared.verdict(CASE, FIX, "docker", 0.0)
     assert len(verified) == 7
+    shared.verdict(CASE, FIX, "process", 0.0, thread_pools=True)  # agent v1.5's world is another verdict
+    shared.verdict(CASE, FIX, "process", 0.0, thread_pools=True)
+    assert len(verified) == 8 and verified[-1][3]
     for failing in ("slow", "dead"):
         edits = [Edit(path="shop/api.py", old="a", new=failing)]
         shared.verdict(CASE, edits, "process", 0.0)
         shared.verdict(CASE, edits, "process", 0.0)
-    assert len(verified) == 11
+    assert len(verified) == 12
 
 
 def test_only_the_parents_own_failures_are_not_judgements_of_the_fix() -> None:

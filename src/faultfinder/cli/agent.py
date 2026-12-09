@@ -123,7 +123,13 @@ def run_one(args: argparse.Namespace, case_id: str, mode: Mode, recordings: Path
             if _approve("Deploy this fix into the sandbox and re-run the traffic?", args.yes):
                 print(f"Verifying in an isolated {args.isolation} sandbox ...")
                 try:
-                    verdict = verify_isolated(case, result.diagnosis.fix, args.isolation, now_ms=incident.now_ms)
+                    verdict = verify_isolated(
+                        case,
+                        result.diagnosis.fix,
+                        args.isolation,
+                        now_ms=incident.now_ms,
+                        thread_pools=config.thread_pools,
+                    )
                 except IsolationUnavailable as exc:
                     sys.exit(str(exc))
                 state = "RESOLVED" if verdict.healthy else "NOT RESOLVED"

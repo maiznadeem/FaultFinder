@@ -593,24 +593,32 @@ class FixVerdict:
     alerts_after: tuple[Alert, ...] = ()
 
 
-def verify_fix(scenario: Scenario, incident: Incident, edits: Sequence[Edit]) -> FixVerdict:
+def verify_fix(
+    scenario: Scenario, incident: Incident, edits: Sequence[Edit], *, thread_pools: bool = False
+) -> FixVerdict:
     """Deploy ``edits`` on top of the incident's code at the snapshot time and re-run the traffic.
 
     The fix gets ``FIX_SETTLE_MS`` to take effect; then, for ``FIX_WINDOW_MS``, the service must stay free of
     every alert and recover in what the alerts do not see (``service_problem``). Outside events (a provider
-    outage) carry on as before, so a code change cannot "fix" them.
+    outage) carry on as before, so a code change cannot "fix" them. With ``thread_pools`` the re-run lets shop
+    code use a thread pool (``WorldSpec.thread_pools``), as agent v1.5 is told it may.
     """
-    return _verify(scenario, incident.now_ms, incident.commits[-1], edits)
+    return _verify(scenario, incident.now_ms, incident.commits[-1], edits, thread_pools)
 
 
-def verify_fix_at(scenario: Scenario, now_ms: float, edits: Sequence[Edit]) -> FixVerdict:
+def verify_fix_at(
+    scenario: Scenario, now_ms: float, edits: Sequence[Edit], *, thread_pools: bool = False
+) -> FixVerdict:
     """``verify_fix`` given only the incident's snapshot time. That is all it reads of the incident besides the last
     commit before it, which follows from the history, so the fix verifier is told the time instead of simulating the
     whole incident again to find it."""
-    return _verify(scenario, now_ms, [c for c in scenario.history if c.at_ms <= now_ms][-1], edits)  # as run() cuts
+    head = [c for c in scenario.history if c.at_ms <= now_ms][-1]  # as run() cuts
+    return _verify(scenario, now_ms, head, edits, thread_pools)
 
 
-def _verify(scenario: Scenario, now_ms: float, head: Commit, edits: Sequence[Edit]) -> FixVerdict:
+def _verify(
+    scenario: Scenario, now_ms: float, head: Commit, edits: Sequence[Edit], thread_pools: bool = False
+) -> FixVerdict:
     try:
         files = apply_edits(head.after, edits)
     except EditError as exc:
@@ -625,6 +633,7 @@ def _verify(scenario: Scenario, now_ms: float, head: Commit, edits: Sequence[Edi
         deploys=(*(d for d in scenario.spec.deploys if d.at_ms <= now_ms), fix),
         duration_ms=end,
         malformed_feed_at_ms=(*scenario.spec.malformed_feed_at_ms, *triggers),
+        thread_pools=scenario.spec.thread_pools or thread_pools,
     )
     try:
         telemetry = simulate(spec)
