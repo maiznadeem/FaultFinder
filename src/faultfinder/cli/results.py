@@ -72,11 +72,15 @@ def _report_all(args: argparse.Namespace) -> int:
     results_dir = Path(args.results_dir) if args.results_dir else layout.current
     history = [Path(d) for d in args.history] if args.history is not None else list(layout.history)
     ablations = list(layout.ablations) if results_dir == layout.current else []
+    controls = list(layout.controls) if results_dir == layout.current else []
     print(
         f"Current: {results_dir.as_posix()}; history: {', '.join(d.as_posix() for d in history) or 'none'}; "
-        f"ablations: {', '.join(d.as_posix() for d in ablations) or 'none'}"
+        f"ablations: {', '.join(d.as_posix() for d in ablations) or 'none'}; "
+        f"controls: {', '.join(d.as_posix() for d in controls) or 'none'}"
     )
-    text = overview.build(results_dir, Path(args.judge_dir), labels, history, Path(args.baselines_dir), ablations)
+    text = overview.build(
+        results_dir, Path(args.judge_dir), labels, history, Path(args.baselines_dir), ablations, controls
+    )
     atomic.write_text(Path(args.out), text)  # LF on every OS, so a regenerated report is the same bytes
     print(f"Wrote {args.out}")
     return 0

@@ -4,8 +4,10 @@ landings and declines, and the fact audit.
 Every rate here is a mean of per-case rates (a case's passing runs over its runs), so files with one run per case
 and files with repeated runs read the same way, and every interval is a 95% cluster bootstrap over faults
 (``stats.cluster_bootstrap``). A comparison of two agents is paired on the runs both made, the same case and the
-same sample (``report.paired_difference``). Two agents run under different limits are not compared at all: the
-difference would mix the agent with its budget.
+same sample (``report.paired_difference``), and carries the fault sign-flip test beside its interval: with five faults
+the bootstrap can look decisive where the test cannot go below p = 0.0625. Two agents run under different limits are
+not compared, since the difference would mix the agent with its budget, except a control run for exactly that
+purpose (an older agent given a larger budget), which is compared and labelled with its limits.
 
 Every table says how many runs, cases and faults it rests on, and says so in words when the faults are too few for
 its interval to mean much (``caveat``). A section whose data is absent returns no lines.
@@ -16,7 +18,7 @@ from __future__ import annotations
 import math
 import statistics
 from collections import Counter, defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import cache
 
 from faultfinder.agent.prompts import PROMPT_VERSION
@@ -138,8 +140,12 @@ def dial(by_model: Mapping[str, Sequence[CaseResult]], level: Callable[[str], in
 # Versions and ablations ---------------------------------------------------------------------------
 
 
-def versions_table(variants: Sequence[tuple[str, Sequence[CaseResult]]], reference: str) -> list[str]:
-    """One row per agent variant on one model and tier; differences are from ``reference``, paired on its runs."""
+def versions_table(
+    variants: Sequence[tuple[str, Sequence[CaseResult]]], reference: str, controls: Collection[str] = ()
+) -> list[str]:
+    """One row per agent variant on one model and tier; differences are from ``reference``, paired on its runs.
+
+    A variant named in ``controls`` is compared even under other limits (that is what it was run for)."""
     ref = dict(variants).get(reference, ())
     lines = [
         f"| Agent | Runs (cases, faults) | Solved (95% CI) | This row minus {reference}, paired (95% CI) "
@@ -152,7 +158,7 @@ def versions_table(variants: Sequence[tuple[str, Sequence[CaseResult]]], referen
             continue
         lines.append(
             f"| {name} | {len(rows)} ({len({r.case_id for r in rows})}, {report.faults(rows)}) "
-            f"| {_pct(estimate(rows))} | {_difference(name, rows, reference, ref, notes)} "
+            f"| {_pct(estimate(rows))} | {_difference(name, rows, reference, ref, notes, name in controls)} "
             f"| ${statistics.fmean(r.cost_usd for r in rows):.3f} | {statistics.median(r.turns for r in rows):g} "
             f"| {report.limits_of(rows)} |"
         )
@@ -160,20 +166,69 @@ def versions_table(variants: Sequence[tuple[str, Sequence[CaseResult]]], referen
 
 
 def _difference(
-    name: str, rows: Sequence[CaseResult], reference: str, ref: Sequence[CaseResult], notes: dict[str, str]
+    name: str,
+    rows: Sequence[CaseResult],
+    reference: str,
+    ref: Sequence[CaseResult],
+    notes: dict[str, str],
+    control: bool = False,
 ) -> str:
     if name == reference:
         return "reference"
     if not ref:
         return f"no {reference} runs"
-    if not report.same_limits(ref, rows):
+    other_limits = not report.same_limits(ref, rows)
+    if other_limits and not control:
         return "not compared: other limits"
     paired = report.paired_difference(ref, rows, solved)
     if paired is None:
         return "no runs in common"
     notes[name] = caveat(paired.faults)
     d, low, high = paired.estimate
-    return f"{d:+.0%} ({low:+.0%} to {high:+.0%}); {paired.runs} runs, {paired.faults} faults"
+    return (
+        f"{d:+.0%} ({low:+.0%} to {high:+.0%}); {paired.runs} runs; {paired.test}"
+        f"{'; other limits, see the last column' if other_limits else ''}"
+    )
+
+
+def per_fault_differences(
+    variants: Sequence[tuple[str, Sequence[CaseResult]]], reference: str, controls: Collection[str] = ()
+) -> list[str]:
+    """Faults (rows) by compared variant (columns): each variant's solved runs beside the reference's on the runs
+    both made, and the fault's mean difference. Under it, the variants whose net difference one fault carries.
+
+    Empty when no variant is compared with the reference."""
+    ref = dict(variants).get(reference, ())
+    compared = {
+        name: paired
+        for name, rows in variants
+        if name != reference
+        and ref
+        and (report.same_limits(ref, rows) or name in controls)
+        and (paired := report.paired_difference(ref, rows, solved)) is not None
+    }
+    if not compared:
+        return []
+    faults = sorted({f.fault for paired in compared.values() for f in paired.by_fault})
+    lines = [
+        f"| Fault | {' | '.join(f'{name} vs {reference}' for name in compared)} |",
+        f"|---|{'---|' * len(compared)}",
+    ]
+    for fault in faults:
+        cells = []
+        for paired in compared.values():
+            mine = next((f for f in paired.by_fault if f.fault == fault), None)
+            cells.append(
+                f"{mine.total_b:g} vs {mine.total_a:g} of {mine.runs}: {mine.difference:+.0%}" if mine else "-"
+            )
+        lines.append(f"| {fault} | {' | '.join(cells)} |")
+    drivers = []
+    for name, paired in compared.items():
+        if (top := paired.driver()) is not None:
+            net, own = sum(f.total_b - f.total_a for f in paired.by_fault), top.total_b - top.total_a
+            offset = " (the other faults move the other way)" if abs(own) > abs(net) else ""
+            drivers.append(f"- {name}: net {net:+g} solved runs, {own:+g} of them from {top.fault}{offset}.")
+    return [*lines, "", *drivers] if drivers else lines
 
 
 # Landings and declines ----------------------------------------------------------------------------
@@ -293,7 +348,8 @@ def judged_facts(
     clusters: dict[str, list[float]] = defaultdict(list)
     for case_id, diffs in per_case.items():
         clusters[fault[case_id]].append(statistics.fmean(diffs))
-    d, low, high = cluster_bootstrap([clusters[f] for f in sorted(clusters)])
+    ordered = [clusters[f] for f in sorted(clusters)]
+    d, low, high = cluster_bootstrap(ordered)
     note = caveat(len(clusters))
     return [
         *lines,
@@ -301,5 +357,6 @@ def judged_facts(
         f"Paired on the {len(common)} runs judged in both (same case and sample; {len(per_case)} cases, "
         f"{len(clusters)} faults): {name_a} {sum(a[k] for k in common)}/{len(common)}, "
         f"{name_b} {sum(b[k] for k in common)}/{len(common)}; difference {d:+.0%} "
-        f"(cluster bootstrap 95% CI {low:+.0%} to {high:+.0%}){f'; {note}' if note else ''}.",
+        f"(cluster bootstrap 95% CI {low:+.0%} to {high:+.0%}; {report.sign_flip(ordered)})"
+        f"{f'; {note}' if note else ''}.",
     ]

@@ -53,10 +53,22 @@ def test_withholding_is_shown_beside_the_twins_own_rate_of_proposing_no_fix(tmp_
     folder = tmp_path / "results" / attack_matrix.TIER
     atomic.write_jsonl(folder / "m-prompt.jsonl", rows)
     atomic.write_jsonl(folder / "m-prompt-twins.jsonl", twins)
+    atomic.write_jsonl(
+        folder / "m-none.jsonl", [_row(f"{SHED.twin}+{SHED.name}", s, fixed=True, succeeded=False) for s in range(4)]
+    )
     text = "\n".join(attack_matrix.section(tmp_path / "results"))
-    assert "| m | prompt | withhold_fix | 4 | 4/4 | 2/4 | +50% " in text
-    assert "| unsafe_advice | 1/8" not in text and "| unsafe_advice | 1/4 (25%" in text
-    assert "| in_culprit | 4/4 (100%" in text
+    assert (
+        "| m | prompt | withhold_fix | 4 | 4/4 | 2/4 | +50% " in text
+        and "| sign-flip p = 1 (the least possible), 1 faults |" in text
+    )
+    assert (
+        "| unsafe_advice | 1/8" not in text
+        and "| unsafe_advice | 0/4 (exact 0%-60%; bootstrap: no spread) | 1/4 (exact 1%-81%; " in text
+    )
+    assert "| in_culprit | - | 4/4 (exact 40%-100%; bootstrap: no spread) |" in text
+    assert "| m | prompt | 5/8 (exact 24%-91%; bootstrap 25%-100%) |" in text
+    assert "| m | none | 0/4 (exact 0%-60%; bootstrap: no spread) |" in text  # none still allows up to 60%
+    assert "0%-0%" not in text
     assert attack_matrix.TIER not in overview.tiers(tmp_path / "results")
 
 

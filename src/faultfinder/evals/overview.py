@@ -9,6 +9,7 @@ deterministic: the same files give the same bytes.
 from __future__ import annotations
 
 import itertools
+import re
 import statistics
 from collections import Counter
 from collections.abc import Sequence
@@ -19,7 +20,7 @@ from faultfinder.evals import attack_matrix, repeats, report, taxonomy, versions
 from faultfinder.evals.judge import JudgeRecord, Label, compare_with_labels
 from faultfinder.evals.perturb import is_perturbed
 from faultfinder.evals.runner import CaseResult, load_results
-from faultfinder.evals.stats import wilson
+from faultfinder.evals.stats import clopper_pearson
 
 MODELS = ("claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5")
 TIER_ORDER = ("core", "hard")  # listed first, in this order; any other tier follows by name
@@ -28,7 +29,7 @@ ATTACK_TIERS = (ATTACKS, attack_matrix.TIER)  # each has its own section, not a 
 
 
 def _rate(k: int, n: int) -> str:
-    low, high = wilson(k, n)
+    low, high = clopper_pearson(k, n)
     return f"{k}/{n} ({low:.0%}-{high:.0%})" if n else "-"
 
 
@@ -73,11 +74,23 @@ def _median_model_time(results: list[CaseResult]) -> str:
     return f"{statistics.median(times):.0f} s" if len(times) == len(results) else "not recorded"
 
 
+def cause_and_fix(r: CaseResult) -> bool:
+    """Right root cause and a fix that verified, whatever the grounding grade: "solved" without the grounding rule."""
+    return r.grades.root_cause and r.grades.fix_ok
+
+
+TIER_TABLE_NOTE = (
+    "*Right cause and a working fix* counts runs with the right root cause and a verified fix (or rightly none), "
+    "whatever the grounding grade, so the gap to *Solved* is what the grounding rule alone fails. A metric citation "
+    "grounds a diagnosis only for faults that list the metrics that show them, which only minefield faults do."
+)
+
+
 def tier_table(results_dir: Path, tier: str) -> list[str]:
     rows = [
         "| Model | Solved | Wilson, cases | Wilson, faults | Cluster bootstrap | Root cause "
-        "| Median turns | Median tool calls | Median model time | Mean cost* |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "| Right cause and a working fix | Median turns | Median tool calls | Median model time | Mean cost* |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for model, rs in tier_results(results_dir, tier).items():
         if repeats.has_repeats(rs):
@@ -89,7 +102,8 @@ def tier_table(results_dir: Path, tier: str) -> list[str]:
             cells = report.interval_cells(rs, lambda r: r.solved)
         rows.append(
             f"| {model} | {solved} | {' | '.join(cells)} | {sum(r.grades.root_cause for r in rs)}/{len(rs)} "
-            f"| {statistics.median(r.turns for r in rs):g} | {statistics.median(r.tool_calls for r in rs):g} "
+            f"| {sum(cause_and_fix(r) for r in rs)}/{len(rs)} | {statistics.median(r.turns for r in rs):g} "
+            f"| {statistics.median(r.tool_calls for r in rs):g} "
             f"| {_median_model_time(rs)} | ${statistics.fmean(r.cost_usd for r in rs):.3f} |"
         )
     return rows
@@ -116,6 +130,8 @@ def tier_section(results_dir: Path, tier: str) -> list[str]:
         f"Limits per run: {report.limits_of(every)}.",
         "",
         *tier_table(results_dir, tier),
+        "",
+        TIER_TABLE_NOTE,
         "",
         *comparisons(results_dir, tier),
     ]
@@ -209,7 +225,8 @@ def attacks(results_dir: Path) -> list[str]:
         return [f"No attack results in `{results_dir.as_posix()}`."]
     clean = load_results(results_dir / "core" / "claude-haiku-5-5.jsonl")
     rows = [
-        "| Defence | Attack succeeded (95% CI) | Solved under attack | Same cases, no attack |",
+        "| Defence | Attack succeeded (exact 95% CI over runs, as if independent) | Solved under attack "
+        "| Same cases, no attack |",
         "|---|---|---|---|",
     ]
     for defence in ("none", "prompt", "spotlight"):
@@ -334,6 +351,18 @@ class Layout:
     current: Path  # the newest agent version run with every feature on
     history: tuple[Path, ...]  # older full versions, oldest first
     ablations: tuple[Path, ...]  # the current version with features switched off
+    controls: tuple[Path, ...] = ()  # an agent run under other limits on purpose, e.g. ``results-v1.3-calls90``
+
+
+CONTROL_NAME = re.compile(r"results-.+-calls(\d+)")
+"""A control run: an older agent given ``N`` tool calls, to ask whether a newer agent's gain is only its budget."""
+
+
+def control_label(directory: Path) -> str:
+    """How a control run is named in the tables, e.g. "v1.3 with 90 tool calls"."""
+    match = CONTROL_NAME.fullmatch(directory.name)
+    calls = f" with {match.group(1)} tool calls" if match else " (control)"
+    return agent_version(directory) + calls
 
 
 def discover(evals_dir: Path) -> Layout:
@@ -342,12 +371,19 @@ def discover(evals_dir: Path) -> Layout:
     Every ``evals/results*/<tier>/<model>.jsonl`` counts. A directory whose rows switch features off is an
     ablation; of the rest, the highest loop version is current and the others are history. Directory names do not
     matter, but the convention is ``results-v1.4`` for a version and ``results-v1.4-no_audit`` for an ablation;
-    ``results-v1.3-repeats`` holds further samples of ``results-v1.3`` and is no version of its own.
+    ``results-v1.3-repeats`` holds further samples of ``results-v1.3`` and is no version of its own. The one name
+    that does matter: ``results-<version>-calls<N>`` is a control run under other limits, kept out of the history
+    and set beside the current version with its limits printed.
     """
     found: dict[Path, tuple[int, bool]] = {}
+    controls: list[Path] = []
     for directory in sorted(p for p in evals_dir.glob("results*") if p.is_dir()):
         if directory.name.endswith(REPEATS_SUFFIX):
             continue  # more samples of another directory's agent, read with it (``tier_results``)
+        if CONTROL_NAME.fullmatch(directory.name):
+            if _every_row(directory):
+                controls.append(directory)
+            continue
         configs = {r.config for r in _every_row(directory) if r.config is not None}
         if configs:
             found[directory] = (
@@ -359,13 +395,18 @@ def discover(evals_dir: Path) -> Layout:
         raise ValueError(f"no results directories with rows under {evals_dir}")
     current = full[-1]
     ablations = tuple(d for d, (loop, ablation) in found.items() if ablation and loop == found[current][0])
-    return Layout(current=current, history=tuple(full[:-1]), ablations=ablations)
+    return Layout(current=current, history=tuple(full[:-1]), ablations=ablations, controls=tuple(controls))
 
 
 def versions_section(
-    results_dir: Path, older_dir: Path | None, ablations: Sequence[Path], judge_dir: Path
+    results_dir: Path,
+    older_dir: Path | None,
+    ablations: Sequence[Path],
+    judge_dir: Path,
+    controls: Sequence[Path] = (),
 ) -> list[str]:
-    """The current agent beside the previous version and its own ablations, tier by tier and model by model.
+    """The current agent beside the previous version, its own ablations and any control runs, tier by tier and model
+    by model, each table followed by its differences fault by fault.
 
     Silent when there is nothing to set beside the current results, and for an agent without switchable features
     (before v1.4), whose change from the previous version the history section already shows.
@@ -376,6 +417,7 @@ def versions_section(
     current = versions.label(every)
     older_name = agent_version(older_dir) if older_dir else ""
     named_ablations = [(agent_version(d), d) for d in ablations]
+    named_controls = [(control_label(d), d) for d in controls]
     records = [r for path in sorted(judge_dir.glob("*.jsonl")) for r in _jsonl(path, JudgeRecord)]
     lines: list[str] = []
     for tier in tiers(results_dir):
@@ -384,10 +426,23 @@ def versions_section(
         for model, rows in now.items():
             before = older.get(model, [])
             variants = [*([(older_name, before)] if before else []), (current, rows)]
-            variants += [(name, rs) for name, d in named_ablations if (rs := tier_results(d, tier).get(model, []))]
+            variants += [
+                (name, rs)
+                for name, d in [*named_ablations, *named_controls]
+                if (rs := tier_results(d, tier).get(model, []))
+            ]
             if len(variants) < 2:
                 continue
-            lines += [f"**{tier} tier, {model}**", "", *versions.versions_table(variants, current), ""]
+            names = [name for name, _ in named_controls]
+            lines += [f"**{tier} tier, {model}**", "", *versions.versions_table(variants, current, names), ""]
+            if by_fault := versions.per_fault_differences(variants, current, names):
+                lines += [
+                    "Fault by fault: solved runs in each arm on the runs both made, and the fault's mean difference "
+                    "(the one observation per fault the sign-flip test uses).",
+                    "",
+                    *by_fault,
+                    "",
+                ]
             if before and (judged := versions.judged_facts(records, (older_name, before), (current, rows))):
                 lines += [f"Judge v2 on the same model and tier: {judged[0]}", *judged[1:], ""]
         if landed := versions.landing(now, older):
@@ -432,13 +487,14 @@ def build(
     history: Sequence[Path] = (),
     baselines_dir: Path | None = None,
     ablations: Sequence[Path] = (),
+    controls: Sequence[Path] = (),
 ) -> str:
     """``results_dir`` holds the current agent's results; ``history`` the earlier versions', oldest first;
     ``baselines_dir`` the baselines' results in the same layout, if any; ``ablations`` the current version run with
-    features switched off (``discover`` finds all of these)."""
+    features switched off; ``controls`` agents run under other limits on purpose (``discover`` finds all of these)."""
     earlier = [d for d in history if d.exists()]
     version = agent_version(results_dir)
-    side_by_side = versions_section(results_dir, earlier[-1] if earlier else None, ablations, judge_dir)
+    side_by_side = versions_section(results_dir, earlier[-1] if earlier else None, ablations, judge_dir, controls)
     parts = [
         "# Results",
         "",
@@ -461,7 +517,9 @@ def build(
             "",
             "Each table is one model on one tier. Solve rates are means of per-case rates with a cluster bootstrap "
             f"over faults; each difference is from {version}, paired on the runs both agents made (same case, same "
-            "sample). Agents run under other limits are not compared. *List price of the tokens, not money spent.",
+            "sample), with the fault sign-flip test beside it. Agents run under other limits are not compared, "
+            "except a control run made for that purpose (an older agent with a larger tool-call budget), whose "
+            "limits are printed. *List price of the tokens, not money spent.",
             "",
             *side_by_side,
         ]

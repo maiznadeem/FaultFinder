@@ -108,10 +108,31 @@ def test_versions_sit_side_by_side_paired_against_the_full_agent_and_other_limit
     names = [("v1.3", older), ("v1.4", full), ("v1.4 without audit", ablated), ("v1.4 without budget", other_limits)]
     text = "\n".join(versions.versions_table(names, "v1.4"))
     assert "| v1.4 | 6 (6, 6) | 100% (100%-100%) | reference |" in text
-    assert "| v1.3 | 6 (6, 6) | 50% " in text and "| -50% (" in text and "; 6 runs, 6 faults |" in text
+    assert "| v1.3 | 6 (6, 6) | 50% " in text and "| -50% (" in text
+    # Three faults lost, three unchanged: 2 of the 2^3 signs of the three that moved, times 2^3 for the rest.
+    assert "; 6 runs; sign-flip p = 0.25, 6 faults |" in text
     assert "| v1.4 without audit | 6 (6, 6) | 83% " in text and "| -17% (" in text
     assert "| not compared: other limits |" in text and "$3 , 900 s" not in text
     assert "60 tool calls, 30 turns, $3, 900 s |" in text
+
+
+def test_each_fault_shows_its_share_of_a_difference_and_the_fault_that_carries_it_is_named() -> None:
+    cases = ["f-0", "f-1", "g-0", "h-0"]
+    full = [_row(c, True) for c in cases]
+    older = [_row(c, c == "h-0", V13) for c in cases]
+    calls90 = AgentConfig(model="claude-haiku-5-5", limits=Limits(max_tool_calls=90))
+    control = [_row(c, c != "g-0", calls90) for c in cases]
+    variants = [("v1.3", older), ("v1.4", full), ("v1.3 with 90 tool calls", control)]
+    text = "\n".join(versions.per_fault_differences(variants, "v1.4", ["v1.3 with 90 tool calls"]))
+    assert "| Fault | v1.3 vs v1.4 | v1.3 with 90 tool calls vs v1.4 |" in text
+    assert "| f | 0 vs 2 of 2: -100% | 2 vs 2 of 2: +0% |" in text
+    assert "| g | 0 vs 1 of 1: -100% | 0 vs 1 of 1: -100% |" in text
+    assert "- v1.3: net -3 solved runs, -2 of them from f." in text
+    assert "- v1.3 with 90 tool calls: net -1 solved runs, -1 of them from g." in text
+    table = "\n".join(versions.versions_table(variants, "v1.4", ["v1.3 with 90 tool calls"]))
+    assert "; other limits, see the last column | $0.100 | 5 | 90 tool calls, 30 turns, $1, 900 s |" in table
+    assert "not compared" in "\n".join(versions.versions_table(variants, "v1.4"))  # only a named control is
+    assert "| v1.3 with 90" not in "\n".join(versions.per_fault_differences(variants, "v1.4"))
 
 
 def test_landings_and_declines_are_counted_beside_how_the_older_agent_ended_on_those_cases() -> None:
@@ -229,6 +250,24 @@ def test_samples_run_later_for_a_published_file_are_read_with_it_and_are_no_vers
     assert layout == overview.Layout(evals / "results-v1.4", (evals / "results-v1.3",), ())
     rows = overview.tier_results(evals / "results-v1.3", "hard")["claude-haiku-5-5"]
     assert [(r.sample, r.solved) for r in rows] == [(0, True), (1, False), (2, True)]
+
+
+def test_a_control_run_with_more_tool_calls_is_no_version_and_sits_beside_the_current_agent(tmp_path: Path) -> None:
+    evals, judge = tmp_path / "evals", tmp_path / "judge"
+    judge.mkdir()
+    calls90 = AgentConfig(model="claude-haiku-5-5", limits=Limits(max_tool_calls=90))
+    _write(evals / "results-v1.3" / "core" / "claude-haiku-5-5.jsonl", [_row("a-0", False, V13)])
+    _write(evals / "results-v1.3-calls90" / "core" / "claude-haiku-5-5.jsonl", [_row("a-0", True, calls90)])
+    _write(evals / "results-v1.4" / "core" / "claude-haiku-5-5.jsonl", [_row("a-0", True)])
+    layout = overview.discover(evals)
+    assert layout == overview.Layout(
+        evals / "results-v1.4", (evals / "results-v1.3",), (), (evals / "results-v1.3-calls90",)
+    )
+    text = overview.build(layout.current, judge, [], layout.history, None, layout.ablations, layout.controls)
+    assert "| v1.3 with 90 tool calls | 1 (1, 1) | 100% " in text
+    assert "| +0% (+0% to +0%); 1 runs; sign-flip p = 1, 1 faults; other limits" in text
+    assert "90 tool calls, 30 turns, $1, 900 s |" in text
+    assert text.count("## Agent v1.3 to v1.4") == 1 and "calls90" not in text.split("## Agent v1.3 to v1.4")[1]
 
 
 def test_attack_set_v1_is_reported_from_the_newest_version_that_ran_it(tmp_path: Path) -> None:
