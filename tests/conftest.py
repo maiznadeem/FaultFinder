@@ -167,8 +167,11 @@ def fail_open(files: dict[str, str]) -> list[Edit]:
 
 
 SIMULATIONS_KEPT = 4
-"""How many simulated cases a test helper keeps. A case with its scenario holds tens of megabytes; kept for the
-whole session, every case a worker ever touched added up to more than a 16 GB CI runner has (four workers)."""
+"""How many simulated cases a test helper keeps, least recently used first out. Several tests ask for the same case,
+and keeping it saves simulating it again (2 to 15 seconds on a desktop). A kept case holds tens of megabytes, and
+before ``Scheduler.close`` it also kept its finished world alive, so the helpers keep only a few; whether a larger
+bound would save suite time has not been measured. The suite's memory limit is explained at
+``pytest_runtest_logfinish`` above: bounding these caches alone did not keep CI's ``full`` job inside it."""
 
 
 @lru_cache(maxsize=SIMULATIONS_KEPT)
