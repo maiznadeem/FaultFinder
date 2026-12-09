@@ -69,8 +69,11 @@ result files by `faultfinder report-all`. How to read each number is in [docs/EV
   agent was frozen, is no harder either.
 - **Minefield is the only tier the heuristics fail** (the best of three gets 1 of 30). Opus solves 59 of 60 runs.
   Haiku and Sonnet solve about 80%, but for different reasons: Sonnet's misses are almost all one fault
-  (`new_partner_saturates_exports`, 1 of 18), where it proposes concurrency rewrites that fail verification;
-  {{CONCURRENCY}}
+  (`new_partner_saturates_exports`, 1 of 18), where it proposes concurrency rewrites.
+  Up to v1.4 the simulated shop could not run threads at all, so those fixes failed verification even where a
+  reviewer would accept them. 7 of Sonnet's 17 misses on that fault were such fixes; counted as working, its
+  minefield score would be 77 of 90 rather than 70. A thread pool on simulator tasks now exists behind a switch that
+  is off for every recorded run, so the next tier or agent version can use it ([DECISIONS #43](docs/DECISIONS.md)).
 - **One well-packed call is far cheaper, and nearly as good for Sonnet.** Given the alert, every diff, log
   summaries, every metric and the code in a single prompt, Sonnet solves 24 of 30 minefield cases and 18 of 24
   expert ones, against the agent's 70 of 90 runs and 17 of 24. Per solved run, the single call costs between a third and

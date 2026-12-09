@@ -709,3 +709,24 @@ agent's 218,000). So the agent's case rests on accuracy for the weaker model, no
 accuracy. The brief first crashed on eight expert incidents whose platform events alone ran
 to about 460,000 characters; those events are now summarised by kind when, and only when, listing them would
 overflow, so every brief that fitted is unchanged.
+
+## 43. The simulator could not run a concurrent fix
+
+**Found:** after the evaluation, by a cold review. On the minefield fault `new_partner_saturates_exports`, Sonnet 5.5
+solved 1 of 18 runs although it named the cause in most. Seven of its misses proposed delivering the exports in
+parallel with a thread pool, a fix a reviewer would accept, and all seven failed verification. The shop's code could
+not run one: the loader refuses `concurrent.futures` and `threading`, the scheduler runs on greenlets that a real
+thread cannot switch, and shop code has no way to start a second task. The agent was told none of this, so only
+cutting the inflow (pausing the new partner, as Opus did) could verify. The verdict said only `OutboxBacklog`, which
+hid that the patched worker crashed on every pass.
+
+**Decided:** `sandbox/tasks.py` gives shop code a `ThreadPoolExecutor` that runs on simulator tasks, offered only
+when `WorldSpec.thread_pools` is on. It is off for every tier, so no recorded request or verdict changes and the
+committed grades stand. With it on, all seven recorded thread-pool fixes verify, and a hand-written one does on six of
+six cases (`tests/test_tasks.py`). The README states the effect on Sonnet's score (70 of 90 as graded, 77 counting
+these fixes) beside the published number.
+
+**Cost:** a next tier or agent version that turns it on is not comparable with v1.4's minefield results on this
+fault. Telling the agent the shop's limits instead (the allowed imports, the single exports worker) would change every
+request, so it also waits for a new version.
+
