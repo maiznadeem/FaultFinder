@@ -765,24 +765,30 @@ agent does when it knows its environment.
 **Results:** Haiku 5.5 and Sonnet 5.5 on minefield, three runs per case under v1.4's limits, paired with v1.4 on the
 same case and sample (`evals/REPORT.md`, "Agent v1.5 beside v1.4").
 
-- Sonnet solves 78 of 90. Against v1.4's 77 counted with its pool fixes working (#43), that is one run better; the
-  rise over the 70 graded comes from the verifier now running pool fixes, not from better diagnosis. As graded, the
-  difference is +9% (95% CI -1% to +22%), sign-flip p = 0.375.
+- Sonnet solves 78 of 90. Against v1.4's 77 counted with its pool fixes working (#43), that is one run better. Of the
+  8 more than the 70 graded, 6 are on `new_partner_saturates_exports`, where pool fixes now verify, and 2 on the other
+  four faults. The paragraph and the verifier change shipped together, so how much each contributed cannot be told
+  apart. As graded, the difference is +9% (95% CI -1% to +22%), sign-flip p = 0.375.
 - On `new_partner_saturates_exports` every Sonnet fix now verifies (18 of 18, against 1), but the root cause is right
-  in 7 of 18 runs against 16. The other 11 name the right deploy as a `code_change`: the single exports worker is too
-  slow. The fault is the migration that subscribed a new partner (`schema_change`, with `config_change` also
-  accepted). On the other four faults Sonnet solves 71 of 72 against 69.
+  in 7 of 18 runs against 16. All 11 misses name a `code_change`: the single exports worker is too slow. In 10 of
+  them the culprit deploy is the right one; the other blames the traffic rise and names no culprit deploy. The fault is
+  the migration that subscribed a new partner (`schema_change`, with `config_change` also accepted). On the other
+  four faults Sonnet solves 71 of 72 against 69.
 - Haiku moves the same way on that fault: its fix verifies in 14 of 18 against 10, its root cause is right in 9
-  against 12, and it names a code change 8 times against 2. Overall it solves 69 of 90 against 72, -3% (-11% to +4%),
+  against 12, and it names a code change 8 times against 2 (3 of the 8 with the right culprit deploy, 5 with none).
+  Overall it solves 69 of 90 against 72, -3% (-11% to +4%),
   p = 0.625; it loses 3 runs on `saved_badge_counts_grow` (15 of 18 against 18) and 2 on the exports fault, and
   gains one each on two others.
 - List price per run: Sonnet $0.54 (v1.4 $0.56), Haiku $0.090 ($0.086).
-- One Haiku run was stopped by the 900-second wall clock (`flag_wakes_shared_wishlist_leak-L1-0`, sample 0) after
-  277 s of model time, the other 623 s outside the model on a machine running other work. No v1.4
-  minefield run of either model hit the wall clock (the longest took 630 s), and no other v1.5 run did. A stop
-  that depends on the machine cannot replay, so by #41's rule that row is kept apart, in
-  `evals/analysis/v1.5-wall-clock-stop.jsonl`, and the run was made again alone: it solved, in 178 s. Counting the
-  stopped row instead, Haiku solves 68 of 90.
+- One Haiku run was stopped by the 900-second wall clock (`flag_wakes_shared_wishlist_leak-L1-0`, sample 0): the
+  row records 900 s of wall time and 277 s of model time. My note from running it, not a measurement: other work
+  was running on the machine at the time. No v1.4 minefield run of either model hit the wall clock (the longest took
+  630 s), and no other v1.5 run did. A stop that depends on the machine cannot replay. After seeing the result, I set
+  that row apart, in `evals/analysis/v1.5-wall-clock-stop.jsonl`, and made the run again alone. That extends #41's
+  rule, which covered rows that could not replay because of traced bugs, to a stop that depends on the machine. The
+  re-run solved; its row records 154 s of wall time and 426 s of model time, more model time than wall time because
+  the turns before the stop came from the cache with their recorded latency. Counting the stopped row instead of its
+  re-run, Haiku solves 68 of 90.
 
 What I think moved the root cause, untested: the paragraph's last sentence, on how a background worker takes its
 turns, points the agent at the worker's capacity. I have not changed the grader to accept a code change for this
@@ -791,7 +797,11 @@ on. A test of the suspicion would be a declared ablation, v1.5 without that sent
 these results; it has not been run. v1.4 stays the published agent: the command line runs it by default and the gate
 checks it.
 
-**Cost:** every request changes, so v1.5 has its own recordings and none of v1.4's answers can be reused. Its
+**Cost:** one statement in the paragraph is narrower than it reads. "Any attribute whose name starts with an
+underscore" is refused where the name is written in the source (`loader.check_source`); `loader.py`'s own docstring
+says a format string built at run time can still reach one. The paragraph stays as it was run.
+
+Every request changes, so v1.5 has its own recordings and none of v1.4's answers can be reused. Its
 minefield results are not comparable with v1.4's on `new_partner_saturates_exports` as a measure of the same
 agent: the fix that failed there under v1.4 can pass under v1.5. The paired comparison says how much of v1.5's
 difference that one fault carries. A Docker verifier image built before v1.5 does not know the switch; it is

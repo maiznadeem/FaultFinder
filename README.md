@@ -79,11 +79,13 @@ result files by `faultfinder report-all`. How to read each number is in [docs/EV
   cause and propose no fix, and the rest are one other failed fix and two wrong causes.
 - **Agent v1.5 is not better, and it shows a regression.** v1.5 tells the agent what the shop's code can run and
   verifies fixes where a thread pool works ([DECISIONS #44](docs/DECISIONS.md)). Sonnet solves 78 of 90 minefield
-  runs: one more than v1.4's 77 counted with its pool fixes working, and the rise over 70 comes from the verifier now
-  running pool fixes, not from better diagnosis. On `new_partner_saturates_exports` every Sonnet fix now verifies,
-  but the root cause is right in 7 of 18 runs against 16 of 18: 11 runs name the right deploy as a code change (the
-  worker being too slow) instead of the migration that added a partner. Haiku moves the same way on that fault (9 of
-  18 against 12) and solves 69 of 90 against 72. v1.4 stays the published agent; the comparison is in
+  runs: one more than v1.4's 77 counted with its pool fixes working. Of the 8 more than the 70 graded, 6 are on
+  `new_partner_saturates_exports`, where pool fixes now verify, and 2 on the other four faults; the paragraph and the
+  verifier change shipped together, so the two cannot be told apart, and the difference has p = 0.375. On that fault
+  every Sonnet fix now verifies, but the root cause is right in 7 of 18 runs against 16 of 18: all 11 misses call it a
+  code change (the worker being too slow) instead of the migration that added a partner, 10 of them naming the right
+  deploy. Haiku moves the same way on that fault (9 of 18 against 12) and solves 69 of 90 against 72 (68 counting a
+  run the wall clock stopped instead of its re-run). v1.4 stays the published agent; the comparison is in
   [evals/REPORT.md](evals/REPORT.md).
 - **One well-packed call is far cheaper, and nearly as good for Sonnet on four tiers.** Given the alert, every
   diff, log summaries, every metric and the code in a single prompt, Sonnet solves 24 of 30 minefield cases and 18
