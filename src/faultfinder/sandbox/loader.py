@@ -131,7 +131,9 @@ def check_source(path: str, source: str) -> None:
 
     Attribute reads hide in more places than ``x.attr``: ``match`` class patterns read attributes
     by keyword, ``from m import name`` is a ``getattr`` on the module, and a format string's field
-    (``"{0.__class__}"``) is one too. All are covered.
+    (``"{0.__class__}"``) is one too. Format strings are checked only where they are literals: one built at run time
+    (``("{0._" + "_class__}").format(x)``) is not, and can read such attributes. That is defence in depth; the process
+    boundary in ``faultfinder.verify`` is the control.
     """
     tree = ast.parse(source, filename=path)
     for node in ast.walk(tree):

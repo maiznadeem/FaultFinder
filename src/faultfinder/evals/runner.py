@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import queue
 import threading
 from collections import Counter, deque
@@ -311,10 +312,10 @@ def store_result(path: Path, result: CaseResult, replaces: set[RunKey]) -> None:
     """
     line = result.model_dump_json() + "\n"
     key = (result.case_id, result.sample)
+    if _torn_tail(path):  # a crash cut the last append short: drop it before appending or rewriting
+        text = path.read_text(encoding="utf-8")
+        atomic.write_text(path, text[: text.rfind("\n") + 1])
     if key not in replaces:
-        if _torn_tail(path):  # a crash cut the last append short: drop it, or the new row would join it
-            text = path.read_text(encoding="utf-8")
-            atomic.write_text(path, text[: text.rfind("\n") + 1])
         with path.open("a", encoding="utf-8", newline="\n") as out:
             out.write(line)
         return
@@ -390,6 +391,7 @@ def run_suite(
     spent, running = 0.0, 0
     failure: BaseException | None = None
     results_path.parent.mkdir(parents=True, exist_ok=True)
+    lock = _hold(results_path)
     try:
         while True:
             while todo and running < jobs and failure is None and spent < budget_usd:
@@ -411,6 +413,8 @@ def run_suite(
     except KeyboardInterrupt:
         logger.warning("Interrupted. %d runs in progress were dropped; they run again on resume.", running)
         raise
+    finally:
+        lock.unlink(missing_ok=True)
     if failure is not None:
         raise failure
     if todo:
@@ -418,6 +422,26 @@ def run_suite(
             "Budget reached: $%.2f of $%.2f spent on live calls; %d runs not started.", spent, budget_usd, len(todo)
         )
     return results
+
+
+class ResultsBusy(RuntimeError):
+    """Another evaluation is writing the same results file; two at once would interleave and duplicate rows."""
+
+
+def _hold(results_path: Path) -> Path:
+    """Claim ``results_path`` for this process with a lock file beside it, created only if absent (``O_EXCL``)."""
+    lock = results_path.with_name(results_path.name + ".lock")
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        raise ResultsBusy(
+            f"{lock} exists: another evaluation is writing {results_path.name}, or one crashed (then delete it)"
+        ) from None
+    try:
+        os.write(fd, f"{os.getpid()}\n".encode())
+    finally:
+        os.close(fd)
+    return lock
 
 
 def _next(finished: queue.Queue[_Outcome]) -> _Outcome:

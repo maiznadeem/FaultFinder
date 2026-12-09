@@ -291,3 +291,23 @@ def test_a_row_cut_off_mid_write_is_left_out_and_the_next_append_starts_on_a_lin
     path.write_text("not json\n" + whole[0].model_dump_json() + "\n", encoding="utf-8")
     with pytest.raises(ValueError):
         load_results(path)  # damage before the last line is an error, not something to skip
+
+
+def test_a_retry_after_a_torn_append_replaces_its_row_instead_of_crashing(tmp_path: Path) -> None:
+    path = tmp_path / "results.jsonl"
+    rows = load_results(COMMITTED)[:2]
+    failed = rows[0].model_copy(update={"status": "model_error"})
+    path.write_text(failed.model_dump_json() + "\n" + rows[1].model_dump_json()[:40], encoding="utf-8")
+    runner.store_result(path, rows[0], {(rows[0].case_id, rows[0].sample)})
+    assert [(r.case_id, r.status) for r in load_results(path)] == [(rows[0].case_id, rows[0].status)]
+
+
+def test_two_evaluations_cannot_write_one_results_file_at_once(tmp_path: Path) -> None:
+    results = tmp_path / "results.jsonl"
+    lock = runner._hold(results)
+    try:
+        with pytest.raises(runner.ResultsBusy, match="another evaluation"):
+            _suite(tmp_path, ScriptedProvider([]), ["bundle_discount_keyerror-0"])
+    finally:
+        lock.unlink()
+    assert not results.with_name("results.jsonl.lock").exists()

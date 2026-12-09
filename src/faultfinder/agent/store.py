@@ -363,8 +363,10 @@ def _lock(root: Path) -> Iterator[None]:
             f"{lock} exists: another pack is running on this store, or one crashed (then delete it)"
         ) from None
     try:
-        os.write(fd, f"{os.getpid()}\n".encode())
-        os.close(fd)
+        try:
+            os.write(fd, f"{os.getpid()}\n".encode())
+        finally:
+            os.close(fd)
         yield
     finally:
         lock.unlink()

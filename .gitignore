@@ -10,3 +10,6 @@ runs/
 .hypothesis/
 .coverage
 .coverage.*
+
+# A running evaluation claims its results file with a lock beside it (evals/runner.py)
+*.jsonl.lock

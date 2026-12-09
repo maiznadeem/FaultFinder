@@ -23,6 +23,7 @@ name the OTel Python GenAI packages read, ``..._CAPTURE_MESSAGE_CONTENT``) is ``
 from __future__ import annotations
 
 import json
+import logging
 import os
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -35,6 +36,7 @@ from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 
 from faultfinder.agent.model import ModelRequest, ModelResponse
 
+logger = logging.getLogger(__name__)
 AGENT_NAME = "faultfinder"
 _CONTENT_VARS = ("OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT", "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT")
 
@@ -84,7 +86,8 @@ def _otlp_processor() -> BatchSpanProcessor | None:
         from opentelemetry.exporter.otlp.proto.http.trace_exporter import (  # noqa: PLC0415
             OTLPSpanExporter,
         )
-    except ImportError:  # the otlp extra is optional
+    except ImportError:  # the otlp extra is optional, but an endpoint set without it is a mistake worth saying
+        logger.warning("OTEL_EXPORTER_OTLP_ENDPOINT is set but the otlp extra is not installed; spans are not exported")
         return None
     return BatchSpanProcessor(OTLPSpanExporter())
 
