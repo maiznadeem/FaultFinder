@@ -28,6 +28,7 @@ from faultfinder.sandbox.platform import (
     Runtime,
 )
 from faultfinder.sandbox.sim import Scheduler
+from faultfinder.sandbox.tasks import futures_facade
 from faultfinder.sandbox.telemetry import RequestRecord, Telemetry
 
 MINUTE = 60_000.0
@@ -136,6 +137,9 @@ class WorldSpec:
     # Larger shop only: (from time, (domestic, eu, international) shares of carts), in time order.
     zone_steps: tuple[tuple[float, tuple[float, float, float]], ...] = ()
     stale_links_from_ms: float = 0.0  # larger shop only: before this, old share links all still resolve
+    # Shop code may use concurrent.futures.ThreadPoolExecutor, run as simulator tasks (sandbox.tasks). Off by
+    # default: every recorded run was judged without it, so turning it on belongs to a new tier or version.
+    thread_pools: bool = False
 
 
 class _Server:
@@ -198,7 +202,8 @@ class _Server:
         settings = self.config["db"]
         self.pool = Pool(self.db, self.telemetry, settings["pool_size"], settings["pool_timeout_ms"])
         self.cache = Cache(self.sched)
-        self.version = ShopVersion(deploy.files)
+        facades = {"concurrent.futures": lambda: futures_facade(self.sched)} if self.spec.thread_pools else {}
+        self.version = ShopVersion(deploy.files, facades)
         self.versions.append(self.version)
         self.version.activate_sources()
         self.own_log("platform", None).info("deploy.finished", version=deploy.id)

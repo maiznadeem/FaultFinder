@@ -154,7 +154,9 @@ def check_source(path: str, source: str) -> None:
             raise ForbiddenCode(f"{path}:{getattr(node, 'lineno', '?')}: shop code may not use {bad}")
 
 
-def _import_guard(package: str) -> Callable[..., Any]:
+def _import_guard(package: str, extra: Mapping[str, Callable[[], types.ModuleType]]) -> Callable[..., Any]:
+    """``__import__`` for shop code. ``extra`` adds facades one world allows beyond ``_FACADES``."""
+    makers = {**_FACADES, **extra}
     facades: dict[str, types.ModuleType] = {}
 
     def guarded_import(
@@ -165,10 +167,10 @@ def _import_guard(package: str) -> Callable[..., Any]:
         level: int = 0,
     ) -> Any:
         if level == 0:
-            if name not in _FACADES:
+            if name not in makers:
                 raise ForbiddenImport(f"shop code may not import {name!r}")
             if name not in facades:
-                facades[name] = _FACADES[name]()
+                facades[name] = makers[name]()
             return facades[name]
         target = importlib.util.resolve_name("." * level + name, package)
         if target != package and not target.startswith(package + "."):
@@ -229,13 +231,19 @@ class _TreeFinder(importlib.abc.MetaPathFinder):
 
 
 class ShopVersion:
-    """A loaded shop package. Modules are imported lazily through ``module(name)``."""
+    """A loaded shop package. Modules are imported lazily through ``module(name)``.
 
-    def __init__(self, files: Mapping[str, str]) -> None:
+    ``facades`` adds importable modules beyond the usual list, for a world that offers them
+    (``WorldSpec.thread_pools``).
+    """
+
+    def __init__(
+        self, files: Mapping[str, str], facades: Mapping[str, Callable[[], types.ModuleType]] | None = None
+    ) -> None:
         self.files = dict(files)
         self.package = f"_shop_v{next(_counter)}"
         safe_builtins = {k: v for k, v in vars(builtins).items() if k not in _REMOVED_BUILTINS}
-        safe_builtins["__import__"] = _import_guard(self.package)
+        safe_builtins["__import__"] = _import_guard(self.package, facades or {})
         package = types.ModuleType(self.package)
         package.__path__ = []
         package.__package__ = self.package
