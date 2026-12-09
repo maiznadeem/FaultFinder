@@ -445,4 +445,5 @@ def simulate(spec: WorldSpec) -> Telemetry:
         for version in server.versions:
             version.unload()
         server.sched.close()
+        server.db.conn.close()  # the in-memory database is most of a world's memory; free it now, not at collection
     return recorded
