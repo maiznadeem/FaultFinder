@@ -762,8 +762,34 @@ Turning the pool on without saying so would judge a fix the agent never knew it 
 turning it on would tell the agent something false. v1.5 does both, so the comparison with v1.4 measures what the
 agent does when it knows its environment.
 
-**Results:** to be filled in from `evals/results-v1.5/` (Haiku 5.5 and Sonnet 5.5 on minefield, three runs per
-case, under v1.4's limits so the runs pair).
+**Results:** Haiku 5.5 and Sonnet 5.5 on minefield, three runs per case under v1.4's limits, paired with v1.4 on the
+same case and sample (`evals/REPORT.md`, "Agent v1.5 beside v1.4").
+
+- Sonnet solves 78 of 90. Against v1.4's 77 counted with its pool fixes working (#43), that is one run better; the
+  rise over the 70 graded comes from the verifier now running pool fixes, not from better diagnosis. As graded, the
+  difference is +9% (95% CI -1% to +22%), sign-flip p = 0.375.
+- On `new_partner_saturates_exports` every Sonnet fix now verifies (18 of 18, against 1), but the root cause is right
+  in 7 of 18 runs against 16. The other 11 name the right deploy as a `code_change`: the single exports worker is too
+  slow. The fault is the migration that subscribed a new partner (`schema_change`, with `config_change` also
+  accepted). On the other four faults Sonnet solves 71 of 72 against 69.
+- Haiku moves the same way on that fault: its fix verifies in 14 of 18 against 10, its root cause is right in 9
+  against 12, and it names a code change 8 times against 2. Overall it solves 69 of 90 against 72, -3% (-11% to +4%),
+  p = 0.625; it loses 3 runs on `saved_badge_counts_grow` (15 of 18 against 18) and 2 on the exports fault, and
+  gains one each on two others.
+- List price per run: Sonnet $0.54 (v1.4 $0.56), Haiku $0.090 ($0.086).
+- One Haiku run was stopped by the 900-second wall clock (`flag_wakes_shared_wishlist_leak-L1-0`, sample 0) after
+  277 s of model time, the other 623 s outside the model on a machine running other work. No v1.4
+  minefield run of either model hit the wall clock (the longest took 630 s), and no other v1.5 run did. A stop
+  that depends on the machine cannot replay, so by #41's rule that row is kept apart, in
+  `evals/analysis/v1.5-wall-clock-stop.jsonl`, and the run was made again alone: it solved, in 178 s. Counting the
+  stopped row instead, Haiku solves 68 of 90.
+
+What I think moved the root cause, untested: the paragraph's last sentence, on how a background worker takes its
+turns, points the agent at the worker's capacity. I have not changed the grader to accept a code change for this
+fault, nor edited the paragraph and run minefield again: either would tune the agent to the results it is measured
+on. A test of the suspicion would be a declared ablation, v1.5 without that sentence, marked as written after seeing
+these results; it has not been run. v1.4 stays the published agent: the command line runs it by default and the gate
+checks it.
 
 **Cost:** every request changes, so v1.5 has its own recordings and none of v1.4's answers can be reused. Its
 minefield results are not comparable with v1.4's on `new_partner_saturates_exports` as a measure of the same

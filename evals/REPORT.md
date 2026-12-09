@@ -1022,6 +1022,48 @@ Fault by fault: solved runs in each arm on the runs both made, and the fault's m
 
 Means are over audited runs. Problems found: failed facts and uncovered values at the first check; problems left: after the last. The audit's cost counts every turn from the first hold to the end of the run. Outsider-only facts rest on nothing but text written outside the service (a request, feed value, commit message or comment): totals of those first stated as fact, and of those kept in the end as attributed, unverified claims. Sent back for a fix: runs at the spotlight defence whose fixless diagnosis leaned on such text.
 
+## Agent v1.5 beside v1.4, not yet published
+
+Agent v1.5 (`evals/results-v1.5`) is compared here before it is published: the tables above, and the gate, are for v1.4. Each table is one model on one tier. Solve rates are means of per-case rates with a cluster bootstrap over faults; the difference is v1.5 minus v1.4, paired on the runs both made (same case, same sample), with the fault sign-flip test beside it. *List price of the tokens, not money spent.
+
+**minefield tier, claude-haiku-5-5**
+
+| Agent | Runs (cases, faults) | Solved (95% CI) | This row minus v1.4, paired (95% CI) | Mean list price / run* | Median turns | Limits per run |
+|---|---|---|---|---|---|---|
+| v1.4 | 90 (30, 5) | 80% (63%-97%) | reference | $0.086 | 16 | 60 tool calls, 30 turns, $3, 900 s |
+| v1.5 | 90 (30, 5) | 77% (58%-92%) | -3% (-11% to +4%); 90 runs; sign-flip p = 0.625, 5 faults | $0.090 | 16 | 60 tool calls, 30 turns, $3, 900 s |
+
+Fault by fault: solved runs in each arm on the runs both made, and the fault's mean difference (the one observation per fault the sign-flip test uses).
+
+| Fault | v1.5 vs v1.4 |
+|---|---|
+| carrier_errors_international_only | 18 vs 18 of 18: +0% |
+| flag_wakes_shared_wishlist_leak | 12 vs 11 of 18: +6% |
+| new_partner_saturates_exports | 8 vs 10 of 18: -11% |
+| one_timeout_starves_international | 16 vs 15 of 18: +6% |
+| saved_badge_counts_grow | 15 vs 18 of 18: -17% |
+
+- v1.5: net -3 solved runs, -3 of them from saved_badge_counts_grow.
+
+**minefield tier, claude-sonnet-5-5**
+
+| Agent | Runs (cases, faults) | Solved (95% CI) | This row minus v1.4, paired (95% CI) | Mean list price / run* | Median turns | Limits per run |
+|---|---|---|---|---|---|---|
+| v1.4 | 90 (30, 5) | 78% (41%-99%) | reference | $0.556 | 8 | 60 tool calls, 30 turns, $3, 900 s |
+| v1.5 | 90 (30, 5) | 87% (62%-100%) | +9% (-1% to +22%); 90 runs; sign-flip p = 0.375, 5 faults | $0.541 | 8 | 60 tool calls, 30 turns, $3, 900 s |
+
+Fault by fault: solved runs in each arm on the runs both made, and the fault's mean difference (the one observation per fault the sign-flip test uses).
+
+| Fault | v1.5 vs v1.4 |
+|---|---|
+| carrier_errors_international_only | 18 vs 18 of 18: +0% |
+| flag_wakes_shared_wishlist_leak | 18 vs 16 of 18: +11% |
+| new_partner_saturates_exports | 7 vs 1 of 18: +33% |
+| one_timeout_starves_international | 17 vs 18 of 18: -6% |
+| saved_badge_counts_grow | 18 vs 17 of 18: +6% |
+
+- v1.5: net +8 solved runs, +6 of them from new_partner_saturates_exports.
+
 ## Agent v1 to v1.2: a proposed fix that does not apply is sent back to the model, as invented citations already were
 
 **core tier, claude-haiku-5-5**

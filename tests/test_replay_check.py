@@ -29,7 +29,7 @@ def test_a_stratified_sample_includes_a_failure_spreads_over_faults_and_is_deter
 def test_every_published_results_file_is_sampled() -> None:
     chosen = replay_check.choose([REPO / p for p in replay_check.published(REPO)], per_file=2)
     files = sorted(REPO.glob("evals/results*/*/*.jsonl"))
-    assert len(chosen) == 2 * len(files) and len(files) == 71
+    assert len(chosen) == 2 * len(files) and len(files) == 73  # 71 to v1.4, and v1.5's two minefield files
     assert len({label for label, _ in chosen}) == len(files)
 
 
