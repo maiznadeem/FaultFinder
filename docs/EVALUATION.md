@@ -151,24 +151,35 @@ On the minefield tier, same cases, same samples, same $3 cap:
 - Haiku, v1.4 minus v1.3: +23.3 points (95% CI +5.6 to +46.7), 90 runs each.
 - Sonnet, v1.4 minus v1.3: -3.3 points (95% CI -6.7 to +0.0), 60 runs each.
 
-v1.4 helps the model that ran out of budget and does not help the one that did not. Which feature does it, from
-the ablations on Haiku (minefield, two runs per case, each paired with v1.4 on the same case and sample):
+v1.4 helps the model that ran out of budget and does not help the one that did not, and even that rests on five
+faults: the fault-level sign-flip test gives p = 0.125, and 12 of Haiku's 21 net runs come from one fault,
+`saved_badge_counts_grow`. A control separates the features from the budget they spend: v1.3 given 90 tool calls
+and 45 turns instead of 60 and 30 (`evals/results-v1.3-calls90/`) solves 72%, 8 points under v1.4 (95% CI -22 to
++7, p = 0.5). Most of the gain is the budget.
 
-| Without | Solved | Minus v1.4 (95% CI) |
-|---|---|---|
-| landing | 68% | -10 (-27 to +2) |
-| audit | 80% | +2 (-3 to +7) |
-| method_prompt | 65% | -13 (-32 to -2) |
-| compaction | 75% | -3 (-20 to +13) |
-| budget | 72% | -7 (-17 to +2) |
+Which feature does what, from the ablations on Haiku (minefield, two runs per case, each paired with v1.4's samples 0
+and 1, 47 of 60 solved):
 
-Only the method prompt's interval clears zero, and only just. Five faults are few clusters, so read these as
-directions; the landing, the method prompt and the budget line point the same way, and the audit buys nothing here.
+| Without | Solved | Minus v1.4 (95% CI) | Fault-level p |
+|---|---|---|---|
+| landing | 68% | -10 (-27 to +2) | 0.5 |
+| audit | 80% | +2 (-3 to +7) | 1 |
+| method_prompt | 65% | -13 (-32 to -2) | 0.25 |
+| compaction | 75% | -3 (-20 to +13) | 1 |
+| budget | 72% | -7 (-17 to +2) | 0.5 |
+| multi_cause | 65% | -13 (-28 to -3) | 0.125 |
+
+No feature is shown to matter on its own. Two percentile intervals exclude zero, but over five faults the bootstrap
+runs narrow, and the sign-flip test, which cannot go below 0.0625 with five faults, does not get there. Most of every
+drop comes from the same fault. The `method_prompt` switch also changes the defence text (the revised untrusted-data
+rule ships with the method prompt), so that ablation removes two things at once.
 
 On the hard tier (`evals/results-v1.4/hard/`, three runs; v1.3's Haiku runs have three samples too, with
 `results-v1.3-repeats`): Haiku +2.1 points (95% CI +0.0 to +6.2), Sonnet +0.0, Opus -6.2 (-18.8 to +0.0). On the
-expert tier (one run each): Haiku +4 (-8 to +17), Sonnet -21 (-33 to -8; McNemar exact p = 0.125), and Sonnet
-named the right cause in 23 of 24 under v1.4, so what it lost is fixes.
+expert tier (one run each): Haiku +4 (-8 to +17), Sonnet -21 (-33 to -8; fault-level p = 0.125). Counted as right
+cause and a working fix, Sonnet's drop is 24 to 21: a metric citation grounds a diagnosis only for faults that name
+one, and only minefield faults do, so on expert that rule alone fails runs with the right cause and a verified fix (4
+of Sonnet's, 3 of Opus's). The committed grades keep the rule they were made with; the report shows both.
 
 ## Cost
 

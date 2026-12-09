@@ -429,7 +429,10 @@ wrong answer is worse than none in production.
 cause, 40 were solved, and 2 declined. Haiku v1.3 solved 51 of the same 90 runs (case and sample); v1.4 solved 72.
 The paired difference is +23.3 points (cluster bootstrap 95% CI +5.6 to +46.7), and the forced landing is the likeliest reason:
 no v1.4 run ran out of budget. The `no_landing` ablation (`evals/results-v1.4-no_landing/minefield/`, 60 runs)
-supports it only weakly: without the landing Haiku solved 68%, 10 points under v1.4 (95% CI -27 to +2).
+supports it only weakly: without the landing Haiku solved 68%, 10 points under v1.4 (95% CI -27 to +2;
+fault-level sign-flip p = 0.5). A later control weakens it further: v1.3 given 90 tool calls instead of 60 solves
+72%, within 8 points of v1.4 (p = 0.5), so most of the gain is having more budget, and the landing's own share is not
+measured apart from it.
 
 **Cost:** some landed answers are wrong. A spend reserve from recorded usage means a replay lands at the same turn,
 but a cheap model can land far earlier than its call budget suggests.
@@ -700,7 +703,9 @@ should beat this.
 
 **Found:** for Sonnet 5.5 it mostly does not. One call solves 24 of 30 minefield cases and 18 of 24 expert ones,
 against the agent's 70 of 90 and 17 of 24. For Haiku the loop matters: 17 of 30 against 72 of 90 on minefield,
-and 25 of 42 against 41 of 42 on core. The agent's case rests on the weaker model and on reading only what it
-needs, not on Sonnet's accuracy. The brief first crashed on eight expert incidents whose platform events alone ran
+and 25 of 42 against 41 of 42 on core. Per solved run the single call is between three and nine times cheaper
+on every tier, for both models, and it reads far less (Sonnet on minefield: 71,000 input tokens a run against the
+agent's 218,000). So the agent's case rests on accuracy for the weaker model, not on cost and not on Sonnet's
+accuracy. The brief first crashed on eight expert incidents whose platform events alone ran
 to about 460,000 characters; those events are now summarised by kind when, and only when, listing them would
 overflow, so every brief that fitted is unchanged.
