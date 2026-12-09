@@ -5,10 +5,10 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import replace
-from functools import cache
+from functools import lru_cache
 
 import pytest
-from conftest import fail_open, run_benchmark_case, status_remap
+from conftest import SIMULATIONS_KEPT, fail_open, run_benchmark_case, status_remap
 
 from faultfinder.sandbox.changes import Edit, EditError, apply_edits
 from faultfinder.sandbox.faults import CATALOGUE, CORE, CauseKind
@@ -33,7 +33,7 @@ ALL_DISTRACTORS = ("document_cache_ttl", "log_charge_amount", "orders_docstring"
 SMALL_SHOP_FAULTS = sorted(f for f, spec in CATALOGUE.items() if spec.tier != MINEFIELD_TIER)
 
 
-@cache
+@lru_cache(maxsize=SIMULATIONS_KEPT)
 def run_case(fault: str) -> tuple[Scenario, Incident, GroundTruth]:
     if CATALOGUE[fault].tier in EXPERT_TIERS:
         # Expert faults are designed per variant, so the tests use a real benchmark case (all four variants of

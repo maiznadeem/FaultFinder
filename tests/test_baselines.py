@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from functools import cache
+from functools import lru_cache
 from pathlib import Path
 
-from conftest import ScriptedProvider, call, reply, text
+from conftest import SIMULATIONS_KEPT, ScriptedProvider, call, reply, text
 
 from faultfinder.agent.model import ModelRequest, ModelResponse
 from faultfinder.agent.store import ResponseStore, StoredProvider
@@ -19,7 +19,7 @@ from faultfinder.sandbox.scenario import GroundTruth, Incident, Scenario, build
 Case3 = tuple[Scenario, Incident, GroundTruth]
 
 
-@cache
+@lru_cache(maxsize=SIMULATIONS_KEPT)
 def _incident(case_id: str) -> tuple[Incident, GroundTruth]:
     return build(dataset.by_id()[case_id]).run()
 

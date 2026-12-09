@@ -79,7 +79,9 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --all-extras --locked
       # The floor is fail_under in pyproject.toml; the report lists every file below 100% with its missed lines.
-      - run: uv run pytest -q -n auto --cov
+      # A test stuck for ten minutes prints every thread's stack, and the slowest tests are listed, so a job that
+      # runs long says why before its limit.
+      - run: uv run pytest -q -n auto --cov --durations=25 -o faulthandler_timeout=600
 
   replay:
     runs-on: ubuntu-24.04

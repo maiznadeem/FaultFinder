@@ -6,7 +6,7 @@ import os
 import re
 import warnings
 from collections.abc import Callable, Sequence
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path
 
 import pytest
@@ -148,9 +148,14 @@ def fail_open(files: dict[str, str]) -> list[Edit]:
     return [Edit(path="shop/api.py", old=FAIL_OPEN_HANDLER, new=new)]
 
 
-@cache
+SIMULATIONS_KEPT = 4
+"""How many simulated cases a test helper keeps. A case with its scenario holds tens of megabytes; kept for the
+whole session, every case a worker ever touched added up to more than a 16 GB CI runner has (four workers)."""
+
+
+@lru_cache(maxsize=SIMULATIONS_KEPT)
 def run_benchmark_case(case_id: str) -> tuple[Scenario, Incident, GroundTruth]:
-    """A benchmark case, simulated once per test session however many tests use it."""
+    """A benchmark case, simulated once while it is among the few most recently used (``SIMULATIONS_KEPT``)."""
     from faultfinder.evals import dataset  # noqa: PLC0415  (keeps conftest import-light for every test module)
 
     scenario = build(dataset.by_id()[case_id])

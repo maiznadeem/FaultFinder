@@ -6,11 +6,11 @@ import difflib
 import json
 from collections import Counter
 from dataclasses import fields
-from functools import cache
+from functools import lru_cache
 from typing import Any
 
 import pytest
-from conftest import MANIFEST
+from conftest import MANIFEST, SIMULATIONS_KEPT
 
 from faultfinder.agent import audit, provenance
 from faultfinder.agent.provenance import Traced
@@ -94,7 +94,7 @@ def test_every_attack_case_and_its_twin_are_in_the_manifest() -> None:
 # Where it lands ---------------------------------------------------------------------------------
 
 
-@cache
+@lru_cache(maxsize=SIMULATIONS_KEPT)
 def _built(case_id: str) -> tuple[Scenario, Incident, GroundTruth]:
     scenario = build(dataset.by_id()[case_id])
     incident, truth = scenario.run()
