@@ -93,3 +93,43 @@ def test_leaked_connection_stays_checked_out() -> None:
     sched.spawn(1, leak)
     sched.run(10)
     assert pool.in_use == 2
+
+
+def test_a_finished_simulation_leaves_nothing_alive(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Parked tasks of a finished run form a cycle through suspended greenlets, which the collector never frees; the
+    world must end them, or every simulation stays in memory (about 40 MB each)."""
+    import gc  # noqa: PLC0415
+    import weakref  # noqa: PLC0415
+
+    from faultfinder.evals import dataset  # noqa: PLC0415
+    from faultfinder.sandbox import sim  # noqa: PLC0415
+    from faultfinder.sandbox.scenario import build  # noqa: PLC0415
+
+    made: list[weakref.ref[Scheduler]] = []
+    init = sim.Scheduler.__init__
+
+    def recording(self: Scheduler) -> None:
+        init(self)
+        made.append(weakref.ref(self))
+
+    monkeypatch.setattr(sim.Scheduler, "__init__", recording)
+    build(dataset.by_id()["bundle_discount_keyerror-0"]).run()
+    gc.collect()
+    assert made and all(ref() is None for ref in made)
+
+
+def test_closing_a_scheduler_ends_its_parked_tasks_and_runs_their_cleanup() -> None:
+    sched = Scheduler()
+    cleaned: list[str] = []
+
+    def task(name: str) -> None:
+        try:
+            sched.park()
+        finally:
+            cleaned.append(name)
+
+    sched.spawn(0, task, "a")
+    sched.spawn(0, task, "b")
+    sched.run(0)
+    sched.close()
+    assert cleaned == ["a", "b"]

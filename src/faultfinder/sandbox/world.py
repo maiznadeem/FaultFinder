@@ -7,7 +7,7 @@ import json
 import random
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from importlib import resources
 from typing import Any
 
@@ -439,7 +439,10 @@ def simulate(spec: WorldSpec) -> Telemetry:
         server.sched.call_at(at, functools.partial(server.feed_text, text))
     try:
         server.sched.run(spec.duration_ms)
+        # A copy of what the run recorded, taken before the parked tasks are ended below: their cleanup may log.
+        recorded = Telemetry(**{f.name: list(getattr(server.telemetry, f.name)) for f in fields(Telemetry)})
     finally:
         for version in server.versions:
             version.unload()
-    return server.telemetry
+        server.sched.close()
+    return recorded

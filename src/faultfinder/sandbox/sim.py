@@ -35,6 +35,25 @@ class Scheduler:
         self._heap: list[_Wake] = []
         self._seq = itertools.count()
         self._main = greenlet.getcurrent()
+        self._tasks: list[greenlet.greenlet] = []
+
+    def close(self) -> None:
+        """End every task still waiting and drop the queue; the scheduler cannot run again.
+
+        When a run stops, servers, workers and requests are still parked, and the queue still holds their wake-ups,
+        so a finished world is a reference cycle through suspended greenlets, which Python's collector never frees:
+        every simulation used to stay in memory (about 40 MB each), and a full test run outgrew a 16 GB CI runner.
+        Ending a task raises ``GreenletExit`` in it, so its ``finally`` blocks run; whatever they record comes after
+        the run, so ``world.simulate`` copies what it returns first. Call it on the thread that ran the scheduler.
+        """
+        self._heap.clear()
+        for task in self._tasks:
+            if not task.dead:
+                try:
+                    task.throw()
+                except Exception:  # a task's cleanup failing must not stop the others ending
+                    continue
+        self._tasks.clear()
 
     def call_at(self, at: float, fire: Callable[[], None]) -> None:
         """Run ``fire`` on the scheduler's own stack at virtual time ``at``."""
@@ -45,6 +64,7 @@ class Scheduler:
     def spawn(self, at: float, fn: Callable[..., Any], *args: Any) -> None:
         """Start ``fn(*args)`` as a new task at time ``at``."""
         task = greenlet.greenlet(lambda _start: fn(*args), parent=self._main)
+        self._tasks.append(task)
         self.call_at(at, lambda: self._resume(task, None))
 
     def _resume(self, task: greenlet.greenlet, value: object) -> None:
