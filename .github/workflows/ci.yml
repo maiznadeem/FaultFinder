@@ -68,7 +68,10 @@ jobs:
   full:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    # Every test with coverage took 23 minutes on 4 CPUs in a local Linux container (2026-12-09); 45 leaves margin.
+    # Every test with coverage took 25 minutes and peaked at 4.6 GB in the CI image limited to 4 CPUs and 16 GB
+    # (2026-12-09); 45 leaves margin. Keep the peak under 8 GB, half the runner: a run that fills the runner's memory
+    # is killed with no log. Two things held memory: finished simulations (sandbox/sim.py Scheduler.close) and
+    # coverage's per-greenlet tracer stacks (the coverage restart in tests/conftest.py).
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
