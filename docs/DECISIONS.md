@@ -736,3 +736,38 @@ these fixes) beside the published number.
 fault. Telling the agent the shop's limits instead (the allowed imports, the single exports worker) would change every
 request, so it also waits for a new version.
 
+
+## 44. Agent v1.5: the shop's limits in the prompt and a thread pool that runs
+
+**Decided:** agent v1.5 is loop version 5: v1.4's features, each still switchable, plus two changes that belong
+together. The system prompt ends with one paragraph on what the shop's code can run (`prompts.SHOP_CODE`): which
+modules it may import, that the threading module, processes, files and the network are out of reach, which builtins
+and attributes are refused, that `concurrent.futures.ThreadPoolExecutor` runs its calls concurrently, and how a
+background worker takes its turns. Every statement follows from the sandbox (`sandbox/loader.py`,
+`sandbox/tasks.py`, and the worker loop in `sandbox/world.py`, which both shops run), and none names a fault, tier
+or file. A v1.5 fix is then verified where that paragraph is true: with `WorldSpec.thread_pools` on. The switch
+travels explicitly from the agent's config (`AgentConfig.thread_pools`) to the fix verifier and into its separate
+process, for an evaluation, a replay and `faultfinder run` alike. The incident the agent investigates is the same
+with the switch on or off, since no shop code imports the pool before a fix (`tests/test_agent_v15.py`).
+
+v1.5's results go to `evals/results-v1.5/`. Until the gate (`evals/thresholds.toml`) moves to them, the results
+page keeps v1.4 as the published agent and sets v1.5 beside it in a section of its own, compared as the ablations
+are: paired on the same case and sample, with the fault sign-flip test, and the fault that carries the difference
+named. `faultfinder replay-check` finds every `evals/results*` directory, so v1.5's rows are replayed as soon as
+they are committed.
+
+**Why:** #43. On `new_partner_saturates_exports`, v1.4's Sonnet named the cause in 16 of 18 runs and solved 1; seven
+of its misses proposed a thread pool, which the simulator could not run and the agent had not been told about.
+Turning the pool on without saying so would judge a fix the agent never knew it could write; saying so without
+turning it on would tell the agent something false. v1.5 does both, so the comparison with v1.4 measures what the
+agent does when it knows its environment.
+
+**Results:** to be filled in from `evals/results-v1.5/` (Haiku 5.5 and Sonnet 5.5 on minefield, three runs per
+case, under v1.4's limits so the runs pair).
+
+**Cost:** every request changes, so v1.5 has its own recordings and none of v1.4's answers can be reused. Its
+minefield results are not comparable with v1.4's on `new_partner_saturates_exports` as a measure of the same
+agent: the fix that failed there under v1.4 can pass under v1.5. The paired comparison says how much of v1.5's
+difference that one fault carries. A Docker verifier image built before v1.5 does not know the switch; it is
+caught, not trusted (a verdict that does not say it ran with thread pools counts as a verifier failure), and the
+image must be rebuilt before a v1.5 evaluation with `--isolation docker`.
