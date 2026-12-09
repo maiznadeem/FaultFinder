@@ -66,20 +66,32 @@ def _report_all_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--out", default="evals/REPORT.md")
 
 
+def _published(evals_dir: Path) -> Path | None:
+    """The results directory the gate holds the project to (``thresholds.toml``'s ``results_dir``), under
+    ``evals_dir``; None without a thresholds file there."""
+    thresholds = evals_dir / replay_check.THRESHOLDS.name
+    if not thresholds.is_file():
+        return None
+    return evals_dir / Path(replay_check.load_thresholds(thresholds).results_dir).name
+
+
 def _report_all(args: argparse.Namespace) -> int:
     labels = [Path(p) for p in args.labels]
-    layout = overview.discover(Path(args.evals_dir))
+    evals_dir = Path(args.evals_dir)
+    layout = overview.discover(evals_dir, _published(evals_dir))
     results_dir = Path(args.results_dir) if args.results_dir else layout.current
     history = [Path(d) for d in args.history] if args.history is not None else list(layout.history)
     ablations = list(layout.ablations) if results_dir == layout.current else []
     controls = list(layout.controls) if results_dir == layout.current else []
+    candidates = list(layout.candidates) if results_dir == layout.current else []
     print(
         f"Current: {results_dir.as_posix()}; history: {', '.join(d.as_posix() for d in history) or 'none'}; "
         f"ablations: {', '.join(d.as_posix() for d in ablations) or 'none'}; "
-        f"controls: {', '.join(d.as_posix() for d in controls) or 'none'}"
+        f"controls: {', '.join(d.as_posix() for d in controls) or 'none'}; "
+        f"not yet published: {', '.join(d.as_posix() for d in candidates) or 'none'}"
     )
     text = overview.build(
-        results_dir, Path(args.judge_dir), labels, history, Path(args.baselines_dir), ablations, controls
+        results_dir, Path(args.judge_dir), labels, history, Path(args.baselines_dir), ablations, controls, candidates
     )
     atomic.write_text(Path(args.out), text)  # LF on every OS, so a regenerated report is the same bytes
     print(f"Wrote {args.out}")

@@ -75,7 +75,7 @@ def _simulate(case_id: str) -> Bench:
 
 
 def _replay() -> Bench:
-    rows = replay_check.choose(list(replay_check.PUBLISHED), None)
+    rows = replay_check.choose(replay_check.published(), None)
     chosen = [(label, row) for label, row in rows if row.case_id == REPLAY_CASE]
 
     def run() -> str:

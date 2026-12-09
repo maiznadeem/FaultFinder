@@ -329,6 +329,7 @@ VERSION_CHANGES = {
     "v1.3": "count_logs grouped by status counts requests, not log lines (a failed request writes two lines)",
     "v1.4": "budget awareness, a forced landing that may decline, the fact audit, compaction, the multi-cause "
     "schema and the method prompt, each with its own switch",
+    "v1.5": "the prompt says what the shop's code can run, and a fix is verified where shop code may use a thread pool",
 }
 
 
@@ -348,10 +349,11 @@ def agent_version(results_dir: Path) -> str:
 class Layout:
     """The results directories under ``evals/``, sorted by what produced them."""
 
-    current: Path  # the newest agent version run with every feature on
+    current: Path  # the published agent version, or else the newest, run with every feature on
     history: tuple[Path, ...]  # older full versions, oldest first
     ablations: tuple[Path, ...]  # the current version with features switched off
     controls: tuple[Path, ...] = ()  # an agent run under other limits on purpose, e.g. ``results-v1.3-calls90``
+    candidates: tuple[Path, ...] = ()  # full versions newer than the published one, not yet published themselves
 
 
 CONTROL_NAME = re.compile(r"results-.+-calls(\d+)")
@@ -365,7 +367,7 @@ def control_label(directory: Path) -> str:
     return agent_version(directory) + calls
 
 
-def discover(evals_dir: Path) -> Layout:
+def discover(evals_dir: Path, published: Path | None = None) -> Layout:
     """Read the layout from the rows themselves, so a new results directory needs no list kept by hand.
 
     Every ``evals/results*/<tier>/<model>.jsonl`` counts. A directory whose rows switch features off is an
@@ -374,6 +376,10 @@ def discover(evals_dir: Path) -> Layout:
     ``results-v1.3-repeats`` holds further samples of ``results-v1.3`` and is no version of its own. The one name
     that does matter: ``results-<version>-calls<N>`` is a control run under other limits, kept out of the history
     and set beside the current version with its limits printed.
+
+    ``published`` is the directory the project publishes (``thresholds.toml``'s ``results_dir``). When given, it is
+    current, and any full version newer than it is a candidate, set beside it in a section of its own until the gate
+    moves to it. Without it, the newest version is current, as before.
     """
     found: dict[Path, tuple[int, bool]] = {}
     controls: list[Path] = []
@@ -393,9 +399,18 @@ def discover(evals_dir: Path) -> Layout:
     full = sorted((d for d, (_, ablation) in found.items() if not ablation), key=lambda d: (found[d][0], d.name))
     if not full:
         raise ValueError(f"no results directories with rows under {evals_dir}")
-    current = full[-1]
+    if published is not None and published not in full:
+        raise ValueError(f"{published} is not a results directory of a full agent version under {evals_dir}")
+    at = full.index(published) if published is not None else len(full) - 1
+    current = full[at]
     ablations = tuple(d for d, (loop, ablation) in found.items() if ablation and loop == found[current][0])
-    return Layout(current=current, history=tuple(full[:-1]), ablations=ablations, controls=tuple(controls))
+    return Layout(
+        current=current,
+        history=tuple(full[:at]),
+        ablations=ablations,
+        controls=tuple(controls),
+        candidates=tuple(full[at + 1 :]),
+    )
 
 
 def versions_section(
@@ -452,6 +467,37 @@ def versions_section(
     return lines
 
 
+def candidate_section(results_dir: Path, candidate: Path) -> list[str]:
+    """A newer agent beside the published one before it is published: one table per model and tier it ran, with its
+    difference from the published agent paired on the runs both made, and the differences fault by fault, as the
+    ablations are compared."""
+    version, newer = agent_version(results_dir), agent_version(candidate)
+    lines = [
+        f"## Agent {newer} beside {version}, not yet published",
+        "",
+        f"Agent {newer} (`{candidate.as_posix()}`) is compared here before it is published: the tables above, and the "
+        f"gate, are for {version}. Each table is one model on one tier. Solve rates are means of per-case rates with "
+        f"a cluster bootstrap over faults; the difference is {newer} minus {version}, paired on the runs both made "
+        "(same case, same sample), with the fault sign-flip test beside it. *List price of the tokens, not money "
+        "spent.",
+        "",
+    ]
+    for tier in tiers(candidate):
+        published = tier_results(results_dir, tier)
+        for model, rows in tier_results(candidate, tier).items():
+            variants = [*([(version, published[model])] if model in published else []), (newer, rows)]
+            lines += [f"**{tier} tier, {model}**", "", *versions.versions_table(variants, version), ""]
+            if by_fault := versions.per_fault_differences(variants, version):
+                lines += [
+                    "Fault by fault: solved runs in each arm on the runs both made, and the fault's mean difference "
+                    "(the one observation per fault the sign-flip test uses).",
+                    "",
+                    *by_fault,
+                    "",
+                ]
+    return lines
+
+
 def version_change(older_dir: Path, newer_dir: Path) -> list[str]:
     """The same model on the same cases, before and after an agent change, paired case by case."""
     lines: list[str] = []
@@ -488,10 +534,12 @@ def build(
     baselines_dir: Path | None = None,
     ablations: Sequence[Path] = (),
     controls: Sequence[Path] = (),
+    candidates: Sequence[Path] = (),
 ) -> str:
     """``results_dir`` holds the current agent's results; ``history`` the earlier versions', oldest first;
     ``baselines_dir`` the baselines' results in the same layout, if any; ``ablations`` the current version run with
-    features switched off; ``controls`` agents run under other limits on purpose (``discover`` finds all of these)."""
+    features switched off; ``controls`` agents run under other limits on purpose; ``candidates`` newer versions not
+    yet published (``discover`` finds all of these)."""
     earlier = [d for d in history if d.exists()]
     version = agent_version(results_dir)
     side_by_side = versions_section(results_dir, earlier[-1] if earlier else None, ablations, judge_dir, controls)
@@ -523,6 +571,8 @@ def build(
             "",
             *side_by_side,
         ]
+    for candidate in candidates:
+        parts += candidate_section(results_dir, candidate)
     parts += [
         *history_section([*earlier, results_dir]),
         "## Cost and effort",

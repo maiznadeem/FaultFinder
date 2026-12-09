@@ -32,23 +32,13 @@ from faultfinder.agent.store import ResponseStore, StoredProvider
 from faultfinder.evals import dataset
 from faultfinder.evals.runner import CaseResult, Shared, load_results, run_case
 
-PUBLISHED = tuple(
-    Path("evals") / name
-    for name in (
-        "results",
-        "results-v1.2",
-        "results-v1.3",
-        "results-v1.3-repeats",
-        "results-v1.3-calls90",
-        "results-v1.4",
-        "results-v1.4-no_audit",
-        "results-v1.4-no_budget",
-        "results-v1.4-no_compaction",
-        "results-v1.4-no_landing",
-        "results-v1.4-no_method_prompt",
-        "results-v1.4-no_multi_cause",
-    )
-)  # every committed results directory; a test checks none is missing
+
+def published(root: Path = Path()) -> list[Path]:
+    """Every results directory, ``evals/results*`` under ``root``, as a path relative to it. Found, not listed, so a
+    new one (``evals/results-v1.5``) is replayed as soon as it exists."""
+    return [Path("evals") / d.name for d in sorted((root / "evals").glob("results*")) if d.is_dir()]
+
+
 RECORDINGS = Path("recordings/eval")
 THRESHOLDS = Path("evals/thresholds.toml")
 PER_FILE = 2
@@ -247,8 +237,8 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
         "results",
         nargs="*",
         type=Path,
-        default=list(PUBLISHED),
-        help="results files or directories (default: all published)",
+        default=published(),
+        help="results files or directories (default: every evals/results* directory)",
     )
     p.add_argument("--per-file", type=int, default=PER_FILE, help=f"rows replayed per file (default {PER_FILE})")
     p.add_argument("--all", action="store_true", help="replay every row instead of a sample")

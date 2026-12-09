@@ -5,8 +5,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from faultfinder.agent.audit import AuditStats
 from faultfinder.agent.loop import AgentConfig, Limits
+from faultfinder.cli import main
 from faultfinder.evals import overview, report, versions
 from faultfinder.evals.judge import JudgeRecord
 from faultfinder.evals.runner import CaseResult
@@ -279,3 +282,58 @@ def test_attack_set_v1_is_reported_from_the_newest_version_that_ran_it(tmp_path:
         f"Agent v1.3 (`{(evals / 'results-v1.3').as_posix()}`)."
     )
     assert overview.attack_set_v1([evals / "results-v1.4"])[2] == "No attack results."
+
+
+def test_a_version_newer_than_the_published_one_is_set_beside_it_until_the_gate_moves(tmp_path: Path) -> None:
+    """v1.5 runs on one tier before it is published: the gate's directory stays current, with its history and
+    ablations, and v1.5 gets a section of its own, compared as an ablation is (paired, the sign-flip test, the
+    fault that carries the difference named)."""
+    evals, judge = tmp_path / "evals", tmp_path / "judge"
+    judge.mkdir()
+    v15 = AgentConfig(model="claude-haiku-5-5", loop_version=5)
+    cases = [("slow_exports-0", "slow_exports"), ("slow_exports-1", "slow_exports"), ("other-0", "other")]
+    _write(evals / "results-v1.3" / "minefield" / "claude-haiku-5-5.jsonl", [_row("other-0", True, V13)])
+    _write(
+        evals / "results-v1.4" / "minefield" / "claude-haiku-5-5.jsonl",
+        [_row(c, f == "other", fault=f, sample=s) for c, f in cases for s in (0, 1)],
+    )
+    _write(evals / "results-v1.4-no_audit" / "minefield" / "claude-haiku-5-5.jsonl", [_row("other-0", True, NO_AUDIT)])
+    _write(
+        evals / "results-v1.5" / "minefield" / "claude-haiku-5-5.jsonl",
+        [_row(c, True, v15, fault=f, sample=s) for c, f in cases for s in (0, 1)],
+    )
+    published = evals / "results-v1.4"
+    layout = overview.discover(evals, published)
+    assert layout == overview.Layout(
+        published, (evals / "results-v1.3",), (evals / "results-v1.4-no_audit",), (), (evals / "results-v1.5",)
+    )
+    assert overview.discover(evals).current == evals / "results-v1.5"  # without the gate's word, the newest
+    text = overview.build(
+        layout.current, judge, [], layout.history, None, layout.ablations, candidates=layout.candidates
+    )
+    section = text.split("## Agent v1.5 beside v1.4, not yet published")[1].split("\n## ")[0]
+    assert "The tables are for agent v1.4" in text and "the tables above, and the gate, are for v1.4" in section
+    assert "**minefield tier, claude-haiku-5-5**" in section and "This row minus v1.4, paired" in section
+    assert "| v1.5 | 6 (3, 2) | 100% " in section and "sign-flip p = " in section
+    assert "| slow_exports | 4 vs 0 of 4: +100% |" in section
+    assert "- v1.5: net +4 solved runs, +4 of them from slow_exports." in section
+    without = overview.build(layout.current, judge, [], layout.history, None, layout.ablations)
+    assert "v1.5" not in without  # absent, the page is what it was
+    with pytest.raises(ValueError, match="not a results directory of a full agent version"):
+        overview.discover(evals, evals / "results-v1.4-no_audit")
+
+
+def test_report_all_reads_the_published_directory_from_the_thresholds(tmp_path: Path) -> None:
+    evals, out = tmp_path / "evals", tmp_path / "REPORT.md"
+    v15 = AgentConfig(model="claude-haiku-5-5", loop_version=5)
+    _write(evals / "results-v1.4" / "core" / "claude-haiku-5-5.jsonl", [_row("a-0", False)])
+    _write(evals / "results-v1.5" / "core" / "claude-haiku-5-5.jsonl", [_row("a-0", True, v15)])
+    (evals / "judge").mkdir()
+    args = ["report-all", "--evals-dir", str(evals), "--judge-dir", str(evals / "judge"), "--labels"]
+    args += ["--baselines-dir", str(tmp_path / "none"), "--out", str(out)]
+    assert main(args) == 0
+    assert "The tables are for agent v1.5" in out.read_text(encoding="utf-8")
+    (evals / "thresholds.toml").write_text('results_dir = "evals/results-v1.4"\ngate = []\n', encoding="utf-8")
+    assert main(args) == 0
+    text = out.read_text(encoding="utf-8")
+    assert "The tables are for agent v1.4" in text and "## Agent v1.5 beside v1.4, not yet published" in text

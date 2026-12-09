@@ -27,10 +27,22 @@ def test_a_stratified_sample_includes_a_failure_spreads_over_faults_and_is_deter
 
 
 def test_every_published_results_file_is_sampled() -> None:
-    chosen = replay_check.choose([REPO / p for p in replay_check.PUBLISHED], per_file=2)
+    chosen = replay_check.choose([REPO / p for p in replay_check.published(REPO)], per_file=2)
     files = sorted(REPO.glob("evals/results*/*/*.jsonl"))
     assert len(chosen) == 2 * len(files) and len(files) == 71
     assert len({label for label, _ in chosen}) == len(files)
+
+
+def test_a_new_results_directory_is_replayed_without_being_listed(tmp_path: Path) -> None:
+    for name in ("results-v1.4", "results-v1.5", "results-v1.5-no_audit"):
+        (tmp_path / "evals" / name / "minefield").mkdir(parents=True)
+    (tmp_path / "evals" / "results-notes.txt").write_text("not a directory", encoding="utf-8")
+    (tmp_path / "evals" / "judge").mkdir()
+    assert replay_check.published(tmp_path) == [
+        Path("evals/results-v1.4"),
+        Path("evals/results-v1.5"),
+        Path("evals/results-v1.5-no_audit"),
+    ]
 
 
 def test_a_replayed_row_reproduces_and_a_doctored_one_is_caught() -> None:
