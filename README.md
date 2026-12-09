@@ -300,13 +300,6 @@ uv run faultfinder report mine.jsonl --compare evals/results-v1.4/minefield/clau
   its own tests, which a CI job runs against the built image.
 - **No licence has been chosen yet,** so the code is not open for reuse.
 
-## How this was built
-
-I built FaultFinder with Claude Code as a coding assistant, and most commits carry its co-author line for that
-reason. I decided what to build and what to measure, set the rules every change had to keep (recorded runs always
-replay, committed results never change, numbers are reported as they came out), reviewed the changes and checked
-the results. The agent under test is also Claude, which is one of the limits above.
-
 ## Repository map
 
 | Path | What's there |
