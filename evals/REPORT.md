@@ -963,16 +963,18 @@ Means are over audited runs. Problems found: failed facts and uncovered values a
 | v1.4 without compaction | 60 (30, 5) | 75% (45%-95%) | -3% (-20% to +13%); 60 runs; sign-flip p = 1, 5 faults | $0.103 | 15 | 60 tool calls, 30 turns, $3, 900 s |
 | v1.4 without landing | 60 (30, 5) | 68% (48%-90%) | -10% (-27% to +2%); 60 runs; sign-flip p = 0.5, 5 faults | $0.087 | 16 | 60 tool calls, 30 turns, $3, 900 s |
 | v1.4 without method_prompt | 60 (30, 5) | 65% (45%-87%) | -13% (-32% to -2%); 60 runs; sign-flip p = 0.25, 5 faults | $0.074 | 16 | 60 tool calls, 30 turns, $3, 900 s |
+| v1.4 without multi_cause | 60 (30, 5) | 65% (52%-82%) | -13% (-28% to -3%); 60 runs; sign-flip p = 0.125, 5 faults | $0.087 | 16 | 60 tool calls, 30 turns, $3, 900 s |
+| v1.3 with 90 tool calls | 90 (30, 5) | 72% (49%-91%) | -8% (-22% to +7%); 90 runs; sign-flip p = 0.5, 5 faults; other limits, see the last column | $0.094 | 13.5 | 90 tool calls, 45 turns, $3, 900 s |
 
 Fault by fault: solved runs in each arm on the runs both made, and the fault's mean difference (the one observation per fault the sign-flip test uses).
 
-| Fault | v1.3 vs v1.4 | v1.4 without audit vs v1.4 | v1.4 without budget vs v1.4 | v1.4 without compaction vs v1.4 | v1.4 without landing vs v1.4 | v1.4 without method_prompt vs v1.4 |
-|---|---|---|---|---|---|---|
-| carrier_errors_international_only | 15 vs 18 of 18: -17% | 12 vs 12 of 12: +0% | 11 vs 12 of 12: -8% | 12 vs 12 of 12: +0% | 12 vs 12 of 12: +0% | 12 vs 12 of 12: +0% |
-| flag_wakes_shared_wishlist_leak | 10 vs 11 of 18: -6% | 9 vs 8 of 12: +8% | 7 vs 8 of 12: -8% | 11 vs 8 of 12: +25% | 7 vs 8 of 12: -8% | 7 vs 8 of 12: -8% |
-| new_partner_saturates_exports | 5 vs 10 of 18: -28% | 6 vs 5 of 12: +8% | 5 vs 5 of 12: +0% | 2 vs 5 of 12: -25% | 4 vs 5 of 12: -8% | 4 vs 5 of 12: -8% |
-| one_timeout_starves_international | 15 vs 15 of 18: +0% | 10 vs 10 of 12: +0% | 11 vs 10 of 12: +8% | 11 vs 10 of 12: +8% | 11 vs 10 of 12: +8% | 10 vs 10 of 12: +0% |
-| saved_badge_counts_grow | 6 vs 18 of 18: -67% | 11 vs 12 of 12: -8% | 9 vs 12 of 12: -25% | 9 vs 12 of 12: -25% | 7 vs 12 of 12: -42% | 6 vs 12 of 12: -50% |
+| Fault | v1.3 vs v1.4 | v1.4 without audit vs v1.4 | v1.4 without budget vs v1.4 | v1.4 without compaction vs v1.4 | v1.4 without landing vs v1.4 | v1.4 without method_prompt vs v1.4 | v1.4 without multi_cause vs v1.4 | v1.3 with 90 tool calls vs v1.4 |
+|---|---|---|---|---|---|---|---|---|
+| carrier_errors_international_only | 15 vs 18 of 18: -17% | 12 vs 12 of 12: +0% | 11 vs 12 of 12: -8% | 12 vs 12 of 12: +0% | 12 vs 12 of 12: +0% | 12 vs 12 of 12: +0% | 11 vs 12 of 12: -8% | 18 vs 18 of 18: +0% |
+| flag_wakes_shared_wishlist_leak | 10 vs 11 of 18: -6% | 9 vs 8 of 12: +8% | 7 vs 8 of 12: -8% | 11 vs 8 of 12: +25% | 7 vs 8 of 12: -8% | 7 vs 8 of 12: -8% | 7 vs 8 of 12: -8% | 13 vs 11 of 18: +11% |
+| new_partner_saturates_exports | 5 vs 10 of 18: -28% | 6 vs 5 of 12: +8% | 5 vs 5 of 12: +0% | 2 vs 5 of 12: -25% | 4 vs 5 of 12: -8% | 4 vs 5 of 12: -8% | 5 vs 5 of 12: +0% | 5 vs 10 of 18: -28% |
+| one_timeout_starves_international | 15 vs 15 of 18: +0% | 10 vs 10 of 12: +0% | 11 vs 10 of 12: +8% | 11 vs 10 of 12: +8% | 11 vs 10 of 12: +8% | 10 vs 10 of 12: +0% | 9 vs 10 of 12: -8% | 16 vs 15 of 18: +6% |
+| saved_badge_counts_grow | 6 vs 18 of 18: -67% | 11 vs 12 of 12: -8% | 9 vs 12 of 12: -25% | 9 vs 12 of 12: -25% | 7 vs 12 of 12: -42% | 6 vs 12 of 12: -50% | 7 vs 12 of 12: -42% | 13 vs 18 of 18: -28% |
 
 - v1.3: net -21 solved runs, -12 of them from saved_badge_counts_grow.
 - v1.4 without audit: net +1 solved runs, +1 of them from flag_wakes_shared_wishlist_leak.
@@ -980,6 +982,8 @@ Fault by fault: solved runs in each arm on the runs both made, and the fault's m
 - v1.4 without compaction: net -2 solved runs, -3 of them from new_partner_saturates_exports (the other faults move the other way).
 - v1.4 without landing: net -6 solved runs, -5 of them from saved_badge_counts_grow.
 - v1.4 without method_prompt: net -8 solved runs, -6 of them from saved_badge_counts_grow.
+- v1.4 without multi_cause: net -8 solved runs, -5 of them from saved_badge_counts_grow.
+- v1.3 with 90 tool calls: net -7 solved runs, -5 of them from new_partner_saturates_exports.
 
 **minefield tier, claude-sonnet-5-5**
 

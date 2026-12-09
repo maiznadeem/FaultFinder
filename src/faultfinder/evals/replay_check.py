@@ -39,12 +39,14 @@ PUBLISHED = tuple(
         "results-v1.2",
         "results-v1.3",
         "results-v1.3-repeats",
+        "results-v1.3-calls90",
         "results-v1.4",
         "results-v1.4-no_audit",
         "results-v1.4-no_budget",
         "results-v1.4-no_compaction",
         "results-v1.4-no_landing",
         "results-v1.4-no_method_prompt",
+        "results-v1.4-no_multi_cause",
     )
 )  # every committed results directory; a test checks none is missing
 RECORDINGS = Path("recordings/eval")
