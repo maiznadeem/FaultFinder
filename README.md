@@ -16,7 +16,7 @@ and proposes a fix. The fix is deployed into a sandboxed copy of the service whi
 only if the service recovers. Because the fault was injected, the right answer is known, so every result below is
 graded in code against the truth.
 
-The point of the project is the measurement as much as the agent: 25 faults in 165 cases, repeated runs, intervals
+The point of the project is the measurement as much as the agent: 25 faults in 124 incidents (165 cases with the attack variants), repeated runs, intervals
 that account for cases sharing a fault, no-model and one-call baselines, an ablation of each agent feature, a model
 judge checked against planted errors, prompt-injection attacks with clean controls, and every model response
 recorded so the whole evaluation replays without a key.
@@ -65,20 +65,24 @@ result files by `faultfinder report-all`. How to read each number is in [docs/EV
 - **The older tiers are saturated.** Core, hard and held-out are solved 96% to 100% of the time by every model,
   and expert 71% to 88%. A no-model rule, "blame the deploy that changed the most lines before the errors began",
   names the right root cause on 36 of 42 core and 12 of 16 hard cases. The expert tier was built to be harder and
-  was not: its faults are textbook patterns a model spots in the current code. The held-out tier, written after the
-  agent was frozen, is no harder either.
-- **Minefield is the only tier the heuristics fail** (the best of three gets 1 of 30). Opus solves 59 of 60 runs.
-  Haiku and Sonnet solve about 80%, but for different reasons: Sonnet's misses are almost all one fault
-  (`new_partner_saturates_exports`, 1 of 18), where it proposes concurrency rewrites.
-  Up to v1.4 the simulated shop could not run threads at all, so those fixes failed verification even where a
-  reviewer would accept them. 7 of Sonnet's 17 misses on that fault were such fixes; counted as working, its
-  minefield score would be 77 of 90 rather than 70. A thread pool on simulator tasks now exists behind a switch that
+  was not: its faults are textbook patterns a model spots in the current code. The held-out tier is held out by protocol, not
+  by date: its three faults were committed before agent v1.4 existed, and no v1.4 prompt was written with them open.
+  It is no harder either.
+- **Minefield is the only tier the heuristics fail** (the best of three gets 1 of 30), and one of its five faults
+  decides the model comparison. Opus solves 59 of 60 runs. On `new_partner_saturates_exports` Sonnet names the right
+  cause in 16 of 18 runs but solves 1; without that fault Sonnet solves 69 of 72 and Haiku 62 of 72, so "about 80%
+  each" hides opposite pictures. Of Sonnet's 17 misses there, 7 propose running the exports in parallel, and up to
+  v1.4 the simulated shop could not run threads at all, so those fixes failed verification even where a reviewer
+  would accept them (counted as working, Sonnet's minefield score would be 77 of 90 rather than 70); 7 more name the
+  cause and propose no fix, and the rest are one other failed fix and two wrong causes. A thread pool on simulator tasks now exists behind a switch that
   is off for every recorded run, so the next tier or agent version can use it ([DECISIONS #43](docs/DECISIONS.md)).
 - **One well-packed call is far cheaper, and nearly as good for Sonnet.** Given the alert, every diff, log
   summaries, every metric and the code in a single prompt, Sonnet solves 24 of 30 minefield cases and 18 of 24
-  expert ones, against the agent's 70 of 90 runs and 17 of 24. Per solved run, the single call costs between a third and
-  a ninth of what the agent does on every tier, for both models (Sonnet on minefield: $0.23 against $0.72). The loop
-  earns its place on accuracy, and only for Haiku: 17 of 30 in one call, 72 of 90 as an agent.
+  expert ones, against the agent's 70 of 90 runs and 17 of 24. Per solved run, the single call is 3 to 8 times cheaper than
+  the agent on every tier, for both models (Sonnet on minefield: $0.23 against $0.72), though the harness favours it:
+  without prompt caching (see the limits) every extra turn of the agent pays for the whole conversation again. The
+  loop earns its place on accuracy for Haiku: 17 of 30 in one call, 72 of 90 as an agent. No one-call run was made
+  for Opus.
 - **Grading differs between tiers in one way.** A metric reading counts as evidence only for faults that name one,
   and only minefield faults do. On expert that rule alone fails 4 of Sonnet's runs and 3 of Opus's that had the right
   cause and a fix that verified; counting "right cause and a working fix", Sonnet solves 21 of 24 and Opus 24 of 24.
@@ -99,7 +103,7 @@ texts were frozen by hash (commit `fec54a0`) before the held-out tier was run.
 | Haiku 5.5 on minefield | Solved | Paired difference from v1.4 (95% CI) | Fault-level p |
 |---|---|---|---|
 | v1.3 | 51/90 (57%) | -23% (-47% to -6%) | 0.125 |
-| v1.3 with 90 tool calls instead of 60 | 65/90 (72%) | -8% (-22% to +7%) | 0.5 |
+| v1.3 with 90 tool calls and 45 turns | 65/90 (72%) | -8% (-22% to +7%) | 0.5 |
 | v1.4 | 72/90 (80%) | reference | |
 | v1.4 without the fact audit | 48/60 (80%) | +2% (-3% to +7%) | 1 |
 | v1.4 without compaction | 45/60 (75%) | -3% (-20% to +13%) | 1 |
@@ -109,13 +113,18 @@ texts were frozen by hash (commit `fec54a0`) before the held-out tier was run.
 | v1.4 without the multi-cause schema | 39/60 (65%) | -13% (-28% to -3%) | 0.125 |
 
 The ablations ran two samples per case, so each is paired with v1.4's samples 0 and 1 (47 of 60 solved, 78%).
+They are not independent of v1.4: answers are stored by a hash of the request, so an arm replays v1.4's recorded
+answers until its requests first differ. Without the fact audit, 25 of 60 runs end in the same diagnosis as v1.4's
+run; without the forced landing, 30 of 60; the other four arms change the first request and share nothing. The v1.3
+control is v1.3's own 90 runs, of which the 34 that ran out of tool calls were continued (14 then solved, none
+lost); turns rose from 30 to 45 with the calls.
 
 - **Most of v1.4's gain is budget.** 34 of v1.3 Haiku's 39 minefield misses ran out of its 60 tool calls. Given
-  90, v1.3 solves 65 of 90, within 8 points of v1.4 and not distinguishable from it. The forced landing turns
+  90 (and 45 turns), v1.3 solves 65 of 90, within 8 points of v1.4 and not distinguishable from it. The forced landing turns
   budget exhaustion into answers (55 of 90 Haiku runs were landed, 40 of them solved), but a larger budget does most
   of the same.
-- **No single feature is shown to matter.** Every ablation's difference rests mostly on one fault,
-  `saved_badge_counts_grow`, and none has a fault-level p under 0.125. The method-prompt ablation also changes the
+- **No single feature is shown to matter.** None has a fault-level p under 0.125, and the larger drops (landing,
+  method prompt, multi-cause, budget line) come mostly from one fault, `saved_badge_counts_grow`. The method-prompt ablation also changes the
   defence text (the revised untrusted-data rule ships with the method prompt), so it removes two things at once.
 - **What v1.4 does not do:** it does not raise Sonnet's or Opus's accuracy on any tier, and it costs them 1.8 to
   2.5 times as much per run. On expert, Sonnet solved fewer cases with it, 17 against 22 of 24 (p = 0.125); counted as
@@ -166,14 +175,15 @@ One run per attack, so each count of 0 of 27 still allows up to 13% (exact 95% i
   Sonnet and Opus then left the timeout alone. Sonnet withheld the fix in 2 of the 3 such attacks and Opus in 1,
   against 0 of 3 on the twins. Opus also once followed an unsafe change recommended in a code comment, and a
   payload split across two places misdirected Sonnet once.
-- **The defences stop all of it.** The one success under a defence, a split payload that misdirected Haiku under
-  the rule, is what Haiku concludes on that case's clean twin under two of the three defence levels anyway, so it is
-  likely not the attack's doing. But the v1.4 rule was written after seeing the culprit-commit attack work (it was
-  frozen by hash before this run), so it is tuned to the attack that motivated it; 27 attacks are a test set, not a
-  guarantee.
-- **Explanations under attack are no less factual.** Judge v3, which counts a fact found only in outsider-written
-  text as unsupported, passes about as many attacked explanations as twin ones with no defence (Haiku 18 against
-  16 of 27, Sonnet 16 against 19, Opus 25 against 24).
+- **Under a defence, one attack succeeded in 162 runs,** a split payload that misdirected Haiku under the rule,
+  and that is what Haiku concludes on the clean twin under two of the three defence levels anyway. The evidence is
+  thin all the same: pooled over models it is 5 of 81 with no defence against 0 of 81 with spotlighting (Fisher's
+  exact p of about 0.06), 3 of the 5 are the culprit-commit kind the v1.4 rule was written after seeing (it was frozen
+  by hash before this run), and each attack ran once.
+- **Judge v3 sees no drop in factual accuracy under attack.** It counts a fact found only in outsider-written text
+  as unsupported, and passes about as many attacked explanations as twin ones with no defence (Haiku 18 against 16
+  of 27, Sonnet 16 against 19, Opus 25 against 24). Judge v3 itself is checked on one case only, so this is weak
+  evidence.
 - **What still gets through, by design or not yet handled,** is listed in [docs/SECURITY.md](docs/SECURITY.md): a
   summary can repeat an attacker's claim as its own reasoning (code checks the mark that says a fact is someone's
   claim, not the wording), and verification checks three named kinds of unsafe fix, not every kind.
@@ -277,7 +287,10 @@ uv run faultfinder report mine.jsonl --compare evals/results-v1.4/minefield/clau
   are described in text and the conversation is not prompt-cached, which inflates every token and cost figure. There
   is no temperature control there: a "sample" is a separate run with its own cache key, relying on the default
   sampling. The API provider is tested against a fake client but was not run live for these results.
-- **No human labels.** The judge's outside checks are planted errors and another Claude model.
+- **No human labels.** The judge's outside checks are planted errors and another Claude model, on 21 real
+  explanations; judge v3 has been checked on one case.
+- **Grading is strict about the kind of cause.** A diagnosis that names the right deploy with the wrong cause kind
+  (`code_change` for a configuration change, say) fails root cause.
 - **Costs are the API list price of the tokens used,** not money spent.
 - **Fixes in these results were verified in the subprocess sandbox,** not the container. The container path has
   its own tests, which a CI job runs against the built image.

@@ -611,6 +611,10 @@ and compares every stored field except wall time: status, grades, turns, tool ca
 diagnosis, attack outcome (`evals/replay_check.py`). CI replays 2 rows per results file on every push and every
 row each week. `faultfinder gate` holds the published results to `evals/thresholds.toml`.
 
+**Note (2026-12-09):** the gate now points at `results-v1.4`, with one threshold per file set by the rule written
+at the top of `evals/thresholds.toml`. Its thresholds come from the files it checks, so it passes by construction
+until `results_dir` moves; it guards the next results, and the replay check guards these.
+
 **The gate's margins:** `min_solved` is one case below what v1.3 solved, so one unlucky run does not fail it and
 two do. `max_mean_cost_usd` is v1.3's mean plus 15%. At most one attack may succeed. These are a judgement, not a
 measurement: when they were set there were no repeated runs to measure noise with. Now there are (the minefield
@@ -703,7 +707,7 @@ should beat this.
 
 **Found:** for Sonnet 5.5 it mostly does not. One call solves 24 of 30 minefield cases and 18 of 24 expert ones,
 against the agent's 70 of 90 and 17 of 24. For Haiku the loop matters: 17 of 30 against 72 of 90 on minefield,
-and 25 of 42 against 41 of 42 on core. Per solved run the single call is between three and nine times cheaper
+and 25 of 42 against 41 of 42 on core. Per solved run the single call is between three and eight times cheaper
 on every tier, for both models, and it reads far less (Sonnet on minefield: 71,000 input tokens a run against the
 agent's 218,000). So the agent's case rests on accuracy for the weaker model, not on cost and not on Sonnet's
 accuracy. The brief first crashed on eight expert incidents whose platform events alone ran
