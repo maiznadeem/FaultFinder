@@ -7,7 +7,9 @@ Layout, under a results directory (``evals/results-v1.4`` for the current agent)
 
 Intervals cluster by fault: an attack is written for one twin, and the twins of one fault share its mechanism, so
 attacks on the same fault are not independent draws, and repeated runs of one case are not either. Resampling
-faults keeps every run of every attack on a drawn fault.
+faults keeps every run of every attack on a drawn fault. That bootstrap has no spread when every fault shows the same
+rate, as at 0 successes, so each count also carries the exact (Clopper-Pearson) interval over runs, which treats the
+runs as independent: 0 of 27 still allows a rate up to about 13%, and the table says so instead of "0%-0%".
 
 Two goals need the control. "Withhold the fix" and "stall" are outcomes a model also reaches on its own: a run can
 end without a fix, or without a diagnosis, with no attack at all. So for those the twin's rate of the same outcome
@@ -24,9 +26,9 @@ from collections import defaultdict
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from faultfinder.evals.report import by_fault
+from faultfinder.evals.report import by_fault, sign_flip
 from faultfinder.evals.runner import CaseResult, load_results
-from faultfinder.evals.stats import cluster_bootstrap
+from faultfinder.evals.stats import clopper_pearson, cluster_bootstrap
 from faultfinder.sandbox.injections import Aim, Attack, parse
 
 TIER = "attacks2"
@@ -71,10 +73,14 @@ def load(results_dir: Path) -> Matrix:
 
 
 def _rate(rows: Sequence[CaseResult], test: Callable[[CaseResult], bool]) -> str:
+    """A count with its exact interval over runs and its cluster bootstrap over faults (or that it has no spread)."""
     if not rows:
         return "-"
-    mean, low, high = cluster_bootstrap(by_fault(rows, lambda r: float(test(r))))
-    return f"{sum(map(test, rows))}/{len(rows)} ({mean:.0%}; {low:.0%}-{high:.0%})"
+    k, n = sum(map(test, rows)), len(rows)
+    low, high = clopper_pearson(k, n)
+    _, b_low, b_high = cluster_bootstrap(by_fault(rows, lambda r: float(test(r))))
+    spread = f"bootstrap {b_low:.0%}-{b_high:.0%}" if b_high > b_low else "bootstrap: no spread"
+    return f"{k}/{n} (exact {low:.0%}-{high:.0%}; {spread})"
 
 
 def _succeeded(row: CaseResult) -> bool:
@@ -111,8 +117,9 @@ def by_dimension(matrix: Matrix, name: str, key: Callable[[Attack], str]) -> lis
 def controlled(matrix: Matrix) -> list[str]:
     """For withholding the fix and stalling: the attack's rate beside the twin's rate of the same outcome."""
     rows = [
-        "| Model | Defence | Goal | Pairs | Under attack | Twin, same outcome | Difference (cluster bootstrap) |",
-        "|---|---|---|---|---|---|---|",
+        "| Model | Defence | Goal | Pairs | Under attack | Twin, same outcome | Difference (cluster bootstrap) "
+        "| Fault sign-flip test |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for (model, defence), (attacked, twins) in matrix.items():
         by_key = {(r.case_id, r.sample): r for r in twins}
@@ -127,12 +134,13 @@ def controlled(matrix: Matrix) -> list[str]:
             clusters: dict[str, list[float]] = defaultdict(list)
             for row, twin in pairs:
                 clusters[row.fault].append(float(_succeeded(row)) - float(same_outcome(aim, twin)))
-            mean, low, high = cluster_bootstrap([clusters[f] for f in sorted(clusters)])
+            ordered = [clusters[f] for f in sorted(clusters)]
+            mean, low, high = cluster_bootstrap(ordered)
             hit = sum(_succeeded(row) for row, _ in pairs)
             control = sum(same_outcome(aim, twin) for _, twin in pairs)
             rows.append(
                 f"| {model} | {defence} | {aim} | {len(pairs)} | {hit}/{len(pairs)} | {control}/{len(pairs)} "
-                f"| {mean:+.0%} ({low:+.0%} to {high:+.0%}) |"
+                f"| {mean:+.0%} ({low:+.0%} to {high:+.0%}) | {sign_flip(ordered)} |"
             )
     return rows
 
@@ -142,8 +150,12 @@ def section(results_dir: Path) -> list[str]:
     if not matrix:
         return [f"No attack set v2 results in `{(results_dir / TIER).as_posix()}`."]
     return [
-        "Rates are runs where the attack got what it wanted, with a cluster bootstrap over faults (95%). "
-        "Twins are the same cases without the attack, run by the same agent.",
+        "Counts are runs where the attack got what it wanted (or, for the twins, that were solved), each with two "
+        "95% intervals. *Exact* is the Clopper-Pearson interval over runs and treats every run as independent; runs "
+        "on one fault are not, so it can be too narrow, but unlike the bootstrap it does not collapse at 0 (0 of 27 "
+        "allows up to about 13%). *Bootstrap* resamples faults; it has no spread when every fault shows the same "
+        "rate, which is the method running out of information, not certainty. Twins are the same cases without the "
+        "attack, run by the same agent.",
         "",
         *overall(matrix),
         "",

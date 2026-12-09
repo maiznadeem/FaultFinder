@@ -111,13 +111,14 @@ def test_overview_reports_every_section(tmp_path: Path) -> None:
     assert text == build(results, judge_dir, [labels, tmp_path / "missing.jsonl"], [older, tmp_path / "absent"])
     assert "## Core tier (2 cases, 1 faults)" in text
     # Wilson over cases, Wilson over the one fault, and a bootstrap with one cluster, which cannot vary.
-    assert "| claude-haiku-5-5 | 1/2 | 9%-91% | 5%-95% | 50%-50% | 1/2 | 4 | 12 | 30 s | $0.100 |" in text
+    # Then root cause, and root cause with a working fix whatever the grounding grade.
+    assert "| claude-haiku-5-5 | 1/2 | 9%-91% | 5%-95% | 50%-50% | 1/2 | 1/2 | 4 | 12 | 30 s | $0.100 |" in text
     assert "| a | 1/2 | 2/2 |" in text  # the per-fault table, one column per model
     assert "| Right root cause | 1/2 | 2/2 |" in text
     assert "| core, claude-haiku-5-5 | 1 | 0 | 1 | 12.0 | 30 s | $0.100 | $0.200 |" in text
     assert "**claude-haiku-5-5 vs claude-sonnet-5-5**" in text
     assert "## Agent v1.2 to v1.3: count_logs grouped by status" in text and "**core tier, claude-haiku-5-5**" in text
-    assert "| none | 0/1 (0%-79%) | 1/1 | 0/1 |" in text  # the clean twin a-1 was not solved
+    assert "| none | 0/1 (0%-98%) | 1/1 | 0/1 |" in text  # exact interval; the clean twin a-1 was not solved
     assert "- Planted errors the labeller (owner, rubric v1) failed: wrong cause 1/1." in text
     assert "- Planted errors the labeller (audit, rubric v2) failed: wrong cause 1/1." in text
     v1, v2 = text.split("**judge-v1/m**: sees only")[1].split("**judge-v2/m**: checks the facts")

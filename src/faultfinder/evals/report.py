@@ -15,7 +15,15 @@ from dataclasses import dataclass
 from faultfinder.agent.loop import Limits
 from faultfinder.evals import repeats, taxonomy
 from faultfinder.evals.runner import CaseResult
-from faultfinder.evals.stats import cluster_bootstrap, mcnemar, paired_bootstrap, wilson, wilson_rate
+from faultfinder.evals.stats import (
+    EXACT_UP_TO,
+    cluster_bootstrap,
+    mcnemar,
+    paired_bootstrap,
+    sign_flip_p,
+    wilson,
+    wilson_rate,
+)
 
 INTERVALS_NOTE = (
     "Intervals are 95%. *Wilson, cases* assumes every case is an independent draw; variants of one fault are "
@@ -24,8 +32,18 @@ INTERVALS_NOTE = (
     "replacement and keeps all of each drawn fault's cases; with few faults it has few distinct resamples and "
     "tends to run narrow, and when every case has the same outcome it collapses to a single point, which is "
     "the method running out of information, not certainty. McNemar's exact test assumes independent cases, so "
-    "its p-values are too small here; read them beside the cluster bootstrap of the paired difference."
+    "its p-values are too small here. The fault sign-flip test is the honest one for a paired difference: it "
+    "takes each fault's mean difference as one observation and asks how often flipping their signs at random gives "
+    "a total as far from zero. With k faults its p-value cannot go below 2/2^k (0.0625 for 5 faults, 0.125 for 4), "
+    "so a few faults cannot show a difference at the 5% level however large it is."
 )
+
+
+def sign_flip(clusters: Sequence[Sequence[float]]) -> str:
+    """The fault-level test of a paired difference, in words, with the number of faults and its floor."""
+    k, p = len(clusters), sign_flip_p(clusters)
+    floor = k <= EXACT_UP_TO and p <= 2 / 2**k + 1e-12 and any(x for c in clusters for x in c)
+    return f"sign-flip p = {p:.3g}{' (the least possible)' if floor else ''}, {k} faults"
 
 
 def _rate(results: Sequence[CaseResult], test: Callable[[CaseResult], bool]) -> str:
@@ -143,8 +161,9 @@ def paired_gap(a: Sequence[CaseResult], b: Sequence[CaseResult], test: Callable[
         groups[fault[case_id]].append(sum(x) / len(x) - sum(y) / len(y))
     if not groups:
         return "no common cases"
-    diff, low, high = cluster_bootstrap([groups[f] for f in sorted(groups)])
-    return f"{diff:+.0%} ({low:+.0%} to {high:+.0%})"
+    clusters = [groups[f] for f in sorted(groups)]
+    diff, low, high = cluster_bootstrap(clusters)
+    return f"{diff:+.0%} ({low:+.0%} to {high:+.0%}; {sign_flip(clusters)})"
 
 
 def failure_reason(result: CaseResult) -> str:
@@ -181,11 +200,12 @@ def _sample_tag(result: CaseResult) -> str:
 def _paired_rate_row(label: str, pairs: list[tuple[CaseResult, CaseResult]], test: Callable[[CaseResult], bool]) -> str:
     only_a = sum(1 for x, y in pairs if test(x) and not test(y))
     only_b = sum(1 for x, y in pairs if test(y) and not test(x))
-    diff, low, high = cluster_bootstrap(by_fault_pairs(pairs, lambda x, y: float(test(y)) - float(test(x))))
+    clusters = by_fault_pairs(pairs, lambda x, y: float(test(y)) - float(test(x)))
+    diff, low, high = cluster_bootstrap(clusters)
     return (
         f"| {label} | {sum(test(x) for x, _ in pairs)} | {sum(test(y) for _, y in pairs)} | "
-        f"{diff:+.0%} (cluster bootstrap {low:+.0%} to {high:+.0%}); only A: {only_a}, only B: {only_b}, "
-        f"McNemar exact p = {mcnemar(only_a, only_b):.3f} |"
+        f"{diff:+.0%} (cluster bootstrap {low:+.0%} to {high:+.0%}; {sign_flip(clusters)}); only A: {only_a}, "
+        f"only B: {only_b}, McNemar exact p = {mcnemar(only_a, only_b):.3f} |"
     )
 
 
@@ -199,6 +219,18 @@ def by_fault_pairs(
 
 
 @dataclass(frozen=True)
+class FaultDifference:
+    """One fault's share of a paired difference: its paired runs, ``value`` summed over them in each arm, and the
+    mean of its per-case differences (the observation the sign-flip test and the bootstrap use for this fault)."""
+
+    fault: str
+    runs: int
+    total_a: float
+    total_b: float
+    difference: float
+
+
+@dataclass(frozen=True)
 class PairedDifference:
     """B minus A on the runs both made: the same case and the same sample index."""
 
@@ -206,6 +238,21 @@ class PairedDifference:
     runs: int  # (case, sample) pairs used, in each arm
     cases: int
     faults: int
+    p: float  # the fault sign-flip test of the same per-fault differences
+    by_fault: tuple[FaultDifference, ...]
+
+    @property
+    def test(self) -> str:
+        """The sign-flip p in words (``sign_flip``), from the per-fault differences."""
+        return sign_flip([[f.difference] for f in self.by_fault])
+
+    def driver(self) -> FaultDifference | None:
+        """The fault that carries at least half of the net difference in runs, when one does and the net is not 0."""
+        net = sum(f.total_b - f.total_a for f in self.by_fault)
+        if abs(net) < 1e-9:
+            return None
+        top = max(self.by_fault, key=lambda f: (f.total_b - f.total_a) / net)
+        return top if (top.total_b - top.total_a) / net >= 0.5 else None
 
 
 def paired_difference(
@@ -221,19 +268,30 @@ def paired_difference(
     runs_b = {(r.case_id, r.sample): r for r in b}
     per_case: dict[str, list[float]] = defaultdict(list)
     fault: dict[str, str] = {}
+    runs: dict[str, list[tuple[float, float]]] = defaultdict(list)
     for key in sorted(runs_a.keys() & runs_b.keys()):
-        per_case[key[0]].append(value(runs_b[key]) - value(runs_a[key]))
+        x, y = value(runs_a[key]), value(runs_b[key])
+        per_case[key[0]].append(y - x)
         fault[key[0]] = runs_a[key].fault
+        runs[runs_a[key].fault].append((x, y))
     if not per_case:
         return None
     clusters: dict[str, list[float]] = defaultdict(list)
     for case_id, diffs in per_case.items():
         clusters[fault[case_id]].append(statistics.fmean(diffs))
+    ordered = [clusters[f] for f in sorted(clusters)]
     return PairedDifference(
-        estimate=cluster_bootstrap([clusters[f] for f in sorted(clusters)]),
+        estimate=cluster_bootstrap(ordered),
         runs=sum(len(d) for d in per_case.values()),
         cases=len(per_case),
         faults=len(clusters),
+        p=sign_flip_p(ordered),
+        by_fault=tuple(
+            FaultDifference(
+                f, len(runs[f]), sum(x for x, _ in runs[f]), sum(y for _, y in runs[f]), statistics.fmean(clusters[f])
+            )
+            for f in sorted(clusters)
+        ),
     )
 
 
@@ -267,7 +325,8 @@ def _compare_repeats(a: Sequence[CaseResult], b: Sequence[CaseResult]) -> list[s
         f"Paired on {paired.cases} cases ({paired.faults} faults), {paired.runs} runs in each, the same case and "
         f"sample in both; each case's solve rate over those runs. A = `{a[0].agent}`, B = `{b[0].agent}`.",
         "",
-        f"Difference in mean solve rate (B - A): {diff:+.1%} (cluster bootstrap 95% CI {low:+.1%} to {high:+.1%}).",
+        f"Difference in mean solve rate (B - A): {diff:+.1%} (cluster bootstrap 95% CI {low:+.1%} to {high:+.1%}; "
+        f"{paired.test}).",
     ]
 
 
