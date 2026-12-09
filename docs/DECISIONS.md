@@ -396,9 +396,10 @@ byte for byte what they were, and tests replay committed runs of each version to
 **Why:** the reviewers' point was that nothing showed any part of the loop changed an outcome. A version that
 changes six things at once can only show that the bundle helped. Switches make an ablation a flag, not a branch.
 
-**Cost:** more code paths. All five switchable features that change a run were ablated on Haiku and the
-minefield tier, two runs per case: `landing`, `audit` and `method_prompt` as planned, and `compaction` and `budget`
-added when it was noticed they had none (`multi_cause` only widens the schema). Results in `docs/EVALUATION.md`.
+**Cost:** more code paths. All six features were ablated on Haiku and the minefield tier, two runs per case:
+`landing`, `audit` and `method_prompt` as planned, `compaction` and `budget` added when it was noticed they had none,
+and `multi_cause` after a review asked for it. Only Haiku and only minefield, so what each feature does for Sonnet or
+Opus is not measured. Results in `docs/EVALUATION.md`.
 
 ## 26. The budget line counts tool calls and turns, not money or time
 

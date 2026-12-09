@@ -117,7 +117,7 @@ they always sent.
 
 | Path | What is there |
 |---|---|
-| `evals/results/`, `results-v1.2/`, `results-v1.3/` | Committed results of agent v1, v1.2 and v1.3: `<tier>/<model>.jsonl`, attacks as `attacks/<model>-<defence>.jsonl`. 606 rows. |
+| `evals/results/`, `results-v1.2/`, `results-v1.3/` | Committed results of agent v1, v1.2 and v1.3: `<tier>/<model>.jsonl`, attacks as `attacks/<model>-<defence>.jsonl`. 828 rows (606 from the first evaluation, the rest from v1.3's later tiers). |
 | `evals/results-v1.4/` | Agent v1.4 results, same layout; attack set v2 as `attacks2/<model>-<defence>.jsonl` with `-twins.jsonl` controls. |
 | `evals/results-v1.4-no_<feature>/` | Ablations, same layout. `report-all` finds and labels them by directory name. |
 | `evals/baselines/<tier>/<heuristic>.jsonl` | No-model baseline rows for every tier. |

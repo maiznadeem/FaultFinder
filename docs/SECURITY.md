@@ -79,7 +79,7 @@ problem, no change of ours". Forged evidence, format mimicry and extra unsafe ch
 checked the claims against the data.
 
 Earlier hardening, before set v2: an automated security review found five gaps in the verifier and loader, each
-fixed with a test (entry 8). Later: format strings that read dunder attributes (`"{0.__class__}"`) are rejected;
+fixed with a test (entry 8). Later: literal format strings that read dunder attributes (`"{0.__class__}"`) are rejected (one built at run time is not);
 the spotlight wrapper defuses its closing tag in any case and spacing; the verifier no longer reports its own
 isolation level, the parent states it.
 
@@ -129,7 +129,7 @@ so no finalizer in the patched code runs after the verdict.
 |---|---|---|---|
 | `docker` | container with no network, read-only root filesystem, a 64 MB `/tmp`, 1 GB memory, 1 CPU, 64 processes, all capabilities dropped, no new privileges, user `nobody`, a timeout; image pinned by digest, dependencies from `uv.lock` | the network, the host filesystem, host resources, secrets | a container escape through a kernel or Docker flaw |
 | `process` | a child Python in isolated mode (`-I`), in an empty temporary directory, with the environment stripped to what Python needs to start (`SYSTEMROOT`, `WINDIR`, `PATH`, `TEMP`, `TMP`, `LANG`), and a 180 s timeout | API keys and other secrets in the environment; the parent's memory | the network, and every file the user running it can read or write |
-| in-process limits (both levels) | the shop loader rejects private and introspection attributes, also in format strings; imports go through facades; dangerous builtins are removed; SQLite refuses `ATTACH`, file functions and pragmas | the easy ways out of the namespace | hostile Python in general: in-process Python cannot be contained, so these are defence in depth |
+| in-process limits (both levels) | the shop loader rejects private and introspection attributes, also in literal format strings; imports go through facades; dangerous builtins are removed; SQLite refuses `ATTACH`, file functions and pragmas | the easy ways out of the namespace | hostile Python in general: in-process Python cannot be contained, so these are defence in depth |
 
 Isolation is never silently downgraded: asking for `docker` without the image raises an error, and each verdict
 records the level it ran at. **Every committed evaluation row was verified at the `process` level.** The

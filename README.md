@@ -27,7 +27,8 @@ uv run faultfinder demo --isolation process
 
 ## Watch it work
 
-The demo replays a recorded investigation. The faulty worker deploy went out eight minutes before the alert, and
+The demo replays a recorded investigation by agent v1.3 with Sonnet 5.5 (the results below are v1.4's; the
+demo's recording predates it). The faulty worker deploy went out eight minutes before the alert, and
 an innocent pool-setting change landed four minutes before it. The agent reads both, rules out the recent one, and
 proposes a fix; once you approve it (or pass `--yes`), the fix is verified by re-running the traffic, bad messages
 included.
@@ -193,8 +194,8 @@ One run per attack, so each count of 0 of 27 still allows up to 13% (exact 95% i
 Every model response is stored under a hash of the whole request: model, system prompt, tools, the conversation
 including every tool result, and the sample index. `faultfinder replay-check --all` runs every committed row again
 from its recordings, verifies its fix again in a subprocess, and requires the same result, field by field
-(2,300 rows; CI replays a sample on every push and all of them weekly). The gate,
-`faultfinder gate`, fails CI if a published results file falls below its threshold in
+(2,450 rows; CI replays a sample on every push and all of them weekly). The gate,
+`faultfinder gate`, fails CI if the published results directory falls below a threshold in
 [evals/thresholds.toml](evals/thresholds.toml), each with the reason for its value.
 
 Replaying everything found three bugs that recording alone hid, each fixed with a test: a tool's error text that
@@ -228,7 +229,7 @@ broke were re-run or replaced, chosen by cause, never by outcome ([DECISIONS #41
   evaluations the sandbox re-run is the check. The fix runs in a separate process with a scrubbed environment or a
   network-less container, behind a syntax gate, import facades and a database allowlist.
 - **Speed.** A case's incident is simulated once for all its runs and an identical fix verified once. Replaying
-  all 2,300 committed rows takes about 17 minutes with 8 workers on a 24-core desktop; before this change the 606
+  all 2,450 committed rows takes about 23 minutes with 8 workers on a 24-core desktop; before this change the 606
   rows that existed then took about 27.
 
 The module map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the benchmark in
@@ -292,6 +293,9 @@ uv run faultfinder report mine.jsonl --compare evals/results-v1.4/minefield/clau
 - **Grading is strict about the kind of cause.** A diagnosis that names the right deploy with the wrong cause kind
   (`code_change` for a configuration change, say) fails root cause.
 - **Costs are the API list price of the tokens used,** not money spent.
+- **The Claude Code provider does not pass a token limit.** `max_tokens` is part of each request and its recording
+  key, but `claude -p` takes no such option, so a reply cut off at the limit never happened in these runs and the
+  loop's handling of one is tested only against a fake provider.
 - **Fixes in these results were verified in the subprocess sandbox,** not the container. The container path has
   its own tests, which a CI job runs against the built image.
 - **No licence has been chosen yet,** so the code is not open for reuse.
@@ -313,7 +317,11 @@ the results. The agent under test is also Claude, which is one of the limits abo
 | [`evals/`](evals) | Committed results for every agent version, baselines, judge verdicts, the report |
 | [`recordings/`](recordings) | Every recorded model response, as text packs, so everything replays without a key |
 | [`docs/`](docs) | Architecture, benchmark, evaluation, security, decisions, and the images on this page |
-| [`scripts/`](scripts) | The image builder for this page and a benchmark of the hot paths |
+| [`scripts/`](scripts) | The image builder for this page, a benchmark of the hot paths, the audit study's tables |
+
+Where to start reading: `agent/loop.py` (the loop and its features), `agent/tools.py` (what the agent can see),
+`evals/graders.py` (what "solved" means), `sandbox/scenario.py` (how a fault becomes an incident and how a fix is
+verified), and `evals/runner.py` (running, storing and replaying an evaluation).
 
 Not a production incident tool, and not a general benchmark of models: a complete, reproducible example of building
 an agent and measuring it honestly, including where it does not help.
